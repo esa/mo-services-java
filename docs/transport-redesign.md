@@ -1033,7 +1033,15 @@ only self-consistent. `testbed-encoders` covers encoding round-trips;
    and exchange messages between them. If old-NMF ↔ new-transport interoperate
    with nothing broken, the wire is genuinely unchanged against our own stack —
    complementing the third-party interop profiles. Both directions are tested
-   (old provider / new consumer and vice versa).
+   (old provider / new consumer and vice versa). **Run on 2026-12-05:** NMF built against
+   mo-services 15.1 and against 16.0 (transport chains only; NMF's own tests
+   pass, 273 run). The Supervisor and the CLI tool ran in separate containers on
+   one network, in all four combinations, over MAL/TCP: requests (parameter and
+   action definitions, GPS, ADCS, logs), archive queries (progress), directory
+   lookup and subscriptions (heartbeat, apps launcher). Every command succeeded
+   in every combination; against each Supervisor the 15.1 and 16.0 CLI printed
+   the same output except for live simulator values (position, attitude), and
+   neither Supervisor logged an error.
 
 **Per-increment gate.** An increment is done only when: new chain unit tests
 green **and** golden-bytes identical **and** the relevant conformance profile
