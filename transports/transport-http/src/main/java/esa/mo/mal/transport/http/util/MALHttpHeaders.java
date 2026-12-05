@@ -20,7 +20,7 @@
  */
 package esa.mo.mal.transport.http.util;
 
-import esa.mo.mal.transport.gen.BodyEncoding;
+import esa.mo.mal.impl.transport.BodyEncoding;
 
 /**
  * Helpers for reading the MAL header fields carried over HTTP headers.

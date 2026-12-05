@@ -20,15 +20,15 @@
  */
 package esa.mo.mal.transport.http.sending;
 
-import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
-import esa.mo.mal.transport.http.HTTPTransport;
 import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
+import esa.mo.mal.transport.http.HTTPTransport;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.receiving.HTTPClientShutDown;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.HttpHeaderSink;
 import esa.mo.mal.transport.http.util.MALHttpHeaderEncoder;
 import java.io.IOException;
+import org.ccsds.moims.mo.mal.transport.MALMessage;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
 /**
@@ -48,8 +48,8 @@ public class HTTPMessageSenderNoResponse extends HTTPMessageSender {
     }
 
     @Override
-    public synchronized void sendEncodedMessage(OutgoingMessageHolder<byte[]> packetData) throws IOException {
-        MALMessageHeader malMessageHeader = packetData.getOriginalMessage().getHeader();
+    public synchronized void sendEncodedMessage(MALMessage message, byte[] data) throws IOException {
+        MALMessageHeader malMessageHeader = message.getHeader();
 
         try {
             IPostClient client = connectPostClient(getRemoteUrl(malMessageHeader));
@@ -64,7 +64,7 @@ public class HTTPMessageSenderNoResponse extends HTTPMessageSender {
             // set content type according to 3.4.3 in recommended standard.
             setContentTypeHeader(client);
             setRequestHeaders(malMessageHeader, client);
-            client.writeFullRequestBody(packetData.getEncodedMessage());
+            client.writeFullRequestBody(data);
             client.sendRequest();
 
             transport.runAsynchronousTask(new HTTPClientShutDown(client));

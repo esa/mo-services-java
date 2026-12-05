@@ -20,35 +20,35 @@
  */
 package esa.mo.mal.transport.spp;
 
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.PacketToString;
-import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
-import esa.mo.mal.transport.gen.sending.MessageSender;
-import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
-import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.Identifier;
-import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
+import org.ccsds.moims.mo.mal.structures.URI;
+import org.ccsds.moims.mo.mal.transport.chain.Capability;
+import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
+import org.ccsds.moims.mo.mal.transport.chain.InboundSink;
+import org.ccsds.moims.mo.mal.transport.chain.Link;
+import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
 
 /**
  * A concrete SPP transport for tests: packets go in memory to the transport
  * of the destination APID, through a hook that may drop, reorder or
  * duplicate them. URIs are {@code malspp:<qualifier>/<apid>/<subId>}.
  */
-final class LoopbackSPPTransport extends SPPBaseTransport<byte[]> {
+final class LoopbackSPPTransport extends SPPBaseTransport {
 
     private static final Map<Integer, LoopbackSPPTransport> BY_APID = new ConcurrentHashMap<>();
 
     private final int qualifier;
     private final int apid;
     private final AtomicInteger packetsSent = new AtomicInteger();
+    private final Link inboundLink;
     private volatile Consumer<byte[]> link = LoopbackSPPTransport::deliverToDestination;
+    private volatile InboundSink sink;
 
     LoopbackSPPTransport(final SPPConfiguration configuration, final int qualifier,
             final int apid, final Map<String, String> properties) throws MALException {
@@ -56,6 +56,7 @@ final class LoopbackSPPTransport extends SPPBaseTransport<byte[]> {
                 "malspp", ":", '/', '@', false, null, properties);
         this.qualifier = qualifier;
         this.apid = apid;
+        this.inboundLink = new PacketLink(new URI("loopback:" + apid));
     }
 
     @Override
@@ -90,27 +91,44 @@ final class LoopbackSPPTransport extends SPPBaseTransport<byte[]> {
         final int primaryApid = ByteBuffer.wrap(packet).getShort(0) & 0x7FF;
         final int secondaryApid = ByteBuffer.wrap(packet).getShort(14) & 0x7FF;
         final LoopbackSPPTransport destination = BY_APID.get(isTC ? primaryApid : secondaryApid);
-        if (destination != null) {
-            destination.receivePacket(packet);
-        }
-    }
-
-    private void receivePacket(final byte[] packet) {
-        try {
-            final GENMessage msg = decodeMessage(packet);
-            if (msg != null) {
-                receiveIncomingMessage(new IncomingMessageHolder(msg, new PacketToString(packet)));
-            }
-        } catch (MALException ex) {
-            throw new IllegalStateException("Could not decode a packet", ex);
+        if (destination != null && destination.sink != null) {
+            destination.sink.onFrame(destination.inboundLink, ByteBuffer.wrap(packet));
         }
     }
 
     @Override
-    public GENMessage decodeMessage(final byte[] packet) throws MALException {
-        final int sequenceFlags = (packet[2] & 0xC0) >> 6;
-        final int primaryApid = ByteBuffer.wrap(packet).getShort(0) & 0x7FF;
-        return internalCreateMessage(qualifier, primaryApid, sequenceFlags, packet);
+    protected LinkDriver createLinkDriver() {
+        return new LinkDriver() {
+            @Override
+            public String protocol() {
+                return "loopback";
+            }
+
+            @Override
+            public CapabilitySet capabilities() {
+                return CapabilitySet.of(Capability.FRAMED);
+            }
+
+            @Override
+            public Link connect(final URI remote, final Map<String, ?> properties) {
+                return new PacketLink(remote);
+            }
+
+            @Override
+            public void listen(final InboundSink inboundSink) {
+                sink = inboundSink;
+            }
+
+            @Override
+            public void close() {
+                sink = null;
+            }
+        };
+    }
+
+    @Override
+    protected int apidQualifierOf(final Link source) {
+        return qualifier;
     }
 
     @Override
@@ -132,31 +150,42 @@ final class LoopbackSPPTransport extends SPPBaseTransport<byte[]> {
         return Integer.toString(qualifier);
     }
 
-    @Override
-    protected MessageSender createMessageSender(final MALMessageHeader msgHeader,
-            final String remoteRootURI) {
-        return new MessageSender<List<ByteBuffer>>() {
-            @Override
-            public void sendEncodedMessage(final OutgoingMessageHolder<List<ByteBuffer>> holder)
-                    throws IOException {
-                for (final ByteBuffer buffer : holder.getEncodedMessage()) {
-                    final byte[] packet = new byte[buffer.remaining()];
-                    buffer.duplicate().get(packet);
-                    packetsSent.incrementAndGet();
-                    link.accept(packet);
-                }
-            }
-
-            @Override
-            public void close() {
-            }
-        };
-    }
-
     /**
      * @return The URI of an endpoint of this transport with the given sub-id.
      */
     Identifier uri(final int subId) {
         return new Identifier("malspp:" + qualifier + "/" + apid + "/" + subId);
+    }
+
+    /**
+     * A link that hands each packet of a frame to the test's hook.
+     */
+    private final class PacketLink implements Link {
+
+        private final URI remote;
+
+        PacketLink(final URI remote) {
+            this.remote = remote;
+        }
+
+        @Override
+        public void send(final ByteBuffer frame) throws MALException {
+            for (final ByteBuffer buffer : packets(frame)) {
+                final byte[] packet = new byte[buffer.remaining()];
+                buffer.duplicate().get(packet);
+                packetsSent.incrementAndGet();
+                link.accept(packet);
+            }
+        }
+
+        @Override
+        public URI remote() {
+            return remote;
+        }
+
+        @Override
+        public void close() {
+            // nothing to release
+        }
     }
 }

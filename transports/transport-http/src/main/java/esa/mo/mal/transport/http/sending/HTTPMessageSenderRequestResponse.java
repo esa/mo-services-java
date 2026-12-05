@@ -20,10 +20,9 @@
  */
 package esa.mo.mal.transport.http.sending;
 
-import esa.mo.mal.transport.gen.body.ErrorBody;
-import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.impl.transport.body.ErrorBody;
 import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
+import esa.mo.mal.transport.http.HTTPTransport;
 import esa.mo.mal.transport.http.api.IHttpResponse;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.receiving.HTTPClientProcessResponse;
@@ -34,6 +33,7 @@ import esa.mo.mal.transport.http.util.MALHttpHeaderEncoder;
 import esa.mo.mal.transport.http.util.StatusCodeHelper;
 import java.io.IOException;
 import java.util.logging.Level;
+import org.ccsds.moims.mo.mal.transport.MALMessage;
 import org.ccsds.moims.mo.mal.transport.MALMessageBody;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
@@ -56,24 +56,25 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
     }
 
     @Override
-    public synchronized void sendEncodedMessage(OutgoingMessageHolder<byte[]> packetData) throws IOException {
-        MALMessageHeader header = packetData.getOriginalMessage().getHeader();
+    public synchronized void sendEncodedMessage(MALMessage message, byte[] data) throws IOException {
+        MALMessageHeader header = message.getHeader();
 
         if (HTTPTransport.messageIsEncodedHttpResponse(header)) {
-            sendEncodedMessageViaHttpResponse(packetData);
+            sendEncodedMessageViaHttpResponse(message, data);
         } else {
-            sendEncodedMessageViaHttpClient(packetData);
+            sendEncodedMessageViaHttpClient(message, data);
         }
     }
 
     /**
      * Sends the encoded message via an open HTTP response.
      *
-     * @param packetData the MALMessage
+     * @param message the MALMessage
+     * @param data the encoded message
      * @throws IOException in case the message cannot be sent to the client
      */
-    private void sendEncodedMessageViaHttpResponse(OutgoingMessageHolder<byte[]> packetData) throws IOException {
-        MALMessageHeader header = packetData.getOriginalMessage().getHeader();
+    private void sendEncodedMessageViaHttpResponse(MALMessage message, byte[] data) throws IOException {
+        MALMessageHeader header = message.getHeader();
         IHttpResponse httpResponse = transport.retrieveOpenHttpResponse(header.getFrom().getValue(),
                 header.getTransactionId());
         if (httpResponse == null) {
@@ -84,7 +85,7 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
             int statusCode = StatusCodeHelper.getHttpResponseCode(header.getInteractionType(),
                     header.getInteractionStage());
 
-            MALMessageBody body = packetData.getOriginalMessage().getBody();
+            MALMessageBody body = message.getBody();
 
             if (header.getIsErrorMessage() && !(body instanceof ErrorBody)) {
                 // assume that the MAL Message only has one element, containing the MAL error code
@@ -96,7 +97,6 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
             httpResponse.setStatusCode(statusCode);
             setContentTypeHeader(httpResponse); // according to 3.4.3 in recommended standard.
             setResponseHeaders(header, httpResponse);
-            byte[] data = packetData.getEncodedMessage();
 
             if (data.length > 0) {
                 httpResponse.writeFullResponseBody(data);
@@ -111,18 +111,18 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
     /**
      * Sends an encoded message via the HTTP request of a HTTP Client.
      *
-     * @param packetData the MALMessage
+     * @param message the MALMessage
+     * @param data the encoded message
      * @throws IOException in case the message cannot be sent to the client
      */
-    private void sendEncodedMessageViaHttpClient(OutgoingMessageHolder<byte[]> packetData) throws IOException {
-        MALMessageHeader malMessageHeader = packetData.getOriginalMessage().getHeader();
+    private void sendEncodedMessageViaHttpClient(MALMessage message, byte[] data) throws IOException {
+        MALMessageHeader malMessageHeader = message.getHeader();
 
         try {
             IPostClient client = connectPostClient(getRemoteUrl(malMessageHeader));
 
             setContentTypeHeader(client); // according to 3.4.3 in recommended standard.
             setRequestHeaders(malMessageHeader, client);
-            byte[] data = packetData.getEncodedMessage();
             client.writeFullRequestBody(data);
             client.sendRequest();
 

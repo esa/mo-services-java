@@ -20,7 +20,7 @@
  */
 package esa.mo.mal.transport.http.test;
 
-import esa.mo.mal.transport.gen.BodyEncoding;
+import esa.mo.mal.impl.transport.BodyEncoding;
 import esa.mo.mal.transport.http.util.HttpHeaderSink;
 import esa.mo.mal.transport.http.util.MALHttpHeaderEncoder;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;

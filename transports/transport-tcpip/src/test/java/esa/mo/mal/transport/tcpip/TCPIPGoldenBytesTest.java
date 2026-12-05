@@ -20,15 +20,19 @@
  */
 package esa.mo.mal.transport.tcpip;
 
-import esa.mo.mal.impl.transport.chain.Chain;
-import esa.mo.mal.impl.transport.chain.ChainBuilder;
-import esa.mo.mal.transport.gen.BodyEncoding;
-import esa.mo.mal.transport.gen.body.LazyMessageBody;
+import esa.mo.mal.impl.transport.BodyEncoding;
+import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -45,7 +49,6 @@ import org.ccsds.moims.mo.mal.structures.Time;
 import org.ccsds.moims.mo.mal.structures.UInteger;
 import org.ccsds.moims.mo.mal.structures.UOctet;
 import org.ccsds.moims.mo.mal.structures.UShort;
-import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
 import org.ccsds.moims.mo.mal.transport.chain.Priority;
@@ -56,21 +59,21 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * Wire-compatibility tests for the TCP binding on the new chain.
+ * Wire-compatibility tests for the TCP binding.
  *
  * <ol>
- * <li><b>Byte transparency.</b> For representative messages, the bytes the new
- * chain puts on a real socket equal the bytes the existing transport would send
- * (the existing transport writes {@code TCPIPMessage.encodeMessage} output
- * verbatim). This proves the new path — stages, egress, link framing — alters
+ * <li><b>Byte transparency.</b> For representative messages, the bytes the
+ * transport puts on a real socket equal the binding's encoding of the message
+ * ({@code TCPIPMessage.encodeMessage}), which the released transport wrote
+ * verbatim. This proves the send path — chain, egress, link framing — alters
  * nothing.</li>
- * <li><b>Frozen encoding.</b> Both paths share one encoder, so (1) cannot catch
- * a change to the encoding itself. A few messages are therefore pinned to the
- * hex the 15.1 encoder produces; any change to the header or body encoding
- * fails here.</li>
- * <li><b>Decode round trip</b>, through the chain's codec stage over a real
- * socket, including addresses the header omits and the receiver must take from
- * the connection.</li>
+ * <li><b>Frozen encoding.</b> (1) compares with the current encoder, so it
+ * cannot catch a change to the encoding itself. A few messages are therefore
+ * pinned to the hex the 15.1 encoder produces; any change to the header or body
+ * encoding fails here.</li>
+ * <li><b>Decoding.</b> The transport decodes the binding's bytes received on a
+ * real socket, including addresses the header omits and the receiver must take
+ * from the connection.</li>
  * </ol>
  */
 public class TCPIPGoldenBytesTest {
@@ -84,6 +87,7 @@ public class TCPIPGoldenBytesTest {
     private static final String FROM = "maltcp://10.0.0.1:1024/consumer";
     private static final String TO = "maltcp://10.0.0.2:2048/provider";
     private static final String FIXED_BINARY = "esa.mo.mal.encoder.binary.fixed.FixedBinaryStreamFactory";
+    private static final String ENCODING_PROPERTY = "org.ccsds.moims.mo.mal.encoding.protocol.maltcp";
 
     private static MALElementStreamFactory factory;
 
@@ -91,6 +95,9 @@ public class TCPIPGoldenBytesTest {
     public static void registerTestArea() throws MALException {
         TestArea.register();
         factory = MALElementStreamFactory.newFactoryForClass(FIXED_BINARY, null);
+        // The transports select their body encoding through a system property,
+        // as in a deployment (MALElementStreamFactory.newFactory).
+        System.setProperty(ENCODING_PROPERTY, FIXED_BINARY);
     }
 
     /**
@@ -99,40 +106,47 @@ public class TCPIPGoldenBytesTest {
      * never the object encoded on the other.
      */
     private static TCPIPMessage message(final String name) throws MALException {
+        return message(name, TO);
+    }
+
+    /**
+     * A representative message addressed to the given URI.
+     */
+    private static TCPIPMessage message(final String name, final String to) throws MALException {
         final NamedValueList supplements = new NamedValueList();
         switch (name) {
             case "send":
-                return build(supplements, "consumer", "provider", null, new Blob(),
+                return build(supplements, to, "consumer", "provider", null, new Blob(),
                         InteractionType.SEND, null, 1L, PING, false, new Identifier("hello"));
             case "submit":
-                return build(supplements, "consumer", "provider", new Time(1700000000123L),
+                return build(supplements, to, "consumer", "provider", new Time(1700000000123L),
                         new Blob(new byte[]{1, 2, 3}), InteractionType.SUBMIT,
                         MALSubmitOperation.SUBMIT_STAGE, 0x0102030405060708L, SUBMIT, false,
                         new UInteger(42));
             case "request":
-                return build(supplements, "consumer", "provider", null, new Blob(),
+                return build(supplements, to, "consumer", "provider", null, new Blob(),
                         InteractionType.REQUEST, MALRequestOperation.REQUEST_STAGE, 77L, REQUEST,
                         false, new Identifier("q"), new UInteger(7));
             case "response":
-                return build(supplements, "provider", "consumer", null, new Blob(),
+                return build(supplements, to, "provider", "consumer", null, new Blob(),
                         InteractionType.REQUEST, MALRequestOperation.REQUEST_RESPONSE_STAGE, 77L,
                         REQUEST, false, new Identifier("answer"));
             case "error":
-                return build(supplements, "provider", "consumer", null, new Blob(),
+                return build(supplements, to, "provider", "consumer", null, new Blob(),
                         InteractionType.REQUEST, MALRequestOperation.REQUEST_RESPONSE_STAGE, 78L,
                         REQUEST, true, new UInteger(MALHelper._INTERNAL_ERROR_NUMBER), null);
             case "supplements":
                 Priority.write(supplements, Priority.HIGH);
                 OrderSeq.write(supplements, new UShort(65535));
-                return build(supplements, "consumer", "provider", null, new Blob(),
+                return build(supplements, to, "consumer", "provider", null, new Blob(),
                         InteractionType.SEND, null, 2L, PING, false, new Identifier("x"));
             case "nullBody":
-                return build(supplements, "consumer", "provider", null, new Blob(),
+                return build(supplements, to, "consumer", "provider", null, new Blob(),
                         InteractionType.SEND, null, 3L, PING, false, (Object) null);
             case "impliedAddresses":
                 // No service names: the header omits from/to, and the receiver
                 // must take both from the connection.
-                return build(supplements, "", "", null, new Blob(),
+                return build(supplements, to, "", "", null, new Blob(),
                         InteractionType.SEND, null, 4L, PING, false, new Identifier("implied"));
             default:
                 throw new IllegalArgumentException(name);
@@ -142,12 +156,13 @@ public class TCPIPGoldenBytesTest {
     private static final String[] CASES = {"send", "submit", "request", "response", "error",
         "supplements", "nullBody", "impliedAddresses"};
 
-    private static TCPIPMessage build(final NamedValueList supplements, final String serviceFrom,
+    private static TCPIPMessage build(final NamedValueList supplements, final String to,
+            final String serviceFrom,
             final String serviceTo, final Time timestamp, final Blob auth,
             final InteractionType type, final UOctet stage, final long transactionId,
             final int operation, final boolean isError, final Object... body) throws MALException {
         final TCPIPMessageHeader header = new TCPIPMessageHeader(new Identifier(FROM), serviceFrom,
-                auth, new Identifier(TO), serviceTo, timestamp, type, stage, transactionId,
+                auth, new Identifier(to), serviceTo, timestamp, type, stage, transactionId,
                 new UShort(AREA), new UShort(SERVICE), new UShort(operation),
                 new UOctet(AREA_VERSION), isError, supplements);
         header.setEncodingId((short) BodyEncoding.FIXED_BINARY.getId());
@@ -156,8 +171,8 @@ public class TCPIPGoldenBytesTest {
     }
 
     /**
-     * The bytes the existing TCPIPTransport sends for a message: its encodeMessage
-     * output, written to the socket verbatim by the data transceiver.
+     * The binding's encoding of a message, which the released TCPIPTransport
+     * wrote to the socket verbatim.
      */
     private static byte[] existingTransportBytes(final TCPIPMessage message) throws MALException {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -168,7 +183,7 @@ public class TCPIPGoldenBytesTest {
     // ------------------------------------------------------------- tests
 
     @Test(timeout = 60000)
-    public void newChainPutsTheExistingTransportBytesOnTheWire() throws Exception {
+    public void theTransportPutsTheBindingBytesOnTheWire() throws Exception {
         final List<byte[]> captured = new CopyOnWriteArrayList<byte[]>();
         final CountDownLatch done = new CountDownLatch(CASES.length);
         final TCPIPLinkDriver capture = TCPIPLinkDriver.server(new InetSocketAddress("127.0.0.1", 0));
@@ -178,30 +193,25 @@ public class TCPIPGoldenBytesTest {
             captured.add(b);
             done.countDown();
         });
-        final TCPIPLinkDriver clientDriver = TCPIPLinkDriver.client();
-        final Chain chain = ChainBuilder.over(clientDriver)
-                .connectingTo(new URI("maltcp://127.0.0.1:" + capture.localPort()))
-                .stage(new TCPIPCodecStage(factory, null, '/', null))
-                .deliveringTo(e -> {
-                })
-                .build();
+        final String to = "maltcp://127.0.0.1:" + capture.localPort() + "/provider";
+        final TCPIPTransport sender = new TCPIPTransport("maltcp", '/', true,
+                new HashMap<String, String>());
+        sender.init();
         try {
             // One at a time: the "supplements" case is HIGH priority and would
             // otherwise (correctly) overtake NORMAL frames still queued in the
             // egress, while these checks pair frames with cases by position.
             for (final String c : CASES) {
-                final TCPIPMessage m = message(c);
-                chain.send(chain.outbound(m.getHeader(), m)).get(10, TimeUnit.SECONDS);
+                sender.sendMessage(message(c, to));
             }
             assertTrue("not every frame was captured", done.await(30, TimeUnit.SECONDS));
         } finally {
-            chain.close();
-            clientDriver.close();
+            sender.close();
             capture.close();
         }
         for (int i = 0; i < CASES.length; i++) {
             assertArrayEquals("wire bytes differ for '" + CASES[i] + "'",
-                    existingTransportBytes(message(CASES[i])), captured.get(i));
+                    existingTransportBytes(message(CASES[i], to)), captured.get(i));
         }
     }
 
@@ -219,42 +229,36 @@ public class TCPIPGoldenBytesTest {
     }
 
     @Test(timeout = 60000)
-    public void chainDecodesWhatItEncodes() throws Exception {
-        final TCPIPLinkDriver echo = TCPIPLinkDriver.server(new InetSocketAddress("127.0.0.1", 0));
-        echo.listen((source, frame) -> {
-            try {
-                source.send(frame);
-            } catch (MALException ex) {
-                throw new RuntimeException(ex);
-            }
-        });
-        final int echoPort = echo.localPort();
-        final List<TCPIPMessage> decoded = new CopyOnWriteArrayList<TCPIPMessage>();
+    public void theTransportDecodesTheBindingBytes() throws Exception {
+        final int port;
+        try (ServerSocket probe = new ServerSocket(0)) {
+            port = probe.getLocalPort();
+        }
+        final List<TransportMessage> decoded = new CopyOnWriteArrayList<TransportMessage>();
         final CountDownLatch done = new CountDownLatch(CASES.length);
-        final TCPIPLinkDriver clientDriver = TCPIPLinkDriver.client();
-        final Chain chain = ChainBuilder.over(clientDriver)
-                .connectingTo(new URI("maltcp://127.0.0.1:" + echo.localPort()))
-                .stage(new TCPIPCodecStage(factory, null, '/', null))
-                .deliveringTo(e -> {
-                    decoded.add((TCPIPMessage) e.body());
-                    done.countDown();
-                })
-                .build();
-        String clientLocal;
-        try {
-            // One at a time: the "supplements" case is HIGH priority and would
-            // otherwise (correctly) overtake NORMAL frames still queued in the
-            // egress, while these checks pair frames with cases by position.
-            for (final String c : CASES) {
-                final TCPIPMessage m = message(c);
-                chain.send(chain.outbound(m.getHeader(), m)).get(10, TimeUnit.SECONDS);
+        final Map<String, String> props = new HashMap<String, String>();
+        props.put("org.ccsds.moims.mo.mal.transport.tcpip.host", "127.0.0.1");
+        props.put("org.ccsds.moims.mo.mal.transport.tcpip.port", Integer.toString(port));
+        // Records each message as the transport hands it to dispatch.
+        final TCPIPTransport receiver = new TCPIPTransport("maltcp", '/', true, props) {
+            @Override
+            public void receiveIncomingMessage(final TransportMessage msg) {
+                decoded.add(msg);
+                done.countDown();
             }
-            assertTrue("not every message came back", done.await(30, TimeUnit.SECONDS));
-            clientLocal = ((TCPIPLink) chain.outbound(null, null).link()).local().getValue();
+        };
+        receiver.init();
+        final int clientPort;
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            clientPort = socket.getLocalPort();
+            final OutputStream out = socket.getOutputStream();
+            for (final String c : CASES) {
+                out.write(existingTransportBytes(message(c)));
+            }
+            out.flush();
+            assertTrue("not every message was decoded", done.await(30, TimeUnit.SECONDS));
         } finally {
-            chain.close();
-            clientDriver.close();
-            echo.close();
+            receiver.close();
         }
 
         for (int i = 0; i < CASES.length; i++) {
@@ -262,10 +266,10 @@ public class TCPIPGoldenBytesTest {
             final MALMessageHeader expected = message(c).getHeader();
             final MALMessageHeader actual = decoded.get(i).getHeader();
             if ("impliedAddresses".equals(c)) {
-                // Omitted from the header: taken from the connection. The echo
-                // server is the peer of the client's connection.
-                assertEquals("maltcp://127.0.0.1:" + echoPort + "/", actual.getFrom().getValue());
-                assertEquals(clientLocal + "/", actual.getTo().getValue());
+                // Omitted from the header: taken from the connection, the sender
+                // being its peer and the receiver its local end.
+                assertEquals("maltcp://127.0.0.1:" + clientPort + "/", actual.getFrom().getValue());
+                assertEquals("maltcp://127.0.0.1:" + port + "/", actual.getTo().getValue());
             } else {
                 assertEquals(c + " from", expected.getFrom(), actual.getFrom());
                 assertEquals(c + " to", expected.getTo(), actual.getTo());

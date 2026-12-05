@@ -22,29 +22,26 @@ package esa.mo.mal.transport.zmtp;
 
 import esa.mo.mal.encoder.zmtp.header.ZMTPHeaderDecoder;
 import esa.mo.mal.encoder.zmtp.header.ZMTPHeaderStreamFactory;
+import esa.mo.mal.impl.transport.ChainChannel;
+import esa.mo.mal.impl.transport.Endpoint;
+import esa.mo.mal.impl.transport.PeerChannels;
+import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
-import esa.mo.mal.transport.gen.Endpoint;
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.PacketToString;
-import esa.mo.mal.transport.gen.Transport;
-import esa.mo.mal.transport.gen.body.LazyMessageBody;
-import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
-import esa.mo.mal.transport.gen.sending.ChainMessageSender;
-import esa.mo.mal.transport.gen.sending.ConcurrentMessageSender;
-import esa.mo.mal.transport.gen.sending.MessageSender;
-import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import java.net.UnknownHostException;
+import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.Random;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
@@ -57,8 +54,9 @@ import org.ccsds.moims.mo.mal.structures.QoSLevel;
 import org.ccsds.moims.mo.mal.structures.UInteger;
 import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
-import org.zeromq.ZMQ;
+import org.ccsds.moims.mo.mal.transport.chain.Link;
 import org.zeromq.ZContext;
+import org.zeromq.ZMQ;
 
 /**
  * The ZMTP MAL Transport implementation.
@@ -82,16 +80,10 @@ import org.zeromq.ZContext;
  *
  * On receiving a request to send a MAL Message the transport tries to find if
  * it has allocated some recourses associated with the target URI (has already
- * the means to exchange data with it) and if not, it creates -numconnections-
- * connections to the target server. If a client has already opened a connection
- * to a server the server will re-use that communication channel to send back
- * data to the client.
- *
- * On the server, each incoming connection is handled separately by a different
- * thread which on the first message reception associates the remote URI with
- * the connection (socket). This has the consequence that if the server wants to
- * either use a service, or reply to the remote URI, it will use on of these
- * already allocated communication resources.
+ * the means to exchange data with it) and if not, it opens a channel to the
+ * target server: a transport chain over a DEALER socket. Messages are received
+ * on one ROUTER socket, and on a SUB socket if multicast is mapped, through one
+ * inbound chain (see {@link PeerChannels}).
  *
  * In the case of malformed MAL messages or communication errors, all resources
  * related to the remote URI are released and need to be reestablished.
@@ -114,7 +106,7 @@ import org.zeromq.ZContext;
  * (uses bidirectional TCP/IP communication).
  *
  */
-public class ZMTPTransport extends Transport<byte[], byte[]> {
+public class ZMTPTransport extends Transport {
 
     public static final int ZMTP_COMMUNICATION_PATTERN_P2P = 1;
     public static final int ZMTP_COMMUNICATION_PATTERN_MULTICAST = 2;
@@ -164,11 +156,6 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
     private ZMTPConfiguration defaultConfiguration;
 
     /**
-     * P2P server
-     */
-    private ZMTPChannelDestination ptpDest;
-
-    /**
      * MCAST server
      */
     private ZMTPChannelDestination multicastDest;
@@ -179,27 +166,25 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
     private ZMTPHeaderStreamFactory hdrStreamFactory;
 
     /**
-     * Set to {@code true} to carry point-to-point messages through transport
-     * chains (one inbound chain, one outgoing chain per peer) instead of the
-     * channel destination and the generic sender threads. The wire format is
-     * unchanged. Optional; defaults to false.
+     * The former switch between transport chains and the socket plumbing they
+     * replaced; ignored, as the transport always runs on transport chains.
      */
     public static final String PROPERTY_CHAIN = "org.ccsds.moims.mo.mal.transport.zmtp.chain";
     /**
-     * Chain mode: the outgoing frames per priority class and peer before
+     * The outgoing frames per priority class and peer before
      * senders of that class wait. Optional; defaults to 32.
      */
     public static final String PROPERTY_EGRESS_CAPACITY
             = "org.ccsds.moims.mo.mal.transport.zmtp.egresscapacity";
     /**
-     * Chain mode: the bytes per priority class and peer queued before senders
+     * The bytes per priority class and peer queued before senders
      * of that class wait (a high-water mark). Optional; defaults to 4194304
      * (4 MiB).
      */
     public static final String PROPERTY_EGRESS_BYTES
             = "org.ccsds.moims.mo.mal.transport.zmtp.egressbytes";
     /**
-     * Chain mode: how long, in milliseconds, a send waits for room in its
+     * How long, in milliseconds, a send waits for room in its
      * priority class before failing. Zero or negative waits indefinitely.
      * Optional; defaults to 10000.
      */
@@ -207,7 +192,7 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
             = "org.ccsds.moims.mo.mal.transport.zmtp.admissiontimeout";
 
     /**
-     * Chain mode: "true" to stamp each outgoing message of a flow with its
+     * "true" to stamp each outgoing message of a flow with its
      * order sequence (an orderSeq supplement), so that a receiver can restore
      * each flow's order. Optional; defaults to false, which keeps the bytes on
      * the wire those of the released transport.
@@ -217,7 +202,8 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
     private static final String PROPERTY_PREFIX = "org.ccsds.moims.mo.mal.transport.zmtp.";
 
     private final ChainSettings chainSettings;
-    private ZMTPChainChannels chainChannels;
+    private PeerChannels chainChannels;
+    private ZMTPLinkDriver driver;
 
     /*
    * Constructor.
@@ -243,9 +229,7 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
 
         this.uriMapping = uriMapping;
         this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
-        if (chainSettings.enabled()) {
-            RLOGGER.info("ZMTPTransport using chain mode (" + chainSettings.describe() + ")");
-        }
+        RLOGGER.info("ZMTPTransport using transport chains (" + chainSettings.describe() + ")");
 
         // decode configuration
         if (properties != null) {
@@ -292,35 +276,14 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
 
         zmqContext = new ZContext(4);
 
-        if (chainSettings.enabled()) {
-            // Point-to-point traffic through transport chains over a ZMTP link
-            // driver in this transport's context, bound where the channel
-            // destination would bind.
-            final ZMTPLinkDriver driver = new ZMTPLinkDriver(zmqContext, false, uriMapping, localURI);
-            chainChannels = new ZMTPChainChannels(this, driver, chainSettings);
-            chainChannels.start();
-            RLOGGER.log(Level.INFO, "Started ZMTP chain mode at {0} ({1})",
-                    new Object[]{localURI, uriMapping.getLocalPtpZmtpUri(localURI)});
-        } else {
-            startPtpDestination();
-        }
+        // Point-to-point traffic through transport chains over a ZMTP link
+        // driver in this transport's context.
+        driver = new ZMTPLinkDriver(zmqContext, false, uriMapping, localURI);
+        chainChannels = new PeerChannels(this, driver, chainSettings, this::decodeReceived);
+        chainChannels.start();
+        RLOGGER.log(Level.INFO, "Started ZMTP transport chains at {0} ({1})",
+                new Object[]{localURI, uriMapping.getLocalPtpZmtpUri(localURI)});
         startMulticastDestination();
-    }
-
-    private void startPtpDestination() throws MALException {
-        String mappedPtpURI = uriMapping.getLocalPtpZmtpUri(localURI);
-        RLOGGER.log(Level.INFO,
-                "Starting ZMTP PTP Channel Destination at {0} ({1})",
-                new Object[]{localURI, mappedPtpURI});
-        try {
-            ptpDest = new ZMTPChannelDestination(this, ZMTP_COMMUNICATION_PATTERN_P2P, mappedPtpURI);
-            ptpDest.runRxThread();
-            RLOGGER.log(Level.INFO,
-                    "Started ZMTP PTP Channel Destination at {0} ({1})",
-                    new Object[]{localURI, mappedPtpURI});
-        } catch (Exception ex) {
-            throw new MALException("Error initialising ZMTP PTP Channel Destination", ex);
-        }
     }
 
     private void startMulticastDestination() throws MALException {
@@ -384,9 +347,6 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
             chainChannels.close();
             chainChannels = null;
         }
-        if (null != ptpDest) {
-            ptpDest.interrupt();
-        }
         if (null != multicastDest) {
             multicastDest.interrupt();
         }
@@ -403,53 +363,33 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
     }
 
     @Override
-    protected MessageSender createMessageSender(MALMessageHeader msgHeader,
+    protected ChainChannel openChannel(MALMessageHeader msgHeader,
             String remoteRootURI) throws MALException {
-        if (chainChannels != null) {
-            return chainChannels.connect(remoteRootURI).sender();
-        }
-        return createMessageSender(remoteRootURI);
+        return chainChannels.connect(remoteRootURI);
     }
 
     /**
-     * In chain mode the outgoing channel to a peer sends through that peer's
-     * chain; otherwise the generic sender is used.
+     * Decodes a received message for the inbound chain: a message that cannot
+     * be decoded is logged and dropped.
      */
-    @Override
-    protected ConcurrentMessageSender createConcurrentMessageSender(final String remoteRootURI) {
-        return chainSettings.enabled() ? new ChainMessageSender(this, remoteRootURI)
-                : super.createConcurrentMessageSender(remoteRootURI);
-    }
-
-    /**
-     * @return Chain mode: how long a send waits for capacity, in milliseconds;
-     * -1 when disabled.
-     */
-    long admissionTimeoutMillis() {
-        return chainSettings.admissionTimeoutMillis();
-    }
-
-    public synchronized ZMTPChannelSource createMessageSender(
-            String remoteRootURI) throws MALException {
+    private TransportMessage decodeReceived(final byte[] packet, final Link source) {
         try {
-            String mappedRemoteURI = uriMapping.getRemotePtpZmtpUri(remoteRootURI);
-            ZMQ.Socket socket = openSocket(getZmqContext(),
-                    ZMTP_COMMUNICATION_PATTERN_P2P, mappedRemoteURI, false);
-            return new ZMTPChannelSource(socket);
-        } catch (IllegalArgumentException e) {
-            RLOGGER.log(Level.WARNING,
-                    "Malformed parameters when creating sender to : {0}", remoteRootURI);
-            throw new MALException("Malformed parameters when creating sender to : " + remoteRootURI);
-        } catch (Exception e) {
-            RLOGGER.log(Level.WARNING, "Exception" + e.toString()
-                    + " when creating sender to : {0}", remoteRootURI);
-            throw new MALException("Exception " + e.toString()
-                    + " when creating sender to : " + remoteRootURI);
+            return decodeMessage(packet);
+        } catch (MALException | RuntimeException ex) {
+            RLOGGER.log(Level.SEVERE, "Error decoding a ZMTP message", ex);
+            return null;
         }
     }
 
-    @Override
-    public GENMessage decodeMessage(byte[] packet) throws MALException {
+    /**
+     * Decodes a received message.
+     *
+     * @param packet The received bytes.
+     * @return The message, or null if its body cannot be decoded (an error is
+     * then returned to the sender).
+     * @throws MALException If the header cannot be decoded.
+     */
+    public TransportMessage decodeMessage(byte[] packet) throws MALException {
         // Default configuration (loaded from transport properties) is used for decoding
         ZMTPMessageHeader header = new ZMTPMessageHeader(defaultConfiguration);
         final ByteArrayInputStream is = new ByteArrayInputStream(packet);
@@ -474,24 +414,12 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
     }
 
     @Override
-    protected OutgoingMessageHolder<byte[]> encodeMessage(
-            String destinationRootURI,
-            String destinationURI,
-            Object multiSendHandle,
-            boolean lastForHandle,
-            String targetURI,
-            GENMessage msg) throws Exception {
+    protected byte[] encodeMessage(final String destinationRootURI,
+            final String destinationURI, final String targetURI,
+            final TransportMessage msg) throws Exception {
         final ByteArrayOutputStream lowLevelOutputStream = new ByteArrayOutputStream();
         ((ZMTPMessage) msg).encodeMessage(getStreamFactory(), null, lowLevelOutputStream, false);
-        byte[] data = lowLevelOutputStream.toByteArray();
-
-        return new OutgoingMessageHolder<byte[]>(10,
-                destinationRootURI,
-                destinationURI,
-                multiSendHandle,
-                lastForHandle,
-                msg,
-                data);
+        return lowLevelOutputStream.toByteArray();
     }
 
     protected ZMTPHeaderStreamFactory getHeaderStreamFactory() {
@@ -530,13 +458,17 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
         }
     }
 
+    /**
+     * Called by the multicast channel destination for each received frame,
+     * which enters the inbound chain.
+     *
+     * @param remoteIdentity The sender's socket identity (unused).
+     * @param data The received bytes.
+     */
     public void channelDataReceived(byte[] remoteIdentity, byte[] data) {
-        try {
-            PacketToString smsg = new PacketToString(data);
-            GENMessage malMsg = this.decodeMessage(data);
-            this.receive(null, new IncomingMessageHolder(malMsg, smsg));
-        } catch (MALException ex) {
-            Logger.getLogger(ZMTPTransport.class.getName()).log(Level.SEVERE, null, ex);
+        final PeerChannels channels = chainChannels;
+        if (channels != null) {
+            channels.onFrame(driver.inboundLink(), ByteBuffer.wrap(data));
         }
     }
 

@@ -20,19 +20,17 @@
  */
 package esa.mo.mal.transport.file;
 
-import esa.mo.mal.transport.gen.Transport;
+import esa.mo.mal.impl.transport.Transport;
 import java.util.Map;
-import org.ccsds.moims.mo.mal.MALContext;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.MALTransport;
 import org.ccsds.moims.mo.mal.transport.MALTransportFactory;
 
 /**
- * Instance of the transport factory for a file based protocol.
+ * Instance of the transport factory for the file transport.
  */
 public class FileTransportFactoryImpl extends MALTransportFactory {
 
-    private static final Object MUTEX = new Object();
     private Transport transport = null;
 
     /**
@@ -45,15 +43,12 @@ public class FileTransportFactoryImpl extends MALTransportFactory {
     }
 
     @Override
-    public MALTransport createTransport(final MALContext malContext,
-            final Map properties) throws MALException {
-        synchronized (MUTEX) {
-            if (transport == null) {
-                transport = new FileTransport(getProtocol(), this, properties);
-                transport.init();
-            }
-
-            return transport;
+    public synchronized MALTransport createTransport(final Map properties) throws MALException {
+        if (transport == null) {
+            transport = new FileTransport(getProtocol(), properties);
+            transport.init();
         }
+
+        return transport;
     }
 }

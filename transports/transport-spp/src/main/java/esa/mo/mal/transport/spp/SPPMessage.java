@@ -21,9 +21,8 @@
 package esa.mo.mal.transport.spp;
 
 import esa.mo.mal.encoder.binary.fixed.FixedBinaryElementOutputStream;
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.body.LazyMessageBody;
-import org.ccsds.moims.mo.mal.InternalException;
+import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import static esa.mo.mal.transport.spp.SPPBaseTransport.LOGGER;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -31,6 +30,7 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.logging.Level;
+import org.ccsds.moims.mo.mal.InternalException;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALInteractionException;
 import org.ccsds.moims.mo.mal.encoding.MALElementOutputStream;
@@ -40,7 +40,7 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 /**
  * SPP message class.
  */
-public class SPPMessage extends GENMessage {
+public class SPPMessage extends TransportMessage {
 
     private final MALElementStreamFactory hdrStreamFactory;
     private final SPPConfiguration configuration;

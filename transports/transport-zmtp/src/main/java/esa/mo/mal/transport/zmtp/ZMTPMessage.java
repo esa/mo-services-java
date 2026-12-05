@@ -21,8 +21,8 @@
 package esa.mo.mal.transport.zmtp;
 
 import esa.mo.mal.encoder.zmtp.header.ZMTPHeaderStreamFactory;
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.body.LazyMessageBody;
+import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -36,7 +36,7 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 /**
  * ZMTP message class.
  */
-public class ZMTPMessage extends GENMessage {
+public class ZMTPMessage extends TransportMessage {
 
     private final ZMTPHeaderStreamFactory hdrStreamFactory;
 

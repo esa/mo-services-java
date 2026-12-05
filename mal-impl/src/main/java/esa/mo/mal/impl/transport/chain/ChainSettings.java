@@ -21,10 +21,11 @@
 package esa.mo.mal.impl.transport.chain;
 
 import java.util.Map;
+import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 
 /**
- * A transport's chain-mode settings, read from its properties under the
+ * A transport's chain settings, read from its properties under the
  * transport's own prefix (for example
  * {@code org.ccsds.moims.mo.mal.transport.tcpip.}). Every setting is optional:
  * a property that is not set takes its default, so a transport works without
@@ -33,8 +34,6 @@ import org.ccsds.moims.mo.mal.MALException;
  * <table>
  * <caption>Settings</caption>
  * <tr><th>Property (after the prefix)</th><th>Meaning</th><th>Default</th></tr>
- * <tr><td>{@value #CHAIN}</td><td>{@code true} to run the transport on
- * transport chains</td><td>false</td></tr>
  * <tr><td>{@value #EGRESS_CAPACITY}</td><td>outgoing frames per priority class
  * and connection before senders of that class wait</td><td>32</td></tr>
  * <tr><td>{@value #EGRESS_BYTES}</td><td>bytes per priority class and
@@ -53,9 +52,19 @@ import org.ccsds.moims.mo.mal.MALException;
  * lowest message held (recovers from a restart of either end, or a lost
  * message); zero or negative waits indefinitely</td><td>1000</td></tr>
  * </table>
+ *
+ * <p>
+ * The former setting {@value #CHAIN}, which selected between transport chains
+ * and the socket plumbing they replaced, is ignored: every transport runs on
+ * transport chains. Setting it to anything but {@code true} logs a warning.
  */
 public final class ChainSettings {
 
+    private static final Logger LOGGER = Logger.getLogger(ChainSettings.class.getName());
+
+    /**
+     * The former chain-mode switch; ignored.
+     */
     public static final String CHAIN = "chain";
     public static final String EGRESS_CAPACITY = "egresscapacity";
     public static final String EGRESS_BYTES = "egressbytes";
@@ -73,17 +82,15 @@ public final class ChainSettings {
      */
     public static final long DEFAULT_ADMISSION_TIMEOUT_MILLIS = 10000;
 
-    private final boolean enabled;
     private final int framesPerClass;
     private final long bytesPerClass;
     private final long admissionTimeoutMillis;
     private final boolean ordering;
     private final long reorderTimeoutMillis;
 
-    private ChainSettings(final boolean enabled, final int framesPerClass, final long bytesPerClass,
+    private ChainSettings(final int framesPerClass, final long bytesPerClass,
             final long admissionTimeoutMillis, final boolean ordering,
             final long reorderTimeoutMillis) {
-        this.enabled = enabled;
         this.framesPerClass = framesPerClass;
         this.bytesPerClass = bytesPerClass;
         this.admissionTimeoutMillis = admissionTimeoutMillis;
@@ -101,7 +108,10 @@ public final class ChainSettings {
     public static ChainSettings parse(final Map<?, ?> properties, final String prefix)
             throws MALException {
         final Object chain = value(properties, prefix + CHAIN);
-        final boolean enabled = chain != null && "true".equalsIgnoreCase(chain.toString().trim());
+        if (chain != null && !"true".equalsIgnoreCase(chain.toString().trim())) {
+            LOGGER.warning("Property " + prefix + CHAIN + " is ignored: the transport always"
+                    + " runs on transport chains");
+        }
         final long frames = positive(properties, prefix + EGRESS_CAPACITY,
                 PriorityEgress.DEFAULT_FRAMES_PER_CLASS);
         if (frames > Integer.MAX_VALUE) {
@@ -114,14 +124,7 @@ public final class ChainSettings {
         final boolean ordering = bool(properties, prefix + ORDERING, false);
         final long reorder = timeout(properties, prefix + REORDER_TIMEOUT,
                 DEFAULT_REORDER_TIMEOUT_MILLIS);
-        return new ChainSettings(enabled, (int) frames, bytes, timeout, ordering, reorder);
-    }
-
-    /**
-     * @return True if the transport should run on transport chains.
-     */
-    public boolean enabled() {
-        return enabled;
+        return new ChainSettings((int) frames, bytes, timeout, ordering, reorder);
     }
 
     public int framesPerClass() {

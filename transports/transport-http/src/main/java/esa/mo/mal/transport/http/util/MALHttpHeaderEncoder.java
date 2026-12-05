@@ -20,9 +20,9 @@
  */
 package esa.mo.mal.transport.http.util;
 
-import esa.mo.mal.transport.gen.BodyEncoding;
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.impl.transport.BodyEncoding;
 import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
+import esa.mo.mal.transport.http.HTTPTransport;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;

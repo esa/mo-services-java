@@ -1,0 +1,457 @@
+/* ----------------------------------------------------------------------------
+ * Copyright (C) 2026      European Space Agency
+ *                         European Space Operations Centre
+ *                         Darmstadt
+ *                         Germany
+ * ----------------------------------------------------------------------------
+ * System                : CCSDS MO MAL Java Implementation
+ * ----------------------------------------------------------------------------
+ * Licensed under the European Space Agency Public License, Version 2.0
+ * You may not use this file except in compliance with the License.
+ *
+ * Except as expressly set forth in this License, the Software is provided to
+ * You on an "as is" basis and without warranties of any kind, including without
+ * limitation merchantability, fitness for a particular purpose, absence of
+ * defects or errors, accuracy or non-infringement of intellectual property rights.
+ *
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ * ----------------------------------------------------------------------------
+ */
+package esa.mo.mal.impl.transport;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.ccsds.moims.mo.mal.BadEncodingException;
+import org.ccsds.moims.mo.mal.DeliveryFailedException;
+import org.ccsds.moims.mo.mal.DestinationUnknownException;
+import org.ccsds.moims.mo.mal.InternalException;
+import org.ccsds.moims.mo.mal.MALException;
+import org.ccsds.moims.mo.mal.MOErrorException;
+import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
+import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
+import org.ccsds.moims.mo.mal.structures.Blob;
+import org.ccsds.moims.mo.mal.structures.InteractionType;
+import org.ccsds.moims.mo.mal.structures.NamedValueList;
+import org.ccsds.moims.mo.mal.structures.QoSLevel;
+import org.ccsds.moims.mo.mal.structures.Time;
+import org.ccsds.moims.mo.mal.structures.UInteger;
+import org.ccsds.moims.mo.mal.structures.UOctet;
+import org.ccsds.moims.mo.mal.structures.URI;
+import org.ccsds.moims.mo.mal.structures.UShort;
+import org.ccsds.moims.mo.mal.transport.MALEndpoint;
+import org.ccsds.moims.mo.mal.transport.MALMessage;
+import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
+import org.ccsds.moims.mo.mal.transport.MALMessageListener;
+import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
+import org.junit.After;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+/**
+ * The send path of {@link Transport}: one channel per peer, opened on first
+ * use and replaced once it fails or closes; a send that returns once its frame
+ * is written, or fails with the transmit error the MAL expects; and replies
+ * that travel back over the duplex channel a request arrived on.
+ */
+public class TransportSendTest {
+
+    private static final String PROTOCOL = "test";
+    private static final String PEER = "test://peer:2";
+    private static final String CONSUMER = "test://consumer:3";
+
+    private TestTransport transport;
+
+    @BeforeClass
+    public static void registerEncoding() {
+        System.setProperty(MALElementStreamFactory.FACTORY_PROP_NAME_PREFIX + "." + PROTOCOL,
+                NullStreamFactory.class.getName());
+    }
+
+    @After
+    public void close() throws MALException {
+        if (transport != null) {
+            transport.close();
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void sendReturnsOnceTheFrameIsWrittenAndReusesTheChannel() throws Exception {
+        transport = transport(null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        ep.sendMessage(message(ep, PEER + "/a"));
+        ep.sendMessage(message(ep, PEER + "/b"));
+        assertEquals("one channel per peer", 1, transport.opened.size());
+        assertEquals(2, transport.opened.get(0).frames.size());
+    }
+
+    @Test(timeout = 10000)
+    public void aWriteThatOutlastsTheResultTimeoutFailsTheSend() throws Exception {
+        transport = transport(null);
+        transport.resultTimeout = 100;
+        transport.next = TestChannel.Outcome.NEVER;
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final long start = System.nanoTime();
+        assertError(DeliveryFailedException.class, () -> ep.sendMessage(message(ep, PEER + "/a")));
+        final long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        assertTrue("waited " + waited + " ms", waited >= 90 && waited < 5000);
+    }
+
+    @Test(timeout = 10000)
+    public void aDisabledResultTimeoutWaitsForTheWrite() throws Exception {
+        transport = transport(null);
+        transport.resultTimeout = 0;
+        transport.next = TestChannel.Outcome.NEVER;
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final AtomicReference<Throwable> failure = new AtomicReference<Throwable>();
+        final Thread sender = new Thread(() -> {
+            try {
+                ep.sendMessage(message(ep, PEER + "/a"));
+            } catch (Throwable ex) {
+                failure.set(ex);
+            }
+        });
+        sender.start();
+        sender.join(300);
+        assertTrue("still waiting with the limit disabled", sender.isAlive());
+        transport.opened.get(0).written.get(0).complete(null);
+        sender.join(5000);
+        assertEquals(null, failure.get());
+    }
+
+    @Test(timeout = 10000)
+    public void aMessageNotAdmittedFailsAloneAndKeepsTheChannel() throws Exception {
+        transport = transport(null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        ep.sendMessage(message(ep, PEER + "/a"));
+        transport.opened.get(0).admit = false;
+        assertError(DeliveryFailedException.class, () -> ep.sendMessage(message(ep, PEER + "/a")));
+        transport.opened.get(0).admit = true;
+        ep.sendMessage(message(ep, PEER + "/a"));
+        assertEquals("a busy connection is not a broken one", 1, transport.opened.size());
+    }
+
+    @Test(timeout = 10000)
+    public void anEncodingFailureIsAnInternalErrorUnlessTheTransportNamesOne() throws Exception {
+        transport = transport(null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        transport.encodeFailure = new IllegalStateException("cannot encode");
+        assertError(InternalException.class, () -> ep.sendMessage(message(ep, PEER + "/a")));
+        transport.encodeFailure = new MALTransmitErrorException(null,
+                new BadEncodingException(null), null);
+        assertError(BadEncodingException.class, () -> ep.sendMessage(message(ep, PEER + "/a")));
+    }
+
+    @Test(timeout = 10000)
+    public void aFailedWriteOnALiveChannelReplacesItAndReportsThePeerLost() throws Exception {
+        transport = transport(null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final List<String> lost = new CopyOnWriteArrayList<String>();
+        final CountDownLatch lostLatch = new CountDownLatch(1);
+        ep.setMessageListener(new Listener() {
+            @Override
+            public void onConnectionLost(final MALEndpoint endpoint, final String prefix) {
+                lost.add(prefix);
+                lostLatch.countDown();
+            }
+        });
+        transport.next = TestChannel.Outcome.FAIL;
+        assertError(DeliveryFailedException.class, () -> ep.sendMessage(message(ep, PEER + "/a")));
+        assertTrue("peer reported lost", lostLatch.await(5, TimeUnit.SECONDS));
+        assertEquals(PEER + "/", lost.get(0));
+        waitUntil(() -> transport.opened.get(0).isClosed());
+
+        transport.next = TestChannel.Outcome.WRITTEN;
+        ep.sendMessage(message(ep, PEER + "/a"));
+        assertEquals("a new channel replaces the failed one", 2, transport.opened.size());
+    }
+
+    @Test(timeout = 10000)
+    public void aClosedChannelIsReplacedOnTheNextSend() throws Exception {
+        transport = transport(null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        ep.sendMessage(message(ep, PEER + "/a"));
+        transport.opened.get(0).close();
+        ep.sendMessage(message(ep, PEER + "/a"));
+        assertEquals(2, transport.opened.size());
+        assertEquals(1, transport.opened.get(1).frames.size());
+    }
+
+    @Test(timeout = 10000)
+    public void aLostPeerIsNotReconnectedWhenThatIsDisabled() throws Exception {
+        transport = transport(Transport.CONNECT_WHEN_CONSUMER_OFFLINE_PROPERTY);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        ep.sendMessage(message(ep, PEER + "/a"));
+        transport.closeConnection(PEER, null);
+        assertError(DestinationUnknownException.class,
+                () -> ep.sendMessage(message(ep, PEER + "/a")));
+        assertEquals(1, transport.opened.size());
+    }
+
+    @Test(timeout = 10000)
+    public void repliesTravelBackOverTheChannelTheRequestArrivedOn() throws Exception {
+        transport = transport(null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final CountDownLatch received = new CountDownLatch(1);
+        ep.setMessageListener(new Listener() {
+            @Override
+            public void onMessage(final MALEndpoint endpoint, final MALMessage msg) {
+                received.countDown();
+            }
+        });
+        ep.startMessageDelivery();
+        final TestChannel accepted = new TestChannel(TestChannel.Outcome.WRITTEN);
+        transport.receive(accepted, request(transport, CONSUMER + "/c", ep.getURI()));
+        assertTrue(received.await(5, TimeUnit.SECONDS));
+        assertEquals(CONSUMER, accepted.getRemoteURI());
+
+        ep.sendMessage(message(ep, CONSUMER + "/c"));
+        assertEquals("no outgoing connection opened", 0, transport.opened.size());
+        assertEquals(1, accepted.frames.size());
+    }
+
+    @Test(timeout = 10000)
+    public void closingASupersededChannelKeepsThePeer() throws Exception {
+        transport = transport(null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final List<String> lost = new CopyOnWriteArrayList<String>();
+        ep.setMessageListener(new Listener() {
+            @Override
+            public void onConnectionLost(final MALEndpoint endpoint, final String prefix) {
+                lost.add(prefix);
+            }
+        });
+        ep.startMessageDelivery();
+        final TestChannel first = new TestChannel(TestChannel.Outcome.WRITTEN);
+        transport.receive(first, request(transport, CONSUMER + "/c", ep.getURI()));
+        waitUntil(() -> first.getRemoteURI() != null);
+        first.closed = true; // the consumer reconnected before the first close was reported
+        final TestChannel second = new TestChannel(TestChannel.Outcome.WRITTEN);
+        transport.receive(second, request(transport, CONSUMER + "/c", ep.getURI()));
+        waitUntil(() -> second.getRemoteURI() != null);
+
+        transport.closeConnection(null, first);
+        assertEquals("the consumer is still connected", "[]", lost.toString());
+        ep.sendMessage(message(ep, CONSUMER + "/c"));
+        assertEquals(1, second.frames.size());
+    }
+
+    private static TestTransport transport(final String disabledProperty) throws MALException {
+        final Map<String, String> properties = new HashMap<String, String>();
+        if (disabledProperty != null) {
+            properties.put(disabledProperty, "false");
+        }
+        final TestTransport transport = new TestTransport(properties);
+        transport.init();
+        return transport;
+    }
+
+    private static MALMessage message(final MALEndpoint ep, final String to) throws MALException {
+        return ep.createMessage(new Blob(new byte[0]), new URI(to), Time.now(),
+                InteractionType.SEND, null, 1L, new UShort(1), new UShort(1), new UShort(1),
+                new UOctet((short) 1), false, new NamedValueList(), null);
+    }
+
+    private static TransportMessage request(final Transport transport, final String from,
+            final URI to) {
+        final MALMessageHeader header = new MALMessageHeader(
+                new org.ccsds.moims.mo.mal.structures.Identifier(from), new Blob(new byte[0]),
+                new org.ccsds.moims.mo.mal.structures.Identifier(to.getValue()), Time.now(),
+                InteractionType.SEND, null, 7L, new UShort(1), new UShort(1), new UShort(1),
+                new UOctet((short) 1), false, new NamedValueList());
+        return new TransportMessage(header,
+                esa.mo.mal.impl.transport.body.LazyMessageBody.createMessageBody(header,
+                        transport.getStreamFactory(), new Object[0]),
+                transport.getStreamFactory(), null);
+    }
+
+    private static void assertError(final Class<? extends MOErrorException> expected,
+            final Send send) throws Exception {
+        try {
+            send.run();
+            fail("expected " + expected.getSimpleName());
+        } catch (MALTransmitErrorException ex) {
+            assertSame(expected, ex.getStandardError().getClass());
+        }
+    }
+
+    private static void waitUntil(final Condition condition) throws InterruptedException {
+        final long deadline = System.currentTimeMillis() + 5000;
+        while (!condition.holds()) {
+            if (System.currentTimeMillis() > deadline) {
+                throw new AssertionError("condition not reached in time");
+            }
+            Thread.sleep(10);
+        }
+    }
+
+    private interface Send {
+
+        void run() throws Exception;
+    }
+
+    private interface Condition {
+
+        boolean holds();
+    }
+
+    /**
+     * A transport whose channels are {@link TestChannel}s.
+     */
+    private static final class TestTransport extends Transport {
+
+        final List<TestChannel> opened = new CopyOnWriteArrayList<TestChannel>();
+        volatile TestChannel.Outcome next = TestChannel.Outcome.WRITTEN;
+        volatile long resultTimeout = 5000;
+        volatile Exception encodeFailure;
+
+        TestTransport(final Map properties) throws MALException {
+            super(PROTOCOL, '/', false, properties);
+        }
+
+        @Override
+        protected byte[] encodeMessage(final String destinationRootURI,
+                final String destinationURI, final String targetURI,
+                final TransportMessage msg) throws Exception {
+            if (encodeFailure != null) {
+                throw encodeFailure;
+            }
+            return destinationURI.getBytes(UTF8_CHARSET);
+        }
+
+        @Override
+        protected String createTransportAddress() {
+            return "local:1";
+        }
+
+        @Override
+        protected ChainChannel openChannel(final MALMessageHeader msgHeader,
+                final String remoteRootURI) {
+            final TestChannel channel = new TestChannel(next);
+            channel.setRemoteURI(remoteRootURI);
+            opened.add(channel);
+            return channel;
+        }
+
+        @Override
+        protected long resultTimeoutMillis() {
+            return resultTimeout;
+        }
+
+        @Override
+        public MALBrokerBinding createBroker(final String localName, final Blob authenticationId,
+                final QoSLevel[] expectedQos, final UInteger priorityLevelNumber,
+                final Map defaultQoSProperties) {
+            return null;
+        }
+
+        @Override
+        public MALBrokerBinding createBroker(final MALEndpoint endpoint,
+                final Blob authenticationId, final QoSLevel[] qosLevels,
+                final UInteger priorities, final Map properties) {
+            return null;
+        }
+
+        @Override
+        public boolean isSupportedInteractionType(final InteractionType type) {
+            return true;
+        }
+
+        @Override
+        public boolean isSupportedQoSLevel(final QoSLevel qos) {
+            return true;
+        }
+    }
+
+    /**
+     * A channel that encodes on the sender's thread, as a chain without a
+     * worker pool does, and completes each write as configured.
+     */
+    private static final class TestChannel implements ChainChannel {
+
+        enum Outcome {
+            WRITTEN, FAIL, NEVER
+        }
+
+        final List<byte[]> frames = new CopyOnWriteArrayList<byte[]>();
+        final List<CompletableFuture<Void>> written = new CopyOnWriteArrayList<CompletableFuture<Void>>();
+        private final Outcome outcome;
+        volatile boolean admit = true;
+        volatile boolean closed;
+        private volatile String remoteURI;
+
+        TestChannel(final Outcome outcome) {
+            this.outcome = outcome;
+        }
+
+        @Override
+        public CompletableFuture<Void> send(final MALMessage message,
+                final CodecStage.Encoding encoding) throws MALException {
+            if (!admit) {
+                throw new MALException("egress full");
+            }
+            frames.add(encoding.encode());
+            final CompletableFuture<Void> future = new CompletableFuture<Void>();
+            written.add(future);
+            if (outcome == Outcome.WRITTEN) {
+                future.complete(null);
+            } else if (outcome == Outcome.FAIL) {
+                future.completeExceptionally(new java.io.IOException("connection reset"));
+            }
+            return future;
+        }
+
+        @Override
+        public boolean isClosed() {
+            return closed;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+
+        @Override
+        public String getRemoteURI() {
+            return remoteURI;
+        }
+
+        @Override
+        public void setRemoteURI(final String uri) {
+            this.remoteURI = uri;
+        }
+    }
+
+    /**
+     * A listener that ignores everything not overridden.
+     */
+    private static class Listener implements MALMessageListener {
+
+        @Override
+        public void onMessage(final MALEndpoint endpoint, final MALMessage msg) {
+        }
+
+        @Override
+        public void onMessages(final MALEndpoint endpoint, final MALMessage[] msgList) {
+        }
+
+        @Override
+        public void onInternalError(final MALEndpoint endpoint, final Throwable err) {
+        }
+
+        @Override
+        public void onTransmitError(final MALEndpoint endpoint, final MALMessageHeader header,
+                final MOErrorException err, final Map qosMap) {
+        }
+    }
+}

@@ -20,8 +20,8 @@
  */
 package esa.mo.mal.transport.spp;
 
-import esa.mo.mal.transport.gen.Endpoint;
-import esa.mo.mal.transport.gen.Transport;
+import esa.mo.mal.impl.transport.Endpoint;
+import esa.mo.mal.impl.transport.Transport;
 import static esa.mo.mal.transport.spp.SPPBaseTransport.APID_QUALIFIER_PROPERTY;
 import static esa.mo.mal.transport.spp.SPPBaseTransport.IS_TC_PACKET_PROPERTY;
 import java.util.HashMap;

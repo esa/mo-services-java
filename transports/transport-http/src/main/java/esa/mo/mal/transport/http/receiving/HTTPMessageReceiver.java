@@ -20,9 +20,7 @@
  */
 package esa.mo.mal.transport.http.receiving;
 
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.PacketToString;
-import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
+import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.transport.http.HTTPTransport;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -65,9 +63,8 @@ public class HTTPMessageReceiver {
      */
     public void receive(final byte[] packet) {
         try {
-            PacketToString smsg = new PacketToString(packet);
-            GENMessage malMsg = transport.decodeMessage(new HTTPHeaderAndBody(header, packet, statusCode, bodyEncodingId));
-            transport.receive(null, new IncomingMessageHolder(malMsg, smsg));
+            TransportMessage malMsg = transport.decodeMessage(new HTTPHeaderAndBody(header, packet, statusCode, bodyEncodingId));
+            transport.receive(null, malMsg);
         } catch (MALException ex) {
             Logger.getLogger(HTTPMessageReceiver.class.getName()).log(Level.SEVERE, null, ex);
         }

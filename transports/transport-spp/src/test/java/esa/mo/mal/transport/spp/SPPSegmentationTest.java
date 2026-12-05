@@ -127,7 +127,7 @@ public class SPPSegmentationTest {
 
     /**
      * Segments a message and splits the stream into packets by their length
-     * field, as SPPBaseTransport.encodeMessage does.
+     * field, as a link driver does with {@link SPPBaseTransport#packets}.
      */
     private static List<byte[]> segment(final byte[] hdrBuf, final byte[] body,
             final SPPSourceSequenceCounter counter) throws Exception {
@@ -135,16 +135,38 @@ public class SPPSegmentationTest {
         synchronized ((counter != null) ? counter : new Object()) {
             SPPMessage.writeSegments(hdrBuf, body, SEGMENT_SIZE - (hdrBuf.length - 6), counter, out);
         }
-        final byte[] stream = out.toByteArray();
-        final ByteBuffer buffer = ByteBuffer.wrap(stream);
         final List<byte[]> packets = new ArrayList<>();
-        int index = 0;
-        while (index < stream.length) {
-            final int length = (buffer.getShort(index + 4) & 0xFFFF) + 7;
-            packets.add(Arrays.copyOfRange(stream, index, index + length));
-            index += length;
+        for (final ByteBuffer packet : SPPBaseTransport.packets(ByteBuffer.wrap(out.toByteArray()))) {
+            final byte[] bytes = new byte[packet.remaining()];
+            packet.get(bytes);
+            packets.add(bytes);
         }
         return packets;
+    }
+
+    /**
+     * A frame that does not end on a packet boundary is rejected, rather than
+     * sent as a partial packet.
+     */
+    @Test
+    public void aTruncatedFrameIsRejected() throws Exception {
+        final SPPConfiguration configuration = configuration(true);
+        final List<byte[]> packets = segment(segmentedHeader(configuration, new Counter(0)),
+                body(5000, 2), new Counter(1));
+        final byte[] stream = packets.stream().reduce(new byte[0], (a, b) -> {
+                    final byte[] joined = Arrays.copyOf(a, a.length + b.length);
+                    System.arraycopy(b, 0, joined, a.length, b.length);
+                    return joined;
+                });
+        assertEquals(packets.size(), SPPBaseTransport.packets(ByteBuffer.wrap(stream)).size());
+        for (final int cut : new int[]{1, 3, stream.length - 2}) {
+            try {
+                SPPBaseTransport.packets(ByteBuffer.wrap(stream, 0, stream.length - cut));
+                fail("a frame cut by " + cut + " bytes must be rejected");
+            } catch (MALException expected) {
+                assertTrue(expected.getMessage().startsWith("Truncated"));
+            }
+        }
     }
 
     private static int flagsOf(final byte[] packet) {

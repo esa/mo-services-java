@@ -25,7 +25,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import esa.mo.mal.transport.gen.GENMessage;
+import esa.mo.mal.impl.transport.TransportMessage;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.ServerSocket;
@@ -80,7 +80,6 @@ public class TCPIPChainEncodingTest {
             props.put("org.ccsds.moims.mo.mal.transport.tcpip.host", "127.0.0.1");
             props.put("org.ccsds.moims.mo.mal.transport.tcpip.port", Integer.toString(serverPort));
         }
-        props.put(TCPIPTransport.PROPERTY_CHAIN, "true");
         if (ordering) {
             props.put(TCPIPTransport.PROPERTY_ORDERING, "true");
         }
@@ -113,8 +112,7 @@ public class TCPIPChainEncodingTest {
                 final String root = "maltcp://127.0.0.1:" + server.getLocalPort();
                 final ByteArrayOutputStream expected = new ByteArrayOutputStream();
                 for (final MALMessage msg : sent) {
-                    expected.write(sender.encodeMessage(root, to.getValue(), null, true, root,
-                            (GENMessage) msg).getEncodedMessage());
+                    expected.write(sender.encodeMessage(root, to.getValue(), root, (TransportMessage) msg));
                 }
                 try (Socket peer = server.accept()) {
                     peer.setSoTimeout(10000);

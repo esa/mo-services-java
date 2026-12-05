@@ -20,11 +20,13 @@
  */
 package esa.mo.mal.transport.spp;
 
-import esa.mo.mal.transport.gen.Endpoint;
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.Transport;
-import esa.mo.mal.transport.gen.body.LazyMessageBody;
-import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
+import esa.mo.mal.impl.transport.ChainChannel;
+import esa.mo.mal.impl.transport.Endpoint;
+import esa.mo.mal.impl.transport.PeerChannels;
+import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.body.LazyMessageBody;
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -48,8 +50,27 @@ import org.ccsds.moims.mo.mal.structures.UInteger;
 import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransportFactory;
+import org.ccsds.moims.mo.mal.transport.chain.Link;
+import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
 
-public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>> {
+/**
+ * The MAL Space Packet binding over transport chains. A concrete transport
+ * supplies the {@link LinkDriver} that carries the Space Packets
+ * ({@link #createLinkDriver()}) and its addressing (the transport address and,
+ * if it differs from the configured one, the APID qualifier of received
+ * packets).
+ *
+ * <p>
+ * The link driver's contract: each frame sent on a link holds the Space
+ * Packets of one message, back to back (see {@link #packets(ByteBuffer)}), and
+ * each frame received is one Space Packet. The binding segments and
+ * reassembles messages itself.
+ *
+ * <p>
+ * The chain settings of {@link ChainSettings} apply under the prefix
+ * {@value #CHAIN_PROPERTY_PREFIX}.
+ */
+public abstract class SPPBaseTransport extends Transport {
 
     /**
      * Logger
@@ -90,6 +111,10 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
      * the TCP/IP transport.
      */
     public static final long DEFAULT_RESULT_TIMEOUT_MILLIS = 10000;
+    /**
+     * The prefix of the chain settings (egress limits, ordering).
+     */
+    public static final String CHAIN_PROPERTY_PREFIX = "org.ccsds.moims.mo.malspp.";
 
     protected final SPPConfiguration defaultConfiguration;
     protected final SPPURIRepresentation uriRep;
@@ -105,6 +130,8 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
     private final AtomicInteger uniqueIdGenerator = new AtomicInteger(0);
     private final long reassemblyTimeoutNanos;
     private final long resultTimeoutMillis;
+    private final ChainSettings chainSettings;
+    private PeerChannels chainChannels;
     private long lastExpirySweepNanos = System.nanoTime();
 
     /*
@@ -146,6 +173,7 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
                 millisProperty(properties, REASSEMBLY_TIMEOUT_PROPERTY, DEFAULT_REASSEMBLY_TIMEOUT_MILLIS));
         this.resultTimeoutMillis = millisProperty(properties, RESULT_TIMEOUT_PROPERTY,
                 DEFAULT_RESULT_TIMEOUT_MILLIS);
+        this.chainSettings = ChainSettings.parse(properties, CHAIN_PROPERTY_PREFIX);
 
         MALElementStreamFactory lsf = super.getStreamFactory();
 
@@ -157,6 +185,118 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
         }
 
         hdrStreamFactory = lsf;
+    }
+
+    @Override
+    public void init() throws MALException {
+        super.init();
+        synchronized (this) {
+            chainChannels = new PeerChannels(this, createLinkDriver(), chainSettings,
+                    this::decodeReceived);
+            chainChannels.start();
+        }
+        LOGGER.log(Level.INFO, "SPP transport using transport chains ({0})", chainSettings.describe());
+    }
+
+    /**
+     * Creates the link driver that carries this transport's Space Packets.
+     * Called once, by {@link #init()}.
+     *
+     * @return The driver, not yet receiving.
+     * @throws MALException If the driver cannot be created.
+     */
+    protected abstract LinkDriver createLinkDriver() throws MALException;
+
+    @Override
+    public void close() throws MALException {
+        final PeerChannels channels;
+        synchronized (this) {
+            channels = chainChannels;
+            chainChannels = null;
+        }
+        if (channels != null) {
+            channels.close();
+        }
+        super.close();
+    }
+
+    @Override
+    protected ChainChannel openChannel(final MALMessageHeader msgHeader,
+            final String remoteRootURI) throws MALException {
+        final PeerChannels channels = chainChannels;
+        if (channels == null) {
+            throw new MALException("The SPP transport is not open");
+        }
+        return channels.connect(remoteRootURI);
+    }
+
+    /**
+     * Decodes a received Space Packet for the inbound chain: a packet that
+     * cannot be decoded is logged and dropped.
+     */
+    private TransportMessage decodeReceived(final byte[] packet, final Link source) {
+        try {
+            return decodePacket(packet, source);
+        } catch (MALException | RuntimeException ex) {
+            LOGGER.log(Level.SEVERE, "Error decoding a Space Packet", ex);
+            return null;
+        }
+    }
+
+    /**
+     * Decodes a received Space Packet. A segment is held until its message is
+     * complete.
+     *
+     * @param packet The packet.
+     * @param source The link it arrived on.
+     * @return The message, or null if the packet does not complete one, or if
+     * its body cannot be decoded (an error is then returned to the sender).
+     * @throws MALException If the packet cannot be decoded.
+     */
+    public TransportMessage decodePacket(final byte[] packet, final Link source)
+            throws MALException {
+        final int sequenceFlags = (packet[2] & 0xC0) >> 6;
+        final int primaryApid = ByteBuffer.wrap(packet).getShort(0) & 0x7FF;
+        return internalCreateMessage(apidQualifierOf(source), primaryApid, sequenceFlags, packet);
+    }
+
+    /**
+     * Returns the APID qualifier of the packets received on a link. By default
+     * the configured qualifier ({@value #APID_QUALIFIER_PROPERTY}).
+     *
+     * @param source The link.
+     * @return The qualifier.
+     */
+    protected int apidQualifierOf(final Link source) {
+        return defaultApidQualifier;
+    }
+
+    /**
+     * Splits a frame of back-to-back Space Packets into its packets, each
+     * delimited by the length in its primary header. For a link driver that
+     * sends packets one at a time.
+     *
+     * @param frame The frame; its position is not changed.
+     * @return The packets, as views of the frame.
+     * @throws MALException If the frame does not end on a packet boundary.
+     */
+    public static List<ByteBuffer> packets(final ByteBuffer frame) throws MALException {
+        final List<ByteBuffer> packets = new ArrayList<>();
+        int index = frame.position();
+        while (index < frame.limit()) {
+            if (frame.limit() - index < 6) {
+                throw new MALException("Truncated Space Packet primary header");
+            }
+            final int length = (frame.getShort(index + 4) & 0xFFFF) + 7;
+            if (frame.limit() - index < length) {
+                throw new MALException("Truncated Space Packet");
+            }
+            final ByteBuffer packet = frame.duplicate();
+            packet.position(index).limit(index + length);
+            packets.add(packet.slice());
+            index += length;
+        }
+        return packets;
     }
 
     @Override
@@ -240,46 +380,19 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
                 addressing.getUriBase() + routingName, properties, supplements);
     }
 
+    /**
+     * Encodes a message into its Space Packets, back to back: one packet, or
+     * the segments of a segmented message, each with its own source sequence
+     * count.
+     */
     @Override
-    protected OutgoingMessageHolder<List<ByteBuffer>> encodeMessage(
-            final String destinationRootURI,
-            final String destinationURI,
-            final Object multiSendHandle,
-            final boolean lastForHandle,
-            final String targetURI,
-            final GENMessage msg) throws Exception {
-        byte[] buf = msg.internalEncodeByteMessage();
-
-        int sequenceFlags = (buf[2] & 0xC0) >> 6;
-
-        List<ByteBuffer> encodedMessage = new ArrayList<>();
-
-        if (3 == sequenceFlags) {
-            encodedMessage.add(ByteBuffer.wrap(buf));
-        } else {
-            ByteBuffer buffer = ByteBuffer.wrap(buf);
-            int index = 0;
-            while ((buf.length - index) > 0) {
-                short shortVal = buffer.getShort(index + 4);
-                int bodyLength = shortVal >= 0 ? shortVal : 0x10000 + shortVal;
-                bodyLength += 7;
-
-                encodedMessage.add(ByteBuffer.wrap(buf, index, bodyLength));
-                index += bodyLength;
-            }
-        }
-
-        return new OutgoingMessageHolder<List<ByteBuffer>>(resultTimeoutMillis,
-                TimeUnit.MILLISECONDS,
-                destinationRootURI,
-                destinationURI,
-                multiSendHandle,
-                lastForHandle,
-                msg,
-                encodedMessage);
+    protected byte[] encodeMessage(final String destinationRootURI,
+            final String destinationURI, final String targetURI,
+            final TransportMessage msg) throws Exception {
+        return msg.internalEncodeByteMessage();
     }
 
-    protected GENMessage internalCreateMessage(final int apidQualifier, final int apid,
+    protected TransportMessage internalCreateMessage(final int apidQualifier, final int apid,
             int sequenceFlags, final byte[] packet) throws MALException {
         if (sequenceFlags == 3) {
             SPPConfiguration configuration
@@ -354,7 +467,7 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
             }
 
             if (sppRaw != null) {
-                GENMessage msg = internalCreateMessage(apidQualifier, apid, 3, sppRaw);
+                TransportMessage msg = internalCreateMessage(apidQualifier, apid, 3, sppRaw);
                 LOGGER.log(Level.FINE, "Decoded SPP segmented message: {0}", msg.getHeader());
                 return msg;
             }
@@ -428,7 +541,8 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
      * @return The time a send waits for its packets to be written, in
      * milliseconds; zero or less waits without limit.
      */
-    long resultTimeoutMillis() {
+    @Override
+    protected long resultTimeoutMillis() {
         return resultTimeoutMillis;
     }
 

@@ -167,11 +167,6 @@
             <!-- Transports -->
             <dependency>
                 <groupId>int.esa.ccsds.mo</groupId>
-                <artifactId>transport-generic</artifactId>
-                <version>${esa.mo.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>int.esa.ccsds.mo</groupId>
                 <artifactId>transport-rmi</artifactId>
                 <version>${esa.mo.version}</version>
             </dependency>
@@ -193,6 +188,11 @@
             <dependency>
                 <groupId>int.esa.ccsds.mo</groupId>
                 <artifactId>transport-spp</artifactId>
+                <version>${esa.mo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>int.esa.ccsds.mo</groupId>
+                <artifactId>transport-file</artifactId>
                 <version>${esa.mo.version}</version>
             </dependency>
             <!-- External dependencies -->

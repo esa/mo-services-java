@@ -21,16 +21,16 @@
 package esa.mo.mal.transport.tcpip;
 
 import esa.mo.mal.encoder.tcpip.TCPIPFixedBinaryEncoder;
+import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import static esa.mo.mal.transport.tcpip.TCPIPTransport.RLOGGER;
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.body.LazyMessageBody;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.logging.Level;
 import java.util.Map;
+import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.encoding.MALElementOutputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
@@ -42,7 +42,7 @@ import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
  * @author Rian van Gijlswijk
  *
  */
-public class TCPIPMessage extends GENMessage {
+public class TCPIPMessage extends TransportMessage {
 
     public TCPIPMessage(TCPIPMessageHeader header, LazyMessageBody body,
             MALElementStreamFactory encFactory, Map qosProperties) throws MALException {

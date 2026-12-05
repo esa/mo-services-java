@@ -20,17 +20,12 @@
  */
 package esa.mo.mal.transport.tcpip;
 
+import esa.mo.mal.impl.transport.ChainChannel;
+import esa.mo.mal.impl.transport.CodecStage;
+import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.chain.Chain;
 import esa.mo.mal.impl.transport.chain.ChainBuilder;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.ReceptionHandler;
-import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
-import esa.mo.mal.transport.gen.sending.ChainChannel;
-import esa.mo.mal.transport.gen.sending.ChainChannelSender;
-import esa.mo.mal.transport.gen.sending.CodecStage;
-import esa.mo.mal.transport.gen.sending.MessageSender;
-import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import java.net.ServerSocket;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -45,29 +40,26 @@ import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.transport.MALMessage;
-import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
 import org.ccsds.moims.mo.mal.transport.chain.InboundSink;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
 
 /**
- * Channel management for {@link TCPIPTransport}'s chain mode: one {@link Chain}
- * per TCP connection, outgoing or accepted, over a {@link TCPIPLinkDriver}.
+ * The connections of a {@link TCPIPTransport}: one {@link Chain} per TCP
+ * connection, outgoing or accepted, over a {@link TCPIPLinkDriver}.
  *
  * <p>
- * It replaces the transport's socket plumbing — the per-connection reader
- * threads, data transceivers and sender threads — while the transport keeps its
- * MAL-facing behaviour (endpoints, addressing, encoding, decoding, dispatch,
- * error replies). Bytes are still produced by the transport's
- * {@code encodeMessage} and parsed by its {@code decodeMessage}, so the wire is
- * unchanged; the chains carry them through the bounded priority egress.
+ * The transport keeps its MAL-facing behaviour (endpoints, addressing,
+ * dispatch, error replies). Bytes are produced by the transport's
+ * {@code encodeMessage} and parsed by its {@code decodeMessage}, in each
+ * chain's {@link CodecStage}; the chains carry them through the bounded
+ * priority egress.
  *
  * <p>
- * Each connection is presented to the generic transport as a
- * {@link ReceptionHandler} (exactly as a {@code MessagePoller} was), so replies
- * to a peer travel back over the connection it arrived on, and a closed
- * connection is reported through {@code closeConnection}, which also lets a
- * broker release the state it holds for a lost peer.
+ * Each connection is a duplex {@link ChainChannel}: replies to a peer travel
+ * back over the connection it arrived on, and a closed connection is reported
+ * through {@code closeConnection}, which also lets a broker release the state
+ * it holds for a lost peer.
  */
 final class TCPIPChainChannels implements InboundSink {
 
@@ -84,7 +76,7 @@ final class TCPIPChainChannels implements InboundSink {
      * @param transport The transport whose channels these are.
      * @param serverSocket The transport's bound server socket, or null for a
      * pure client.
-     * @param settings The chain-mode settings (egress limits).
+     * @param settings The chain settings (egress limits, ordering).
      */
     TCPIPChainChannels(final TCPIPTransport transport, final ServerSocket serverSocket,
             final ChainSettings settings) {
@@ -183,11 +175,10 @@ final class TCPIPChainChannels implements InboundSink {
      * One TCP connection: its chain, and its face towards the generic
      * transport.
      */
-    final class LinkChannel implements ReceptionHandler, ChainChannel {
+    final class LinkChannel implements ChainChannel {
 
         private final TCPIPLink link;
         private final Chain chain;
-        private final ChainChannelSender sender = new ChainChannelSender(this);
         private final AtomicBoolean closedFlag = new AtomicBoolean(false);
         private final URI localRoot;
         private volatile String remoteURI;
@@ -195,14 +186,13 @@ final class TCPIPChainChannels implements InboundSink {
         LinkChannel(final TCPIPLink link) {
             this.link = link;
             // The decode default for an omitted destination, fixed per
-            // connection as the data transceiver computed it.
+            // connection.
             this.localRoot = transport.localRootFor(link.localHostAddress());
             try {
                 // The codec stage decodes each frame (the header; the body is
                 // decoded lazily) and the delivery target hands the message to
                 // the transport's own executor; neither blocks or runs consumer
-                // code, so they run on the link's reader thread, as the message
-                // poller did.
+                // code, so they run on the link's reader thread.
                 this.chain = settings.applyTo(ChainBuilder.overLink(link, driver.capabilities()))
                         .stage(new CodecStage(this::decode))
                         .directDelivery()
@@ -211,20 +201,6 @@ final class TCPIPChainChannels implements InboundSink {
             } catch (MALException ex) {
                 throw new IllegalStateException("Could not build the chain for " + link.remote(), ex);
             }
-        }
-
-        /**
-         * Sends an already-encoded message: blocks while the connection's egress
-         * is full (for at most the transport's admission timeout).
-         */
-        @Override
-        public CompletableFuture<Void> send(final OutgoingMessageHolder<byte[]> holder)
-                throws MALException {
-            final MALMessage original = holder.getOriginalMessage();
-            final MALMessageHeader header = (original != null) ? original.getHeader() : null;
-            final Exchange exchange = chain.outbound(header, null);
-            exchange.setBytes(ByteBuffer.wrap(holder.getEncodedMessage()));
-            return chain.send(exchange, transport.admissionTimeoutMillis());
         }
 
         /**
@@ -244,7 +220,7 @@ final class TCPIPChainChannels implements InboundSink {
          * that cannot be decoded is reported as a communication error, which
          * closes the connection, as before.
          */
-        private GENMessage decode(final byte[] packet, final Link source) {
+        private TransportMessage decode(final byte[] packet, final Link source) {
             try {
                 return transport.decodeMessage(new TCPIPPacketInfoHolder(packet,
                         link.remote(), localRoot));
@@ -260,13 +236,13 @@ final class TCPIPChainChannels implements InboundSink {
          * its flow's order): handed to the generic reception path.
          */
         private void deliver(final Exchange exchange) {
-            transport.receive(this, new IncomingMessageHolder((GENMessage) exchange.body(), null));
+            transport.receive(this, (TransportMessage) exchange.body());
         }
 
         /**
-         * The connection closed (either side, or failed): tell the transport, as
-         * the message poller did, so it drops the channel and notifies the
-         * endpoints that the peer is gone.
+         * The connection closed (either side, or failed): tell the transport,
+         * so it drops the channel and notifies the endpoints that the peer is
+         * gone.
          */
         void linkClosed() {
             if (closed) {
@@ -289,11 +265,6 @@ final class TCPIPChainChannels implements InboundSink {
         @Override
         public void setRemoteURI(final String newURI) {
             this.remoteURI = newURI;
-        }
-
-        @Override
-        public MessageSender getMessageSender() {
-            return sender;
         }
 
         @Override

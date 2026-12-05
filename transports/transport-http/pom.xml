@@ -58,10 +58,6 @@
     <dependencies>
         <dependency>
             <groupId>int.esa.ccsds.mo</groupId>
-            <artifactId>transport-generic</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>int.esa.ccsds.mo</groupId>
             <artifactId>mal-impl</artifactId>
         </dependency>
         <dependency>

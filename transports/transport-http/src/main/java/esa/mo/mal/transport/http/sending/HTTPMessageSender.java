@@ -20,11 +20,11 @@
  */
 package esa.mo.mal.transport.http.sending;
 
-import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.http.HTTPTransport;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import java.io.IOException;
+import org.ccsds.moims.mo.mal.transport.MALMessage;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
 /**
@@ -35,7 +35,7 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
  * request/response paradigm, so each writes its own send method rather than
  * refining another sender's.
  */
-public abstract class HTTPMessageSender implements MessageSender<byte[]> {
+public abstract class HTTPMessageSender {
 
     protected final HTTPTransport transport;
     protected final String abstractPostClientImpl;
@@ -127,7 +127,18 @@ public abstract class HTTPMessageSender implements MessageSender<byte[]> {
         }
     }
 
-    @Override
+    /**
+     * Sends one encoded message as an HTTP request or response.
+     *
+     * @param message The MAL message, whose header becomes the HTTP headers.
+     * @param data The encoded message body.
+     * @throws IOException If the message could not be sent.
+     */
+    public abstract void sendEncodedMessage(MALMessage message, byte[] data) throws IOException;
+
+    /**
+     * Releases the sender's resources.
+     */
     public void close() {
         // nothing to close
     }

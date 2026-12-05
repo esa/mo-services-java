@@ -20,10 +20,10 @@
  */
 package esa.mo.mal.transport.tcpip;
 
-import esa.mo.mal.transport.gen.BodyEncoding;
-import esa.mo.mal.transport.gen.Endpoint;
-import esa.mo.mal.transport.gen.Transport;
-import esa.mo.mal.transport.gen.body.LazyMessageBody;
+import esa.mo.mal.impl.transport.BodyEncoding;
+import esa.mo.mal.impl.transport.Endpoint;
+import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;

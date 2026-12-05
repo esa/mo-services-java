@@ -20,10 +20,8 @@
  */
 package esa.mo.mal.transport.http.receiving;
 
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.PacketToString;
-import esa.mo.mal.transport.gen.body.LazyMessageBody;
-import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
+import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.transport.http.HTTPTransport;
 import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpRequest;
@@ -84,10 +82,9 @@ public class HTTPContextHandlerNoEncoding implements IContextHandler {
 
             MALMessageHeader header = enc.readHeader(new MALMessageHeader());
             LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
-            GENMessage malMsg = new GENMessage(header, lazyBody, encFactory, new HashMap());
+            TransportMessage malMsg = new TransportMessage(header, lazyBody, encFactory, new HashMap());
 
-            IncomingMessageHolder msgHolder = new IncomingMessageHolder(malMsg, new PacketToString(data));
-            transport.receive(null, msgHolder);
+            transport.receive(null, malMsg);
         } catch (MALException ex) {
             Logger.getLogger(HTTPContextHandlerNoEncoding.class.getName()).log(Level.SEVERE, null, ex);
         }

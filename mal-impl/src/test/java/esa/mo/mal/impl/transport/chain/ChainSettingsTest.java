@@ -65,7 +65,6 @@ public class ChainSettingsTest {
     public void nothingSetGivesTheDefaults() throws Exception {
         for (final ChainSettings settings : new ChainSettings[]{
             ChainSettings.parse(null, PREFIX), parse(), parse("egressbytes", " ")}) {
-            assertFalse(settings.enabled());
             assertEquals(PriorityEgress.DEFAULT_FRAMES_PER_CLASS, settings.framesPerClass());
             assertEquals(PriorityEgress.DEFAULT_BYTES_PER_CLASS, settings.bytesPerClass());
             assertEquals(ChainSettings.DEFAULT_ADMISSION_TIMEOUT_MILLIS, settings.admissionTimeoutMillis());
@@ -76,15 +75,27 @@ public class ChainSettingsTest {
 
     @Test
     public void setValuesAreRead() throws Exception {
-        final ChainSettings settings = parse("chain", "TRUE", "egresscapacity", "8",
+        final ChainSettings settings = parse("egresscapacity", "8",
                 "egressbytes", "65536", "admissiontimeout", "2500");
-        assertTrue(settings.enabled());
         assertEquals(8, settings.framesPerClass());
         assertEquals(65536, settings.bytesPerClass());
         assertEquals(2500, settings.admissionTimeoutMillis());
         assertEquals("zero disables", -1, parse("admissiontimeout", "0").admissionTimeoutMillis());
-        assertFalse("other prefixes are ignored", ChainSettings.parse(
-                java.util.Collections.singletonMap("chain", "true"), PREFIX).enabled());
+        assertEquals("other prefixes are ignored", PriorityEgress.DEFAULT_FRAMES_PER_CLASS,
+                ChainSettings.parse(java.util.Collections.singletonMap("egresscapacity", "8"),
+                        PREFIX).framesPerClass());
+    }
+
+    /**
+     * The former chain-mode switch is accepted with any value and changes
+     * nothing, so existing configurations keep working.
+     */
+    @Test
+    public void theFormerChainSwitchIsIgnored() throws Exception {
+        for (final String value : new String[]{"true", "false", "maybe"}) {
+            assertEquals(ChainSettings.DEFAULT_ADMISSION_TIMEOUT_MILLIS,
+                    parse("chain", value).admissionTimeoutMillis());
+        }
     }
 
     @Test

@@ -20,8 +20,8 @@
  */
 package esa.mo.mal.transport.zmtp;
 
-import esa.mo.mal.transport.gen.Endpoint;
-import esa.mo.mal.transport.gen.Transport;
+import esa.mo.mal.impl.transport.Endpoint;
+import esa.mo.mal.impl.transport.Transport;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALInteractionException;

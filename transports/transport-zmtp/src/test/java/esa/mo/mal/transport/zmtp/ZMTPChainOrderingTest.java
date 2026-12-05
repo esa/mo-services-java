@@ -78,7 +78,6 @@ public class ZMTPChainOrderingTest {
             throws MALException {
         final Map<String, String> props = new HashMap<>();
         props.put(ZMTPTransport.LOCAL_URI_PROPERTY_KEY, "malzmtp://127.0.0.1:" + port);
-        props.put(ZMTPTransport.PROPERTY_CHAIN, "true");
         props.put(ZMTPTransport.PROPERTY_ORDERING, "true");
         props.put("org.ccsds.moims.mo.mal.transport.zmtp.reordertimeout",
                 Long.toString(reorderTimeoutMillis));

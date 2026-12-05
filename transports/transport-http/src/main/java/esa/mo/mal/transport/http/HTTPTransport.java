@@ -20,21 +20,19 @@
  */
 package esa.mo.mal.transport.http;
 
+import esa.mo.mal.impl.transport.ChainChannel;
+import esa.mo.mal.impl.transport.PacketToString;
+import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
-import esa.mo.mal.transport.gen.GENMessage;
-import esa.mo.mal.transport.gen.PacketToString;
-import esa.mo.mal.transport.gen.Transport;
-import esa.mo.mal.transport.gen.body.LazyMessageBody;
-import esa.mo.mal.transport.gen.sending.ChainMessageSender;
-import esa.mo.mal.transport.gen.sending.ConcurrentMessageSender;
-import esa.mo.mal.transport.gen.sending.MessageSender;
-import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import esa.mo.mal.transport.http.api.IHttpResponse;
 import esa.mo.mal.transport.http.api.IHttpServer;
 import esa.mo.mal.transport.http.receiving.HTTPContextHandlerNoEncoding;
 import esa.mo.mal.transport.http.receiving.HTTPContextHandlerNoResponse;
 import esa.mo.mal.transport.http.receiving.HTTPContextHandlerRequestResponse;
 import esa.mo.mal.transport.http.receiving.HTTPHeaderAndBody;
+import esa.mo.mal.transport.http.sending.HTTPMessageSender;
 import esa.mo.mal.transport.http.sending.HTTPMessageSenderNoEncoding;
 import esa.mo.mal.transport.http.sending.HTTPMessageSenderNoResponse;
 import esa.mo.mal.transport.http.sending.HTTPMessageSenderRequestResponse;
@@ -55,6 +53,7 @@ import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -71,7 +70,7 @@ import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 /**
  * An implementation of the transport interface for the HTTP protocol.
  */
-public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
+public class HTTPTransport extends Transport {
 
     /**
      * Always use HTTP requests to deliver MAL messages (the HTTP response is
@@ -184,34 +183,34 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     /**
-     * Whether to send through the transport chain (bounded, prioritised egress
-     * per peer) instead of the generic per-peer sender thread: "true" or
-     * "false". Optional; defaults to false. The bytes on the wire are the same.
+     * The former switch between the transport chain and the generic per-peer
+     * sender thread it replaced; ignored, as the transport always sends
+     * through transport chains.
      */
     public static final String PROPERTY_CHAIN = "org.ccsds.moims.mo.mal.transport.http.chain";
 
     /**
-     * Chain mode: frames each priority class may queue per peer. Optional.
+     * Frames each priority class may queue per peer. Optional.
      */
     public static final String PROPERTY_EGRESS_CAPACITY
             = "org.ccsds.moims.mo.mal.transport.http.egresscapacity";
 
     /**
-     * Chain mode: octets each priority class may queue per peer before senders
+     * Octets each priority class may queue per peer before senders
      * of that class wait. Optional.
      */
     public static final String PROPERTY_EGRESS_BYTES
             = "org.ccsds.moims.mo.mal.transport.http.egressbytes";
 
     /**
-     * Chain mode: how long, in milliseconds, a send waits for queue capacity;
+     * How long, in milliseconds, a send waits for queue capacity;
      * zero or less waits without limit. Optional.
      */
     public static final String PROPERTY_ADMISSION_TIMEOUT
             = "org.ccsds.moims.mo.mal.transport.http.admissiontimeout";
 
     /**
-     * Chain mode: "true" to stamp each outgoing message of a flow with its
+     * "true" to stamp each outgoing message of a flow with its
      * order sequence (an orderSeq supplement), so that a receiver can restore
      * each flow's order. Optional; defaults to false, which keeps the bytes on
      * the wire those of the released transport.
@@ -247,9 +246,7 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
         super(protocol, serviceDelim, supportsRouting, properties);
 
         this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
-        if (chainSettings.enabled()) {
-            RLOGGER.info("HTTPTransport using chain mode (" + chainSettings.describe() + ")");
-        }
+        RLOGGER.info("HTTPTransport using transport chains (" + chainSettings.describe() + ")");
 
         // decode configuration
         if (properties != null) {
@@ -413,9 +410,7 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
     public void init() throws MALException {
         super.init();
 
-        if (chainSettings.enabled()) {
-            chainChannels = new HTTPChainChannels(this, chainSettings);
-        }
+        chainChannels = new HTTPChainChannels(this, chainSettings);
 
         // this is always a server (i.e. listens for incoming connections)
         RLOGGER.log(Level.INFO, "Starting HTTP Transport on port {0} with useHttps set to {1}",
@@ -578,15 +573,13 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
     }
 
     @Override
-    protected OutgoingMessageHolder<byte[]> encodeMessage(String destinationRootURI,
-            String destinationURI, Object multiSendHandle, boolean lastForHandle,
-            String targetURI, GENMessage msg) throws Exception {
+    protected byte[] encodeMessage(final String destinationRootURI,
+            final String destinationURI, final String targetURI,
+            final TransportMessage msg) throws Exception {
         RLOGGER.log(Level.FINEST, "Header of msg to send: \n{0}", msg.getHeader().toString());
 
         if (selectedHttpBindingMode == HTTP_BINDING_MODE_NO_ENCODING) {
-            byte[] data = msg.internalEncodeByteMessage();
-            return new OutgoingMessageHolder<byte[]>(this.timeout, destinationRootURI, destinationURI,
-                    multiSendHandle, lastForHandle, msg, data);
+            return msg.internalEncodeByteMessage();
         } else {
             // encode the message
             StringBuilder sb = new StringBuilder();
@@ -604,9 +597,7 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
                 // message is encoded!
                 RLOGGER.log(Level.FINE, "HTTP Sending data to {0} : {1}",
                         new Object[]{targetURI, new PacketToString(data)});
-
-                return new OutgoingMessageHolder<byte[]>(this.timeout, destinationRootURI, destinationURI,
-                        multiSendHandle, lastForHandle, msg, data);
+                return data;
             } catch (MALException ex) {
                 RLOGGER.log(Level.FINEST, sb.toString());
                 RLOGGER.log(Level.SEVERE, "GEN could not encode message!", ex);
@@ -616,7 +607,17 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
         }
     }
 
-    String getMessageBody(GENMessage msg) {
+    /**
+     * @return The HTTP request/response timeout, which is also how long a send
+     * waits for its message to be written; zero or negative waits
+     * indefinitely.
+     */
+    @Override
+    protected long resultTimeoutMillis() {
+        return TimeUnit.SECONDS.toMillis(timeout);
+    }
+
+    String getMessageBody(TransportMessage msg) {
 
         if (msg.getBody() != null) {
             StringBuilder output = new StringBuilder();
@@ -640,13 +641,6 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
     }
 
     /**
-     * Internal method for the creation of receiving messages
-     *
-     * @param messageSource The input HTTPHeaderAndBody data structure to use.
-     * @return The new message.
-     * @throws MALException on Error.
-     */
-    /**
      * Returns the body encoding identifier named by the Content-Type and
      * X-MAL-Encoding headers.
      *
@@ -660,15 +654,21 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
                 getStreamFactory().getClass().getName());
     }
 
-    @Override
-    public GENMessage decodeMessage(HTTPHeaderAndBody messageSource) throws MALException {
+    /**
+     * Decodes a received HTTP request or response into a message.
+     *
+     * @param messageSource The HTTP headers and body.
+     * @return The message, or null for a response that carries none.
+     * @throws MALException If the message cannot be decoded.
+     */
+    public TransportMessage decodeMessage(HTTPHeaderAndBody messageSource) throws MALException {
         RLOGGER.fine("HTTPTransport.createMessage:\n" + messageSource.toString());
 
         MALMessageHeader header = messageSource.getHeader();
         byte[] packetData = messageSource.getEncodedPacketData();
         int statusCode = messageSource.getStatusCode();
 
-        GENMessage returnable = null;
+        TransportMessage returnable = null;
 
         // No content - response message not foreseen by the MAL interactions
         // CCSDS 524.3-R-0 Table 3-4
@@ -699,7 +699,7 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
         final MALElementInputStream enc = encFactory.createInputStream(bais);
 
         LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
-        returnable = new GENMessage(header, lazyBody, encFactory, qosProperties);
+        returnable = new TransportMessage(header, lazyBody, encFactory, qosProperties);
 
         sb.append("\nDecoded message:");
         sb.append(returnable.getBody().toString());
@@ -709,27 +709,17 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
     }
 
     @Override
-    protected MessageSender createMessageSender(MALMessageHeader msgHeader,
-            String remoteRootURI) throws MALException, MALTransmitErrorException {
+    protected ChainChannel openChannel(final MALMessageHeader msgHeader,
+            final String remoteRootURI) throws MALException {
         final HTTPChainChannels channels = chainChannels;
-        if (channels != null) {
-            return channels.connect(remoteRootURI).sender();
+        if (channels == null) {
+            throw new MALException("The HTTP transport is closed");
         }
-        return createHttpMessageSender();
+        return channels.connect(remoteRootURI);
     }
 
     /**
-     * In chain mode, the per-peer sender is the chain's, which writes from
-     * its own egress thread, so the generic sender thread is not needed.
-     */
-    @Override
-    protected ConcurrentMessageSender createConcurrentMessageSender(final String remoteRootURI) {
-        return chainSettings.enabled() ? new ChainMessageSender(this, remoteRootURI)
-                : super.createConcurrentMessageSender(remoteRootURI);
-    }
-
-    /**
-     * @return The admission timeout of chain mode, in milliseconds; -1 if
+     * @return How long a send waits for capacity, in milliseconds; -1 if
      * disabled.
      */
     long admissionTimeoutMillis() {
@@ -741,7 +731,7 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
      *
      * @return A new sender.
      */
-    MessageSender<byte[]> createHttpMessageSender() {
+    HTTPMessageSender createHttpMessageSender() {
         if (selectedHttpBindingMode == HTTP_BINDING_MODE_NO_ENCODING) {
             return new HTTPMessageSenderNoEncoding(this, abstractPostClientImpl);
         } else if (selectedHttpBindingMode == HTTP_BINDING_MODE_NO_RESPONSE) {
@@ -752,7 +742,7 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
     }
 
     @Override
-    protected URI rerouteMessage(GENMessage message) {
+    protected URI rerouteMessage(TransportMessage message) {
         String uri = message.getHeader().getTo().getValue();
 
         if (aliasToIp.isEmpty()) {

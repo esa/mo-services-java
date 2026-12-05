@@ -539,6 +539,42 @@ On giving up, the behaviour depends on whether ordering is also on:
 * *reliable + ordered:* the abandoned message is an unfillable gap, so the
   channel cannot deliver past it and is **reset** — as TCP does when it gives up.
 
+**Proposed wire format (for approval; not implemented).** The extension is
+opt-in on both ends (a chain setting `reliability`, default false); with it off,
+nothing on the wire changes. It adds no framing of its own, so every binding
+carries it unchanged, Space Packets included (a prefix in front of a Space
+Packet would break routing by APID):
+
+* *Data.* Each message of a flow carries its `orderSeq` supplement (the
+  ordering stage's sequence, per flow, modulo 65536), which is the sequence the
+  reliability stage acknowledges. Enabling reliability therefore enables the
+  stamping of `orderSeq`.
+* *Acknowledgement.* An ordinary MAL message with no body, sent by the receiver
+  to the sender of the flow: interaction type SEND, `from` and `to` swapped
+  with respect to the flow, the flow's service area, service, operation and
+  area version, and two supplements: `ackSeq` (UShort, the highest sequence
+  received in order: cumulative) and `ackMask` (ULong, bit *i* set when sequence
+  `ackSeq + 1 + i` has also been received: selective, up to 64 ahead). A
+  message carrying `ackSeq` is consumed by the reliability stage and never
+  delivered to the application. It travels at CONTROL priority and is not
+  itself acknowledged. An acknowledgement is sent for every message received,
+  or (setting `ackdelay`) once per interval for all received in it.
+* *Retransmission.* A message unacknowledged after the retransmit timeout is
+  sent again with the same `orderSeq`, encoded anew (over SPP it therefore takes
+  new source sequence counts; the receiver discards a duplicate by its
+  `orderSeq` once decoded). Settings, each optional: `rto` (default 2000 ms),
+  `maxattempts` (default 5, then giving up as described above), `backoff`
+  (multiplier between attempts, default 2), `window` (unacknowledged messages
+  per flow before the sender waits, default 32).
+* *Return path.* Acknowledgements are sent like any reply, over the
+  transport's channel to the sender, so a link need not be DUPLEX; the
+  build-time requirement is instead a transport that can send to the sender. A
+  one-way deployment (a telemetry-only downlink) must not enable reliability.
+* *Compatibility.* Both ends need the setting. A peer without it delivers
+  `ackSeq` messages to the application as unknown operations and never
+  acknowledges, so the sender gives up on every message: misconfiguration is
+  visible at once rather than silent.
+
 ### Encoding
 
 The byte-level encoding SPI (`MALElementStreamFactory` →
@@ -642,9 +678,10 @@ Module layout
 * **api-mal** — the new transport and stage **interfaces** (`LinkDriver`,
   `Link`, `Stage`, `Exchange`, capability descriptor, encoding-selection
   strategy, tap/observer).
-* **mal-impl** — the **framework implementation** (chain builder, channel
-  management, addressing, the default stages, the thread pool and ordered
-  egress).
+* **mal-impl** — the **framework implementation**: the chain builder, the
+  default stages and ordered egress (`esa.mo.mal.impl.transport.chain`), and the
+  MAL-facing side of every transport — endpoints, addressing, the channel to
+  each peer, dispatch and error replies (`esa.mo.mal.impl.transport`).
 * **transport-\*** — the concrete transports stay as **separate modules**, now
   implementing the small interfaces and composed into the chain, depending on
   api-mal/mal-impl instead of the deleted `transport-generic`.
@@ -656,7 +693,9 @@ Migration: replace the plumbing first
 Decided: the chain is introduced **underneath** the existing transports before
 their MAL-facing layer is rewritten, so the conformance testbed and the
 old-vs-new container test can run on the new wire path as early as possible.
-`transport-generic` is then retired piece by piece.
+`transport-generic` is then retired piece by piece. The steps below record how
+the migration went; its end state is described in "The chain is the only path
+(16.0)".
 
 **TCP/IP is the first transport migrated**, as an opt-in **chain mode**
 (`org.ccsds.moims.mo.mal.transport.tcpip.chain=true`, off by default):
@@ -698,7 +737,8 @@ errors, connection loss reported, and reconnection after the provider restarts.
 `ESA_TCPIP` on the socket plumbing, with chain mode confirmed active in both the
 test driver and the provider process.
 
-**Measured cost (localhost, `TCPIPChainModeBenchmark`): within ≈5–7%.** A
+**Measured cost (localhost, `TCPIPChainModeBenchmark`, retired with the socket
+plumbing): within ≈5–7%.** A
 latency-bound request/response loop (4 sender threads, each waiting for its
 write) runs at ≈85k requests/s chain-to-chain against ≈90–92k on the socket
 plumbing; a chain consumer facing an existing provider reaches ≈105k. A first
@@ -735,9 +775,9 @@ object, the ZeroMQ ROUTER socket), so each has one receive-only inbound link and
 one chain, and replies go out through a send-only link to the peer, exactly as
 before. Their link drivers declare `ORDERED` and `FRAMED`; RMI also `RELIABLE`
 (a call completes or fails), ZMTP not (ZeroMQ connects asynchronously and queues
-for an absent peer). The send path shared by all chain-mode transports lives in
-`transport-generic` (`ChainMessageSender`, `ChainChannel`); the settings in
-`mal-impl` (`ChainSettings`). RMI passes the conformance suite in chain mode on
+for an absent peer). The send path shared by all chain-mode transports lived in
+`transport-generic` (`ChainMessageSender`, `ChainChannel`), now in `mal-impl`'s
+`Transport`; the settings in `mal-impl` (`ChainSettings`). RMI passes the conformance suite in chain mode on
 both sides and against the released code (`ESA_RMI_CHAIN`, `ESA_RMI_MIXED`).
 
 **ZeroMQ queues outside the chain.** A ZeroMQ send returns once the message
@@ -749,8 +789,7 @@ and, while it is full, waits (with a back-off from 10 µs to 1 ms) instead of
 queueing, so the egress queue bounds memory and priority acts. Measured: 64 MiB
 messages flow (about 34 per second); one-way lag falls (100 B p99 843 to
 195 µs, 10 KiB p50 10.4 to 0.59 ms, 1 MiB p50 240 to 5.9 ms) and throughput
-rises (100 B 118 000 to 136 000 per second, 10 KiB 61 000 to 76 000). The
-released ZMTP path is unchanged. A new link over a library with its own
+rises (100 B 118 000 to 136 000 per second, 10 KiB 61 000 to 76 000). A new link over a library with its own
 send queue needs the same care.
 
 **TCP and Nagle's algorithm.** TCP coalesces small writes by default (Nagle's
@@ -821,7 +860,85 @@ so a reconnect restarts both sides together. Tested over ZMTP with a sender
 restarted on the same address: without the timeout its messages are never
 delivered; with it they arrive after the timeout.
 
-**Next strangler step:** the `MALEndpoint` facade.
+### The chain is the only path (16.0)
+
+Decided for 16.0: transport chains are the only send and receive path. The
+socket plumbing, the generic sender threads and `transport-generic` are
+deleted. The former `chain` settings (`…tcpip.chain`, `…rmi.chain`,
+`…zmtp.chain`, `…http.chain`) are accepted and ignored; a value other than
+`true` logs a warning. Every other setting keeps its name and default, including
+the `org.ccsds.moims.mo.mal.transport.gen.*` settings of the former generic
+layer.
+
+**The `MALEndpoint` facade.** The MAL-facing layer moved from
+`transport-generic` to `mal-impl` (`esa.mo.mal.impl.transport`): `Transport`
+(endpoints, addressing, one channel per peer, dispatch per transaction, error
+replies), `Endpoint`, `TransportMessage` (formerly `GENMessage`) and the
+message bodies. A concrete transport supplies only the shape of its URIs, its
+encoding and decoding of a message, and `openChannel`: a `ChainChannel` to a
+peer, which is its chain over a link. The facade therefore no longer depends on
+how a transport moves bytes.
+
+* **Sending.** `sendMessage` takes the peer's channel (opened on first use;
+  replaced once it is closed) and hands it the message with the transport's
+  encoder; the chain's `CodecStage` encodes it after admission and after the
+  stages that work on messages. The send returns once the frame is written. A
+  message the egress refuses, a write that outlasts the **result timeout**
+  (the transport's setting; by default the delivery timeout) and a failed write
+  fail the send with DELIVERY_FAILED; a failed write on a connection still open
+  is also reported as a communication error, which replaces the channel and
+  tells the endpoints the peer is lost. An encoding failure is an
+  INTERNAL error unless the transport names one (TCP/IP: BAD_ENCODING).
+* **Receiving.** A transport hands each decoded message to `receive`. A duplex
+  channel (a TCP connection) learns its peer from its first message and is
+  registered for the replies to that peer; one-way transports pass no channel,
+  and their replies go out over a channel to the sender.
+* **Two corrections on the way.** A connection that closes after its peer has
+  reconnected no longer drops the peer's newer connection or reports the peer
+  as lost (the generic layer removed whatever channel was registered for the
+  peer). The `connectwhenconsumeroffline` setting now counts the peers a
+  transport has connected to per transport, not per process.
+* **`PeerChannels`.** RMI, ZMTP, SPP and the file transport share one
+  implementation of one-way channels: one inbound chain for the frames received
+  on any of a driver's links, and one outgoing chain per peer.
+
+**SPP on the chain.** `SPPBaseTransport` takes the `LinkDriver` that carries
+its Space Packets from the concrete transport (`createLinkDriver`). An outgoing
+frame holds the packets of one message back to back (one packet, or the
+segments of a segmented message; `SPPBaseTransport.packets` splits a frame for
+a driver that sends packets one at a time); an incoming frame is one packet,
+which the binding reassembles as before. The chain settings apply under
+`org.ccsds.moims.mo.malspp.`. A concrete SPP transport written against the
+previous base class (`createMessageSender`, `decodeMessage`) must be adapted:
+it now supplies a link driver.
+
+**ZMTP multicast.** Messages received on the multicast (SUB) socket enter the
+same inbound chain as point-to-point messages.
+
+**HTTP.** Outgoing messages travel through chains; reception remains the
+transport's HTTP server, which hands each message straight to the transport, so
+ordering is not restored over HTTP.
+
+**The file transport, rebuilt.** The file transport had not compiled for
+several releases (it was outside the build) and could not send. Its original
+design is kept: each MAL message is one file in a directory that both sides can
+reach (shared, synchronised or carried between them); a file is written under
+a temporary name and renamed, so a reader never sees it partly written; the
+receiver selects the files addressed to it by name and deletes each once read,
+unless configured to keep them. It is now a `FileLinkDriver` under the chain:
+file names carry the destination, the sender and a sequence number that keeps
+increasing across restarts, so each sender's files are read in order; the
+incoming directory is scanned on every change and at least once per poll
+interval, which covers file systems that report no changes. An optional fixed
+address keeps a provider's URIs across restarts. The module's own text
+encoding (`esa.mo.mal.encoder.line`) no longer matched the encoding API and is
+removed; the string encoding (`encoding-string`) gives readable message files.
+The module is back in the build, with tests.
+
+**Testbeds.** The profiles that compared chain mode with the released path
+(`ESA_*_CHAIN`, `ESA_RMI_MIXED`) are removed: the standard profiles now run the
+chain. Compatibility with the released transports is tested between processes
+running the released and the current libraries.
 
 Testing and validation
 ----------------------
@@ -893,13 +1010,14 @@ only self-consistent. `testbed-encoders` covers encoding round-trips;
    frozen-wire constraint; the implicit-NORMAL priority default is designed so
    these bytes do not move. **Implemented for TCP/IP**
    (`TCPIPGoldenBytesTest`), as two complementary checks: *transparency* — the
-   bytes the new chain puts on a real socket equal what the existing transport
-   sends, for SEND / SUBMIT / REQUEST / response / error / supplements / null
-   body / omitted addresses; and *frozen encoding* — a few frames pinned to the
-   15.1 encoder's hex. Both paths share one encoder, so transparency alone cannot
-   see an encoder change; a deliberate mutation of the header encoding confirmed
-   that only the frozen check catches it. A decode round trip through the chain
-   (including connection-derived addresses) completes the set.
+   bytes the transport puts on a real socket equal the binding's encoding of the
+   message, which the released transport wrote verbatim, for SEND / SUBMIT /
+   REQUEST / response / error / supplements / null body / omitted addresses; and
+   *frozen encoding* — a few frames pinned to the 15.1 encoder's hex.
+   Transparency compares with the current encoder, so it cannot see an encoder
+   change; a deliberate mutation of the header encoding confirmed that only the
+   frozen check catches it. The transport decoding the same bytes received on a
+   real socket (including connection-derived addresses) completes the set.
 4. **MAL conformance testbed = integration gate.** Each ported transport must
    pass its profile with **zero diff** against the current result
    (`ESA_TCPIP` first, then `ESA` / `ESA_ZMTP` / `ESA_HTTP`), and the **interop
@@ -922,11 +1040,11 @@ green **and** golden-bytes identical **and** the relevant conformance profile
 passes unchanged. The walking skeleton (TCP/IP on the new chain) is gated on the
 `ESA_TCPIP` profile.
 
-**Note.** `transport-generic` is deleted, but it is referenced in testbed
+**Note (resolved).** `transport-generic` is deleted, but it was referenced in testbed
 classpaths — e.g. the CNES interop profile hard-codes
 `int.esa.ccsds.mo:transport-generic` in its Maven classpath
-(`testbed-mal/pom.xml`). Those profile classpaths must be updated as part of the
-refactor, or the interop tests will not resolve.
+(`testbed-mal/pom.xml`). Those classpaths (testbed-mal and testbed-com) now name
+`mal-impl` instead.
 
 Open questions
 --------------

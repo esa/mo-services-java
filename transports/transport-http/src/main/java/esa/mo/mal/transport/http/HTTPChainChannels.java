@@ -20,14 +20,12 @@
  */
 package esa.mo.mal.transport.http;
 
+import esa.mo.mal.impl.transport.ChainChannel;
+import esa.mo.mal.impl.transport.CodecStage;
 import esa.mo.mal.impl.transport.chain.Chain;
 import esa.mo.mal.impl.transport.chain.ChainBuilder;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
-import esa.mo.mal.transport.gen.sending.ChainChannel;
-import esa.mo.mal.transport.gen.sending.ChainChannelSender;
-import esa.mo.mal.transport.gen.sending.CodecStage;
-import esa.mo.mal.transport.gen.sending.MessageSender;
-import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
+import esa.mo.mal.transport.http.sending.HTTPMessageSender;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -35,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.URI;
@@ -47,8 +44,8 @@ import org.ccsds.moims.mo.mal.transport.chain.Exchange;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
 
 /**
- * Channel management for {@link HTTPTransport}'s chain mode: one outgoing
- * {@link Chain} per peer, over an {@link HTTPLink}.
+ * The outgoing channels of an {@link HTTPTransport}: one {@link Chain} per
+ * peer, over an {@link HTTPLink}.
  *
  * <p>
  * The chain gives HTTP traffic the bounded, prioritised egress of the other
@@ -56,10 +53,10 @@ import org.ccsds.moims.mo.mal.transport.chain.Link;
  * {@code encodeMessage}, and the link sends them with the transport's existing
  * HTTP sender for the configured binding mode, which maps the MAL header to
  * HTTP headers and a status code, and writes a reply to the request's open
- * HTTP response; so the wire is unchanged. The link reads the MAL message from
+ * HTTP response. The link reads the MAL message from
  * the exchange it is given with each frame
  * ({@link Link#send(ByteBuffer, Exchange)}). Reception is the transport's HTTP
- * server, unchanged.
+ * server.
  */
 final class HTTPChainChannels {
 
@@ -95,7 +92,7 @@ final class HTTPChainChannels {
             return existing;
         }
         final PeerChannel channel = new PeerChannel(new HTTPLink(new URI(remoteRootURI),
-                transport.createHttpMessageSender()));
+                transport.createHttpMessageSender()), remoteRootURI);
         outgoing.put(remoteRootURI, channel);
         return channel;
     }
@@ -118,9 +115,9 @@ final class HTTPChainChannels {
     static final class HTTPLink implements Link {
 
         private final URI remote;
-        private final MessageSender<byte[]> sender;
+        private final HTTPMessageSender sender;
 
-        HTTPLink(final URI remote, final MessageSender<byte[]> sender) {
+        HTTPLink(final URI remote, final HTTPMessageSender sender) {
             this.remote = remote;
             this.sender = sender;
         }
@@ -141,9 +138,7 @@ final class HTTPChainChannels {
             final byte[] bytes = new byte[frame.remaining()];
             frame.duplicate().get(bytes);
             try {
-                // The result timeout is not used: the chain reports the outcome.
-                sender.sendEncodedMessage(new OutgoingMessageHolder<byte[]>(0, TimeUnit.MILLISECONDS,
-                        remote.getValue(), header.getTo().getValue(), null, true, message, bytes));
+                sender.sendEncodedMessage(message, bytes);
             } catch (IOException ex) {
                 throw new MALException("HTTP send to " + header.getTo() + " failed", ex);
             }
@@ -167,35 +162,18 @@ final class HTTPChainChannels {
 
         private final Link link;
         private final Chain chain;
-        private final ChainChannelSender sender = new ChainChannelSender(this);
         private final AtomicBoolean closedFlag = new AtomicBoolean(false);
+        private volatile String remoteURI;
 
-        PeerChannel(final Link link) throws MALException {
+        PeerChannel(final Link link, final String remoteURI) throws MALException {
             this.link = link;
+            this.remoteURI = remoteURI;
             this.chain = settings.applyTo(ChainBuilder.overLink(link, CAPABILITIES))
                     .stage(new CodecStage())
                     .deliveringTo(x -> {
                         // Outgoing only: replies arrive through the HTTP server.
                     })
                     .build();
-        }
-
-        /**
-         * @return The sender the generic transport registers for this peer.
-         */
-        MessageSender<byte[]> sender() {
-            return sender;
-        }
-
-        @Override
-        public CompletableFuture<Void> send(final OutgoingMessageHolder<byte[]> holder)
-                throws MALException {
-            final MALMessage original = holder.getOriginalMessage();
-            final MALMessageHeader header = (original != null) ? original.getHeader() : null;
-            // The message travels as the exchange's body, for the HTTP link.
-            final Exchange exchange = chain.outbound(header, original);
-            exchange.setBytes(ByteBuffer.wrap(holder.getEncodedMessage()));
-            return chain.send(exchange, transport.admissionTimeoutMillis());
         }
 
         /**
@@ -214,6 +192,16 @@ final class HTTPChainChannels {
         @Override
         public boolean isClosed() {
             return closedFlag.get();
+        }
+
+        @Override
+        public String getRemoteURI() {
+            return remoteURI;
+        }
+
+        @Override
+        public void setRemoteURI(final String uri) {
+            this.remoteURI = uri;
         }
 
         @Override
