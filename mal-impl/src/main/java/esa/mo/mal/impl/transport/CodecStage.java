@@ -20,9 +20,9 @@
  */
 package esa.mo.mal.impl.transport;
 
-import esa.mo.mal.impl.transport.TransportMessage;
 import java.nio.ByteBuffer;
 import org.ccsds.moims.mo.mal.MALException;
+import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mal.transport.chain.Attr;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
@@ -39,18 +39,20 @@ import org.ccsds.moims.mo.mal.transport.chain.Stage;
  * as ordering) work on messages rather than bytes.
  *
  * <p>
- * <b>Down:</b> the encoder is attached to each outgoing exchange under
+ * <b>Outbound:</b> the encoder is attached to each outgoing exchange under
  * {@link #ENCODING}; the message may also be the exchange's body, for a link
  * that needs it (for example HTTP). An exchange that already has its bytes
  * passes through unchanged. Once a message is encoded, its order sequence
  * (written by an ordering stage above) is removed from its header again, so
- * that the sender's application does not see it.
+ * that the sender's application does not see it, and is kept on the exchange
+ * under {@link #ORDER_SEQ} for a link that writes the header itself.
  *
  * <p>
- * <b>Up:</b> with a {@link Decoding}, each received frame is decoded into a
- * message, which becomes the exchange's body, and its header the exchange's
+ * <b>Inbound:</b> with a {@link Decoding}, each received frame is decoded into
+ * a message, which becomes the exchange's body, and its header the exchange's
  * header. A frame the decoding rejects (returns null for) is dropped; the
- * decoding reports it. Without a decoding, received exchanges pass through.
+ * decoding reports it. Without a decoding, and for a message its link has
+ * already decoded, received exchanges pass through.
  */
 public final class CodecStage implements Stage {
 
@@ -85,6 +87,13 @@ public final class CodecStage implements Stage {
      * The key under which an outgoing exchange carries its encoding.
      */
     public static final Attr<Encoding> ENCODING = Attr.of("encoding");
+
+    /**
+     * The key under which an encoded outgoing exchange keeps the order sequence
+     * removed from its header, for a link that maps the header to its own
+     * protocol (for example HTTP headers) when it sends the frame.
+     */
+    public static final Attr<UShort> ORDER_SEQ = Attr.of("orderSeq");
 
     private final Decoding decoding;
 
@@ -126,7 +135,11 @@ public final class CodecStage implements Stage {
             exchange.setAttr(ENCODING, null);
             // The order sequence is the chain's own, written for the bytes
             // only: the sender's application does not see it in its message.
-            OrderSeq.remove(exchange.supplements());
+            final UShort sequence = OrderSeq.read(exchange.supplements());
+            if (sequence != null) {
+                OrderSeq.remove(exchange.supplements());
+                exchange.setAttr(ORDER_SEQ, sequence);
+            }
         }
         if (exchange.bytes() == null) {
             throw new MALException("An outgoing message reached the link unencoded");

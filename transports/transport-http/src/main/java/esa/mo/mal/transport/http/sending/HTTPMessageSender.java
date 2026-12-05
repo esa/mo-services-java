@@ -114,20 +114,6 @@ public abstract class HTTPMessageSender {
     }
 
     /**
-     * Lets the current thread sleep during the specified number of
-     * milliseconds.
-     *
-     * @param millis the duration of time to sleep in milliseconds
-     */
-    protected void threadSleep(final int millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException ex) {
-            // do nothing
-        }
-    }
-
-    /**
      * Sends one encoded message as an HTTP request or response.
      *
      * @param message The MAL message, whose header becomes the HTTP headers.

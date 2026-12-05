@@ -175,9 +175,14 @@ public class TCPIPChainEncodingTest {
                     assertNull("the sender's own message does not show the sequence",
                             OrderSeq.read(sent.getHeader().getSupplements()));
                 }
-                for (int i = 0; i < MESSAGES; i++) {
+                // Each message is its own transaction, and the MAL dispatches
+                // transactions in parallel: a message is matched to its
+                // sequence by its body, not by its arrival position.
+                for (int n = 0; n < MESSAGES; n++) {
                     final MALMessage msg = received.poll(10, TimeUnit.SECONDS);
-                    assertTrue("message " + i + " arrived", msg != null);
+                    assertTrue("message " + n + " arrived", msg != null);
+                    final String name = ((Identifier) msg.getBody().getBodyElement(0, null)).getValue();
+                    final int i = Integer.parseInt(name.substring("ping-".length()));
                     final UShort seq = OrderSeq.read(msg.getHeader().getSupplements());
                     if (ordering) {
                         assertEquals("order sequence of message " + i, i, seq.getValue());

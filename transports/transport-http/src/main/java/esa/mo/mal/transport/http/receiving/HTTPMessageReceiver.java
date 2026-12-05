@@ -64,7 +64,7 @@ public class HTTPMessageReceiver {
     public void receive(final byte[] packet) {
         try {
             TransportMessage malMsg = transport.decodeMessage(new HTTPHeaderAndBody(header, packet, statusCode, bodyEncodingId));
-            transport.receive(null, malMsg);
+            transport.receiveMessage(malMsg);
         } catch (MALException ex) {
             Logger.getLogger(HTTPMessageReceiver.class.getName()).log(Level.SEVERE, null, ex);
         }

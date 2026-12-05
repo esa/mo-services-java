@@ -68,7 +68,6 @@ public class HTTPMessageSenderNoResponse extends HTTPMessageSender {
             client.sendRequest();
 
             transport.runAsynchronousTask(new HTTPClientShutDown(client));
-            threadSleep(10);
         } catch (HttpApiImplException ex) {
             throw new IOException("HTTPMessageSender: HttpApiImplException at sendEncodedMessageViaHttpClient()", ex);
         }

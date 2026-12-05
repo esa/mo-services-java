@@ -84,7 +84,7 @@ public class HTTPContextHandlerNoEncoding implements IContextHandler {
             LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
             TransportMessage malMsg = new TransportMessage(header, lazyBody, encFactory, new HashMap());
 
-            transport.receive(null, malMsg);
+            transport.receiveMessage(malMsg);
         } catch (MALException ex) {
             Logger.getLogger(HTTPContextHandlerNoEncoding.class.getName()).log(Level.SEVERE, null, ex);
         }

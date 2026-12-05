@@ -708,6 +708,26 @@ public class HTTPTransport extends Transport {
         return returnable;
     }
 
+    /**
+     * Receives a message that the HTTP server or client decoded: it passes up
+     * the inbound chain, whose ordering stage (when ordering is on) restores
+     * each flow's order, before it reaches the MAL.
+     *
+     * @param message The decoded message; null (a response that carries no
+     * message) is ignored.
+     */
+    public void receiveMessage(final TransportMessage message) {
+        final HTTPChainChannels channels = chainChannels;
+        if (message == null || channels == null) {
+            return;
+        }
+        try {
+            channels.received(message);
+        } catch (MALException | RuntimeException ex) {
+            RLOGGER.log(Level.WARNING, "Could not process a received HTTP message", ex);
+        }
+    }
+
     @Override
     protected ChainChannel openChannel(final MALMessageHeader msgHeader,
             final String remoteRootURI) throws MALException {

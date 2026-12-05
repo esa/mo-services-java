@@ -279,8 +279,31 @@ public final class Chain {
      * before the first serialisation point.
      */
     public void inbound(final Link source, final ByteBuffer frame) throws MALException {
-        final Exchange exchange = new ExchangeImpl(source, null, linkCapabilities, null, null,
-                null, frame);
+        runUp(new ExchangeImpl(source, null, linkCapabilities, null, null, null, frame));
+    }
+
+    /**
+     * Entry point for a message that its link has already decoded (for example
+     * HTTP, whose server maps HTTP headers to the MAL header): mints an inbound
+     * exchange with the message's header and body and runs it up the chain as
+     * {@link #inbound(Link, ByteBuffer)} does a frame. A decoding stage passes
+     * it through, as it has a body.
+     *
+     * @param source The link the message arrived on.
+     * @param header The message header. Must not be null.
+     * @param body The decoded message. Must not be null.
+     * @throws MALException If, when no worker pool is configured, a stage fails
+     * before the first serialisation point.
+     */
+    public void inbound(final Link source, final MALMessageHeader header, final Object body)
+            throws MALException {
+        if (header == null || body == null) {
+            throw new IllegalArgumentException("A decoded message needs a header and a body");
+        }
+        runUp(new ExchangeImpl(source, header, linkCapabilities, null, null, body, null));
+    }
+
+    private void runUp(final Exchange exchange) throws MALException {
         setSequence(exchange, upEntry.getAndIncrement());
         final int entry = stageCount - 1;
         if (pool == null) {

@@ -132,7 +132,6 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
             if (HTTPTransport.messageExpectsHttpResponse(malMessageHeader)) {
                 transport.runAsynchronousTask(new HTTPClientProcessResponse(client, transport));
             }
-            threadSleep(10);
         } catch (HttpApiImplException haie) {
             throw new IOException("HTTPMessageSender: HttpApiImplException at sendEncodedMessageViaHttpClient()", haie);
         }

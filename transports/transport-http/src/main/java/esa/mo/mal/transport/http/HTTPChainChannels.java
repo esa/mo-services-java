@@ -22,6 +22,7 @@ package esa.mo.mal.transport.http;
 
 import esa.mo.mal.impl.transport.ChainChannel;
 import esa.mo.mal.impl.transport.CodecStage;
+import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.chain.Chain;
 import esa.mo.mal.impl.transport.chain.ChainBuilder;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
@@ -36,27 +37,35 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.URI;
+import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mal.transport.MALMessage;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
+import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
 
 /**
- * The outgoing channels of an {@link HTTPTransport}: one {@link Chain} per
- * peer, over an {@link HTTPLink}.
+ * The channels of an {@link HTTPTransport}: one outgoing {@link Chain} per
+ * peer, over an {@link HTTPLink}, and one inbound chain for every message the
+ * transport receives.
  *
  * <p>
- * The chain gives HTTP traffic the bounded, prioritised egress of the other
- * transports. The bytes are still produced by the transport's
+ * The outgoing chain gives HTTP traffic the bounded, prioritised egress of the
+ * other transports. The bytes are still produced by the transport's
  * {@code encodeMessage}, and the link sends them with the transport's existing
  * HTTP sender for the configured binding mode, which maps the MAL header to
  * HTTP headers and a status code, and writes a reply to the request's open
- * HTTP response. The link reads the MAL message from
- * the exchange it is given with each frame
- * ({@link Link#send(ByteBuffer, Exchange)}). Reception is the transport's HTTP
- * server.
+ * HTTP response. The link reads the MAL message from the exchange it is given
+ * with each frame ({@link Link#send(ByteBuffer, Exchange)}).
+ *
+ * <p>
+ * Each message is its own HTTP request, on its own connection, and the HTTP
+ * server reads requests on parallel threads, so messages can arrive in an
+ * order other than the one they were sent in. The transport's HTTP server
+ * decodes each received message and passes it to the inbound chain, whose
+ * ordering stage (when ordering is on) restores each flow's order.
  */
 final class HTTPChainChannels {
 
@@ -71,14 +80,34 @@ final class HTTPChainChannels {
     private final HTTPTransport transport;
     private final ChainSettings settings;
     private final Map<String, PeerChannel> outgoing = new ConcurrentHashMap<>();
+    private final Link inboundLink = new ReceiveOnlyLink();
+    private final Chain inbound;
 
     /**
      * @param transport The transport whose channels these are.
-     * @param settings The chain-mode settings (egress limits).
+     * @param settings The chain-mode settings (egress limits, ordering).
+     * @throws MALException If the inbound chain cannot be built.
      */
-    HTTPChainChannels(final HTTPTransport transport, final ChainSettings settings) {
+    HTTPChainChannels(final HTTPTransport transport, final ChainSettings settings)
+            throws MALException {
         this.transport = transport;
         this.settings = settings;
+        // The messages arrive decoded, so the codec stage passes them through.
+        this.inbound = settings.applyTo(ChainBuilder.overLink(inboundLink, CAPABILITIES))
+                .stage(new CodecStage())
+                .directDelivery()
+                .deliveringTo(x -> transport.receive(null, (TransportMessage) x.body()))
+                .build();
+    }
+
+    /**
+     * Passes a received message up the inbound chain to the transport.
+     *
+     * @param message The decoded message.
+     * @throws MALException If a stage fails on the message.
+     */
+    void received(final TransportMessage message) throws MALException {
+        inbound.inbound(inboundLink, message.getHeader(), message);
     }
 
     /**
@@ -106,6 +135,7 @@ final class HTTPChainChannels {
         for (final PeerChannel channel : all) {
             channel.close();
         }
+        inbound.close();
     }
 
     /**
@@ -137,10 +167,21 @@ final class HTTPChainChannels {
             final MALMessageHeader header = message.getHeader();
             final byte[] bytes = new byte[frame.remaining()];
             frame.duplicate().get(bytes);
+            // The sender maps the header to HTTP headers, so the order
+            // sequence, removed from the header once the body was encoded,
+            // goes back into it while the request is written.
+            final UShort sequence = exchange.attr(CodecStage.ORDER_SEQ);
+            if (sequence != null && header.getSupplements() != null) {
+                OrderSeq.write(header.getSupplements(), sequence);
+            }
             try {
                 sender.sendEncodedMessage(message, bytes);
             } catch (IOException ex) {
                 throw new MALException("HTTP send to " + header.getTo() + " failed", ex);
+            } finally {
+                if (sequence != null) {
+                    OrderSeq.remove(header.getSupplements());
+                }
             }
         }
 
@@ -171,7 +212,8 @@ final class HTTPChainChannels {
             this.chain = settings.applyTo(ChainBuilder.overLink(link, CAPABILITIES))
                     .stage(new CodecStage())
                     .deliveringTo(x -> {
-                        // Outgoing only: replies arrive through the HTTP server.
+                        // Outgoing only: received messages enter the inbound
+                        // chain.
                     })
                     .build();
         }
@@ -210,6 +252,30 @@ final class HTTPChainChannels {
                 chain.close();
                 link.close();
             }
+        }
+    }
+
+    /**
+     * The link the inbound chain is built over: it stands for the
+     * transport's HTTP server and sends nothing.
+     */
+    private static final class ReceiveOnlyLink implements Link {
+
+        private final URI remote = new URI("http:inbound");
+
+        @Override
+        public void send(final ByteBuffer frame) throws MALException {
+            throw new MALException("The inbound chain does not send");
+        }
+
+        @Override
+        public URI remote() {
+            return remote;
+        }
+
+        @Override
+        public void close() {
+            // nothing to release
         }
     }
 }

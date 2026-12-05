@@ -816,7 +816,8 @@ egress settings as the other transports) runs one chain per peer over an
 `HTTPLink` that hands each message, with its bytes, to the transport's existing
 HTTP sender for the configured binding mode, so the wire is unchanged; a reply
 is still written to the request's open HTTP response. Reception remains the
-transport's HTTP server. The same SPI addition lets a future link map priority
+transport's HTTP server, which passes each decoded message to an inbound chain
+(see "The chain is the only path"). The same SPI addition lets a future link map priority
 or other header fields to its own protocol (for example a DTN bundle's
 priority).
 
@@ -827,7 +828,8 @@ hands the chain the message with the transport's own encoder
 every chain-mode chain (TCP/IP, RMI, ZMTP, HTTP) encodes it, after admission
 and after the stages that work on the message. On the way up the same stage
 decodes each received frame with the transport's decoder (TCP/IP, RMI, ZMTP;
-HTTP still receives through its HTTP server), so the stages above it see the
+HTTP decodes in its HTTP server and enters the inbound chain with the decoded
+message, through `Chain.inbound(link, header, body)`), so the stages above it see the
 message and its header; the threads are those that decoded before (the link's
 reader, or the RMI call), and the body is still decoded lazily. The encoder is the transport's
 `encodeMessage`, so the bytes are unchanged (a TCP test compares the wire with
@@ -915,9 +917,38 @@ it now supplies a link driver.
 **ZMTP multicast.** Messages received on the multicast (SUB) socket enter the
 same inbound chain as point-to-point messages.
 
-**HTTP.** Outgoing messages travel through chains; reception remains the
-transport's HTTP server, which hands each message straight to the transport, so
-ordering is not restored over HTTP.
+**HTTP.** Outgoing messages travel through chains. Reception remains the
+transport's HTTP server (and, for a reply carried in an HTTP response, its HTTP
+client), which decodes each message and passes it to one inbound chain
+(`HTTPTransport.receiveMessage`); with ordering on, the chain's ordering stage
+restores each flow's order.
+
+HTTP does not keep the order of a flow by itself. Each message is its own HTTP
+request on its own connection, and the server reads requests on a pool of
+threads, so requests sent in order can be handed to the MAL in another order.
+The released senders slept 10 ms after each request, which made reordering
+less likely without preventing it, and limited a sender to about 90 messages
+per second. Measured with 500 SEND messages of one flow between two local
+transports: with the sleep, 5.5 s and 2 messages out of order; without it,
+0.3 s and 67 out of order. The sleep is removed; order is restored by the
+ordering stage instead (`org.ccsds.moims.mo.mal.transport.http.ordering=true`
+at both ends). `HTTPOrderingTest` sends 300 messages of one flow in each
+binding mode and checks that they are delivered in send order.
+
+In the NoResponse and RequestResponse binding modes the MAL header travels as
+HTTP headers, which the sender writes after the body is encoded. The codec
+stage removes the order sequence from the header once the body is encoded, so
+that the sender's application does not see it, and keeps it on the exchange
+(`CodecStage.ORDER_SEQ`); the HTTP link writes it back into the header while
+the request is written, so that it reaches the `X-MAL-Supplements` header.
+
+Ordering is off by default, as for the other transports, so the bytes on the
+wire are those of the released transport; without it, and with the sleep
+removed, a flow sent over HTTP is reordered more often than before. A sender of
+an earlier release still sleeps and sends no order sequence; its messages pass
+through the ordering stage unchanged. The MAL dispatches the messages of
+different transactions in parallel, so the order of messages in different
+transactions is not kept by any transport.
 
 **The file transport, rebuilt.** The file transport had not compiled for
 several releases (it was outside the build) and could not send. Its original
