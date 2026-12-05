@@ -379,6 +379,53 @@ public class HTTPTransport extends Transport {
         }
         RLOGGER.log(Level.INFO, "HTTP Selected binding mode: {0}", bindingMode);
         RLOGGER.log(Level.INFO, "HTTP Timeout: {0}", this.timeout);
+
+        if (this.selectedHttpBindingMode == HTTP_BINDING_MODE_NO_ENCODING) {
+            checkEncodingWritesHeader();
+        }
+    }
+
+    /**
+     * Rejects an encoding that cannot carry the MAL header, as the NoEncoding
+     * binding mode carries the header in the message body only. The check
+     * writes a header and reads it back, as a receiver does: an encoding that
+     * leaves the header out (the XML encoding, which leaves it to the HTTP
+     * headers of the other binding modes) would otherwise make every received
+     * message undecodable.
+     *
+     * @throws MALException If the header does not survive the round trip.
+     */
+    private void checkEncodingWritesHeader() throws MALException {
+        final MALElementStreamFactory factory = getStreamFactory();
+        final Identifier from = new Identifier("malhttp://127.0.0.1:1/from");
+        final Identifier to = new Identifier("malhttp://127.0.0.1:1/to");
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try {
+            final MALElementOutputStream out = factory.createOutputStream(bytes);
+            out.writeHeader(new MALMessageHeader(from, new Blob(new byte[0]), to, new Time(0),
+                    InteractionType.SEND, MALSendOperation.SEND_STAGE, 0L, new UShort(1),
+                    new UShort(1), new UShort(1), new UOctet((short) 1), Boolean.FALSE,
+                    new NamedValueList()));
+            out.close();
+        } catch (MALException | RuntimeException ex) {
+            // Only an encoding shown to lose the header is rejected.
+            RLOGGER.log(Level.FINE, "Could not check that the encoding writes the MAL header", ex);
+            return;
+        }
+        MALMessageHeader decoded = null;
+        try {
+            decoded = factory.createInputStream(new ByteArrayInputStream(bytes.toByteArray()))
+                    .readHeader(new MALMessageHeader());
+        } catch (MALException | RuntimeException ex) {
+            RLOGGER.log(Level.FINE, "The encoding could not read back a MAL header", ex);
+        }
+        if (decoded == null || !from.equals(decoded.getFrom()) || !to.equals(decoded.getTo())) {
+            throw new MALException("The HTTP binding mode NoEncoding carries the MAL header"
+                    + " in the message body, but the encoding " + factory.getClass().getName()
+                    + " does not carry the header. Use the NoResponse or RequestResponse"
+                    + " binding mode, or an encoding that writes the header (for example"
+                    + " esa.mo.mal.encoder.binary.fixed.FixedBinaryStreamFactory).");
+        }
     }
 
     private static void loadHostAliases(Map properties) {

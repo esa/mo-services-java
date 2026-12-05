@@ -942,6 +942,13 @@ that the sender's application does not see it, and keeps it on the exchange
 (`CodecStage.ORDER_SEQ`); the HTTP link writes it back into the header while
 the request is written, so that it reaches the `X-MAL-Supplements` header.
 
+In the NoEncoding binding mode the MAL header travels in the body only, so the
+encoding must write it. The XML encoding does not (it leaves the header to the
+HTTP headers of the other modes), so with it every received message failed to
+decode. The transport now writes a header and reads it back when it is created
+in that mode, and fails with an error naming the encoding if the header does
+not survive.
+
 Ordering is off by default, as for the other transports, so the bytes on the
 wire are those of the released transport; without it, and with the sleep
 removed, a flow sent over HTTP is reordered more often than before. A sender of
