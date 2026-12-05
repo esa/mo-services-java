@@ -28,6 +28,7 @@ import esa.mo.mal.transport.gen.PacketToString;
 import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
 import esa.mo.mal.transport.gen.sending.ChainChannel;
 import esa.mo.mal.transport.gen.sending.ChainChannelSender;
+import esa.mo.mal.transport.gen.sending.EncodeStage;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import java.nio.ByteBuffer;
@@ -174,6 +175,7 @@ final class RMIChainChannels implements InboundSink {
         PeerChannel(final Link link) throws MALException {
             this.link = link;
             this.chain = settings.applyTo(ChainBuilder.overLink(link, driver.capabilities()))
+                    .stage(new EncodeStage())
                     .deliveringTo(x -> {
                         // RMI links are send-only: nothing arrives on them.
                     })
@@ -194,6 +196,18 @@ final class RMIChainChannels implements InboundSink {
             final MALMessageHeader header = (original != null) ? original.getHeader() : null;
             final Exchange exchange = chain.outbound(header, null);
             exchange.setBytes(ByteBuffer.wrap(holder.getEncodedMessage()));
+            return chain.send(exchange, transport.admissionTimeoutMillis());
+        }
+
+        /**
+         * Sends a message that the chain encodes, in its {@link EncodeStage},
+         * after the stages above encoding have run.
+         */
+        @Override
+        public CompletableFuture<Void> send(final MALMessage message,
+                final EncodeStage.Encoding encoding) throws MALException {
+            final Exchange exchange = chain.outbound(message.getHeader(), null);
+            exchange.setAttr(EncodeStage.ENCODING, encoding);
             return chain.send(exchange, transport.admissionTimeoutMillis());
         }
 

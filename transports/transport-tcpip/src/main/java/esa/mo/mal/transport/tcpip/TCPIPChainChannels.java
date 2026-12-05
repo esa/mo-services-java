@@ -28,6 +28,7 @@ import esa.mo.mal.transport.gen.ReceptionHandler;
 import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
 import esa.mo.mal.transport.gen.sending.ChainChannel;
 import esa.mo.mal.transport.gen.sending.ChainChannelSender;
+import esa.mo.mal.transport.gen.sending.EncodeStage;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import java.net.ServerSocket;
@@ -202,6 +203,7 @@ final class TCPIPChainChannels implements InboundSink {
                 // code, so it can run on the link's reader thread, as the
                 // message poller did.
                 this.chain = settings.applyTo(ChainBuilder.overLink(link, driver.capabilities()))
+                        .stage(new EncodeStage())
                         .directDelivery()
                         .deliveringTo(this::deliver)
                         .build();
@@ -221,6 +223,18 @@ final class TCPIPChainChannels implements InboundSink {
             final MALMessageHeader header = (original != null) ? original.getHeader() : null;
             final Exchange exchange = chain.outbound(header, null);
             exchange.setBytes(ByteBuffer.wrap(holder.getEncodedMessage()));
+            return chain.send(exchange, transport.admissionTimeoutMillis());
+        }
+
+        /**
+         * Sends a message that the chain encodes, in its {@link EncodeStage},
+         * after the stages above encoding have run.
+         */
+        @Override
+        public CompletableFuture<Void> send(final MALMessage message,
+                final EncodeStage.Encoding encoding) throws MALException {
+            final Exchange exchange = chain.outbound(message.getHeader(), null);
+            exchange.setAttr(EncodeStage.ENCODING, encoding);
             return chain.send(exchange, transport.admissionTimeoutMillis());
         }
 

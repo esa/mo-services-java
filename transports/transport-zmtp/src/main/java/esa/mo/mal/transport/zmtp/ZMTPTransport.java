@@ -205,6 +205,15 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
      */
     public static final String PROPERTY_ADMISSION_TIMEOUT
             = "org.ccsds.moims.mo.mal.transport.zmtp.admissiontimeout";
+
+    /**
+     * Chain mode: "true" to stamp each outgoing message of a flow with its
+     * order sequence (an orderSeq supplement), so that a receiver can restore
+     * each flow's order. Optional; defaults to false, which keeps the bytes on
+     * the wire those of the released transport.
+     */
+    public static final String PROPERTY_ORDERING
+            = "org.ccsds.moims.mo.mal.transport.zmtp.ordering";
     private static final String PROPERTY_PREFIX = "org.ccsds.moims.mo.mal.transport.zmtp.";
 
     private final ChainSettings chainSettings;

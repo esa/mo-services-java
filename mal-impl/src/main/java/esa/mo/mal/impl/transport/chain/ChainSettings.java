@@ -43,6 +43,11 @@ import org.ccsds.moims.mo.mal.MALException;
  * <tr><td>{@value #ADMISSION_TIMEOUT}</td><td>milliseconds a send waits for
  * room in its class before failing; zero or negative waits
  * indefinitely</td><td>10000</td></tr>
+ * <tr><td>{@value #ORDERING}</td><td>{@code true} to stamp each outgoing
+ * message with its flow's order sequence (an {@code orderSeq} supplement, see
+ * {@link OrderingStage}), so that a receiver can restore each flow's order;
+ * the messages then differ on the wire from the released code's</td>
+ * <td>false</td></tr>
  * </table>
  */
 public final class ChainSettings {
@@ -51,6 +56,7 @@ public final class ChainSettings {
     public static final String EGRESS_CAPACITY = "egresscapacity";
     public static final String EGRESS_BYTES = "egressbytes";
     public static final String ADMISSION_TIMEOUT = "admissiontimeout";
+    public static final String ORDERING = "ordering";
 
     /**
      * The default admission timeout in milliseconds.
@@ -61,13 +67,15 @@ public final class ChainSettings {
     private final int framesPerClass;
     private final long bytesPerClass;
     private final long admissionTimeoutMillis;
+    private final boolean ordering;
 
     private ChainSettings(final boolean enabled, final int framesPerClass, final long bytesPerClass,
-            final long admissionTimeoutMillis) {
+            final long admissionTimeoutMillis, final boolean ordering) {
         this.enabled = enabled;
         this.framesPerClass = framesPerClass;
         this.bytesPerClass = bytesPerClass;
         this.admissionTimeoutMillis = admissionTimeoutMillis;
+        this.ordering = ordering;
     }
 
     /**
@@ -90,7 +98,8 @@ public final class ChainSettings {
                 PriorityEgress.DEFAULT_BYTES_PER_CLASS);
         final long timeout = timeout(properties, prefix + ADMISSION_TIMEOUT,
                 DEFAULT_ADMISSION_TIMEOUT_MILLIS);
-        return new ChainSettings(enabled, (int) frames, bytes, timeout);
+        final boolean ordering = bool(properties, prefix + ORDERING, false);
+        return new ChainSettings(enabled, (int) frames, bytes, timeout, ordering);
     }
 
     /**
@@ -117,13 +126,24 @@ public final class ChainSettings {
     }
 
     /**
-     * Applies the egress limits to a chain being built.
+     * @return True if outgoing messages are stamped with their flow's order
+     * sequence.
+     */
+    public boolean ordering() {
+        return ordering;
+    }
+
+    /**
+     * Applies the egress limits to a chain being built, and adds the ordering
+     * stage if ordering is on. A transport adds its encoding stage after this,
+     * so that ordering works on the message before it is encoded.
      *
      * @param builder The builder.
      * @return The builder.
      */
     public ChainBuilder applyTo(final ChainBuilder builder) {
-        return builder.egressCapacity(framesPerClass).egressBytes(bytesPerClass);
+        final ChainBuilder limited = builder.egressCapacity(framesPerClass).egressBytes(bytesPerClass);
+        return ordering ? limited.stage(new OrderingStage()) : limited;
     }
 
     /**
@@ -132,7 +152,8 @@ public final class ChainSettings {
     public String describe() {
         return "egress " + framesPerClass + " frames and " + bytesPerClass
                 + " bytes per priority class, admission timeout "
-                + ((admissionTimeoutMillis > 0) ? admissionTimeoutMillis + " ms" : "disabled");
+                + ((admissionTimeoutMillis > 0) ? admissionTimeoutMillis + " ms" : "disabled")
+                + ", ordering " + (ordering ? "on" : "off");
     }
 
     private static Object value(final Map<?, ?> properties, final String name) {
@@ -154,6 +175,22 @@ public final class ChainSettings {
         } catch (NumberFormatException ex) {
             throw new MALException("Property " + name + " is not a number: " + value, ex);
         }
+    }
+
+    private static boolean bool(final Map<?, ?> properties, final String name, final boolean dflt)
+            throws MALException {
+        final Object value = value(properties, name);
+        if (value == null || value.toString().trim().isEmpty()) {
+            return dflt;
+        }
+        final String text = value.toString().trim();
+        if ("true".equalsIgnoreCase(text)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(text)) {
+            return false;
+        }
+        throw new MALException("Property " + name + " must be true or false: " + value);
     }
 
     private static long timeout(final Map<?, ?> properties, final String name, final long dflt)

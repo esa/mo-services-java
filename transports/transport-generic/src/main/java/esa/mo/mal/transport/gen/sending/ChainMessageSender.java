@@ -20,9 +20,13 @@
  */
 package esa.mo.mal.transport.gen.sending;
 
+import esa.mo.mal.transport.gen.GENMessage;
 import esa.mo.mal.transport.gen.Transport;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
@@ -45,6 +49,11 @@ import org.ccsds.moims.mo.mal.MALException;
  * failure the transport is told of a communication error, as the sender
  * threads did. That handling is moved off the egress writer thread, which may
  * otherwise end up closing (and waiting for) itself.
+ *
+ * <p>
+ * The transport sends a message with {@link #sendThroughChain}, which hands
+ * the chain the message and the transport's encoder, so that the chain's
+ * stages work on the message before its {@link EncodeStage} encodes it.
  */
 public final class ChainMessageSender extends ConcurrentMessageSender {
 
@@ -111,6 +120,77 @@ public final class ChainMessageSender extends ConcurrentMessageSender {
             message.setResult(Boolean.FALSE);
             return;
         }
+        track(current, written, message);
+    }
+
+    /**
+     * Sends a message through the open chain channel, which encodes it with
+     * the given encoder after the chain's stages above encoding have run. The
+     * stages run on the calling thread (the transports' chains have no worker
+     * pool), so the encoding, and any failure of it, happens before this
+     * returns, as when the transport encoded first.
+     *
+     * @param message The message to send.
+     * @param encode The transport's encoding of the message into a holder.
+     * @return The holder whose result reports the outcome, or null if no chain
+     * channel is open (the caller then encodes and sends as before).
+     * @throws Exception If the message could not be encoded, as the transport's
+     * encoder reports it.
+     */
+    @SuppressWarnings("unchecked")
+    public OutgoingMessageHolder sendThroughChain(final GENMessage message,
+            final Callable<OutgoingMessageHolder> encode) throws Exception {
+        final ChainChannel current = channel;
+        if (current == null || current.isClosed()) {
+            return null;
+        }
+        final AtomicReference<OutgoingMessageHolder> encoded = new AtomicReference<>();
+        final AtomicReference<Exception> encodeFailure = new AtomicReference<>();
+        final CompletableFuture<Void> written;
+        try {
+            written = current.send(message, () -> {
+                final OutgoingMessageHolder holder;
+                try {
+                    holder = encode.call();
+                } catch (Exception ex) {
+                    encodeFailure.set(ex);
+                    throw (ex instanceof MALException) ? (MALException) ex
+                            : new MALException("Could not encode the message", ex);
+                }
+                encoded.set(holder);
+                return (byte[]) holder.getEncodedMessage();
+            });
+        } catch (MALException ex) {
+            if (encodeFailure.get() != null) {
+                throw encodeFailure.get();
+            }
+            // Not admitted (the egress stayed full, or the channel is closing):
+            // this fails only the message, as in sendMessage.
+            LOGGER.log(Level.WARNING, "Could not send to " + getTargetURI(), ex);
+            final OutgoingMessageHolder failed = resultHolder(message);
+            failed.setResult(Boolean.FALSE);
+            return failed;
+        }
+        OutgoingMessageHolder holder = encoded.get();
+        if (holder == null) {
+            // Encoded off this thread: report the outcome on a holder of our own.
+            holder = resultHolder(message);
+        }
+        track(current, written, holder);
+        return holder;
+    }
+
+    private OutgoingMessageHolder<byte[]> resultHolder(final GENMessage message) {
+        return new OutgoingMessageHolder<byte[]>(0, TimeUnit.MILLISECONDS, getTargetURI(),
+                getTargetURI(), null, true, message, null);
+    }
+
+    /**
+     * Sets the holder's result from the write outcome, and reports a failed
+     * write on a live connection to the transport.
+     */
+    private void track(final ChainChannel current, final CompletableFuture<Void> written,
+            final OutgoingMessageHolder message) {
         written.whenComplete((ok, failure) -> {
             if (failure == null) {
                 message.setResult(Boolean.TRUE);

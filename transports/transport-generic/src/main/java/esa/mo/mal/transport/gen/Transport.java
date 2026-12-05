@@ -22,6 +22,7 @@ package esa.mo.mal.transport.gen;
 
 import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
 import esa.mo.mal.transport.gen.receivers.IncomingMessageReceiver;
+import esa.mo.mal.transport.gen.sending.ChainMessageSender;
 import esa.mo.mal.transport.gen.sending.ConcurrentMessageSender;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
@@ -355,8 +356,8 @@ public abstract class Transport<I, O> implements MALTransport {
         }
 
         // get the root URI, (e.g. maltcp://10.0.0.1:61616 )
-        String destinationURI = header.getTo().getValue();
-        String remoteRootURI = addressing.getRootURI(header.getToURI());
+        final String destinationURI = header.getTo().getValue();
+        final String remoteRootURI = addressing.getRootURI(header.getToURI());
 
         // first check if its actually a message to ourselves
         String endpointUriPart = getRoutingPart(destinationURI);
@@ -376,13 +377,23 @@ public abstract class Transport<I, O> implements MALTransport {
                         new Object[]{remoteRootURI, destinationURI});
 
                 // get outgoing channel
-                ConcurrentMessageSender dataSender = manageCommunicationChannel(msg, false, null);
+                final ConcurrentMessageSender dataSender = manageCommunicationChannel(msg, false, null);
 
-                OutgoingMessageHolder outgoingMessage = encodeMessage(
-                        remoteRootURI, destinationURI, multiSendHandle,
-                        lastForHandle, dataSender.getTargetURI(), msg);
+                OutgoingMessageHolder outgoingMessage = null;
+                if (dataSender instanceof ChainMessageSender) {
+                    // Chain mode: the chain encodes the message, after the
+                    // stages that work on it before encoding.
+                    outgoingMessage = ((ChainMessageSender) dataSender).sendThroughChain(msg,
+                            () -> encodeMessage(remoteRootURI, destinationURI, multiSendHandle,
+                                    lastForHandle, dataSender.getTargetURI(), msg));
+                }
+                if (outgoingMessage == null) {
+                    outgoingMessage = encodeMessage(
+                            remoteRootURI, destinationURI, multiSendHandle,
+                            lastForHandle, dataSender.getTargetURI(), msg);
 
-                dataSender.sendMessage(outgoingMessage);
+                    dataSender.sendMessage(outgoingMessage);
+                }
 
                 if (!Boolean.TRUE.equals(outgoingMessage.getResult())) {
                     // data was not sent succesfully, throw an exception for the

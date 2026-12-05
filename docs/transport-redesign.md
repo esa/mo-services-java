@@ -781,10 +781,29 @@ transport's HTTP server. The same SPI addition lets a future link map priority
 or other header fields to its own protocol (for example a DTN bundle's
 priority).
 
-**Next strangler steps:** move encoding into the chain (the codec stage
-exists), which is what lets ordering and other pre-encoding stages run on the
-real path — and requires each outbound message to carry its own supplements
-list (see the Appendix); then the `MALEndpoint` facade.
+**Encoding in the chain (implemented, outgoing).** In chain mode the generic
+transport no longer encodes before the chain: `Transport.sendMessage` hands
+the chain the message with the transport's own encoder
+(`ChainMessageSender.sendThroughChain`), and an `EncodeStage` at the bottom of
+every chain-mode chain (TCP/IP, RMI, ZMTP, HTTP) encodes it, after admission
+and after the stages that work on the message. The encoder is the transport's
+`encodeMessage`, so the bytes are unchanged (a TCP test compares the wire with
+the encoder's output); the stages run on the sender's thread, as encoding did,
+so an encoding failure still reaches the sender. Admission precedes encoding,
+which is why the egress byte limit is a high-water mark (see Egress).
+
+**Ordering on the real path (opt-in).** The chain setting `ordering`
+(for example `org.ccsds.moims.mo.mal.transport.tcpip.ordering=true`, default
+false) adds the `OrderingStage` above the encoder, so each outgoing message of
+a flow carries the next `orderSeq` supplement. Only the sending side is done:
+received messages are decoded by the transport after the chain, so the
+receiving `OrderingStage` cannot yet see the sequence and does not reorder.
+Over the current ordered links (TCP, RMI, ZMTP) messages of a flow already
+arrive in order. Restoring order at the receiver needs inbound decoding in the
+chain, the next step.
+
+**Next strangler steps:** decode inbound messages in the chain (which lets the
+receiving ordering stage reorder), then the `MALEndpoint` facade.
 
 Testing and validation
 ----------------------

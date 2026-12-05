@@ -170,6 +170,15 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
             = "org.ccsds.moims.mo.mal.transport.tcpip.admissiontimeout";
 
     /**
+     * Chain mode: "true" to stamp each outgoing message of a flow with its
+     * order sequence (an orderSeq supplement), so that a receiver can restore
+     * each flow's order. Optional; defaults to false, which keeps the bytes on
+     * the wire those of the released transport.
+     */
+    public static final String PROPERTY_ORDERING
+            = "org.ccsds.moims.mo.mal.transport.tcpip.ordering";
+
+    /**
      * How long, in milliseconds, a send waits for its frame to be written
      * before failing with a delivery failure (the frame may still be written
      * later). Zero or negative disables the limit. Defaults to 10000, the value

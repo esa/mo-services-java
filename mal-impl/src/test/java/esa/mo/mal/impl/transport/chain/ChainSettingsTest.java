@@ -20,11 +20,26 @@
  */
 package esa.mo.mal.impl.transport.chain;
 
+import java.nio.ByteBuffer;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import org.ccsds.moims.mo.mal.MALException;
+import org.ccsds.moims.mo.mal.structures.Identifier;
+import org.ccsds.moims.mo.mal.structures.NamedValueList;
+import org.ccsds.moims.mo.mal.structures.URI;
+import org.ccsds.moims.mo.mal.structures.UShort;
+import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
+import org.ccsds.moims.mo.mal.transport.chain.Capability;
+import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
+import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Link;
+import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import org.junit.Test;
@@ -83,6 +98,73 @@ public class ChainSettingsTest {
                 fail(pair[0] + "=" + pair[1] + " must be rejected");
             } catch (MALException expected) {
                 assertTrue(expected.getMessage(), expected.getMessage().contains(PREFIX + pair[0]));
+            }
+        }
+    }
+    @Test
+    public void orderingIsOffUnlessSet() throws Exception {
+        assertFalse(ChainSettings.parse(null, PREFIX).ordering());
+        assertFalse(parse("ordering", " ").ordering());
+        assertFalse(parse("ordering", "false").ordering());
+        assertTrue(parse("ordering", "TRUE").ordering());
+        try {
+            parse("ordering", "yes");
+            fail("an invalid value is rejected");
+        } catch (MALException expected) {
+            assertTrue(expected.getMessage().contains(PREFIX + "ordering"));
+        }
+    }
+
+    /**
+     * With ordering on, the chain stamps each outgoing message of a flow with
+     * the next order sequence; with it off, nothing is added.
+     */
+    @Test(timeout = 30000)
+    public void orderingStampsOutgoingMessages() throws Exception {
+        for (final boolean on : new boolean[]{false, true}) {
+            final List<NamedValueList> sent = new CopyOnWriteArrayList<NamedValueList>();
+            final Link link = new Link() {
+                @Override
+                public void send(final ByteBuffer frame) {
+                }
+
+                @Override
+                public void send(final ByteBuffer frame, final Exchange exchange) {
+                    sent.add(exchange.header().getSupplements());
+                }
+
+                @Override
+                public URI remote() {
+                    return new URI("test://peer");
+                }
+
+                @Override
+                public void close() {
+                }
+            };
+            final ChainSettings settings = parse("ordering", Boolean.toString(on));
+            final Chain chain = settings.applyTo(ChainBuilder.overLink(link,
+                    CapabilitySet.of(Capability.RELIABLE))).deliveringTo(x -> {
+                    }).build();
+            try {
+                for (int i = 0; i < 3; i++) {
+                    final MALMessageHeader header = new MALMessageHeader(new Identifier("a"), null,
+                            new Identifier("b"), null, null, null, 1L, new UShort(1), new UShort(2),
+                            new UShort(3), null, false, new NamedValueList());
+                    final Exchange exchange = chain.outbound(header, null);
+                    exchange.setBytes(ByteBuffer.wrap(new byte[]{1}));
+                    chain.send(exchange, 1000).get(10, TimeUnit.SECONDS);
+                }
+            } finally {
+                chain.close();
+            }
+            for (int i = 0; i < 3; i++) {
+                final UShort seq = OrderSeq.read(sent.get(i));
+                if (on) {
+                    assertEquals(i, seq.getValue());
+                } else {
+                    assertNull(seq);
+                }
             }
         }
     }
