@@ -31,7 +31,7 @@ import org.ccsds.moims.mo.mal.MALException;
  * <p>
  * The chain is an ordered list of stages above a {@link Link}. A stage receives
  * an {@link Exchange}, transforms it, and forwards it to the next stage via the
- * supplied {@link Downlink} / {@link Uplink} handle. Because forwarding is
+ * supplied {@link Outbound} / {@link Inbound} handle. Because forwarding is
  * explicit, a stage may short-circuit, drop, split or merge exchanges rather
  * than being limited to a one-in, one-out transform.
  *
@@ -96,7 +96,7 @@ public interface Stage {
      * @param next The handle to the next stage down. Must not be null.
      * @throws MALException If the stage fails to process the exchange.
      */
-    void down(Exchange exchange, Downlink next) throws MALException;
+    void outbound(Exchange exchange, Outbound next) throws MALException;
 
     /**
      * Transforms an inbound exchange and delivers it towards the MAL.
@@ -105,5 +105,5 @@ public interface Stage {
      * @param next The handle to the next stage up. Must not be null.
      * @throws MALException If the stage fails to process the exchange.
      */
-    void up(Exchange exchange, Uplink next) throws MALException;
+    void inbound(Exchange exchange, Inbound next) throws MALException;
 }

@@ -37,11 +37,11 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.Attr;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 
 /**
  * An assembled processing chain: an ordered list of {@link Stage}s above a
@@ -97,7 +97,7 @@ public final class Chain {
 
     private final Link link;
     private final CapabilitySet linkCapabilities;
-    private final Uplink malDelivery;
+    private final Inbound malDelivery;
     private final Executor pool;
     private final PriorityEgress egress;
     private final ExecutorService deliveryThread;
@@ -108,17 +108,17 @@ public final class Chain {
     private final int stageCount;
 
     // down[k]: the handle entering stage k (0 = top); down[n]: the egress terminal.
-    private final Downlink[] down;
+    private final Outbound[] down;
     // firstDownGate[k]: the first gate reached by a message entering the down path at k.
     private final SequenceGate[] firstDownGate;
     // up[k]: the handle entering stage k on the way up (n-1 = bottom).
-    private final Uplink[] up;
-    private final Uplink upTerminal;
+    private final Inbound[] up;
+    private final Inbound upTerminal;
     // firstUpGate[k + 1]: the first gate reached entering the up path at k; [0] = delivery.
     private final SequenceGate[] firstUpGate;
 
     Chain(final List<Stage> stages, final Link link, final CapabilitySet linkCapabilities,
-            final Uplink malDelivery, final Executor pool, final int egressFramesPerClass,
+            final Inbound malDelivery, final Executor pool, final int egressFramesPerClass,
             final long egressBytesPerClass, final boolean directDelivery) {
         this.link = link;
         this.linkCapabilities = linkCapabilities;
@@ -142,7 +142,7 @@ public final class Chain {
         // with a worker pool, one sender's messages may finish out of order.
         // Without one, each thread runs its own messages through in order, and
         // the order between threads is arbitrary anyway, so no gate is needed.
-        this.down = new Downlink[n + 1];
+        this.down = new Outbound[n + 1];
         this.firstDownGate = new SequenceGate[n + 1];
         if (pool != null) {
             final SequenceGate egressGate = new SequenceGate();
@@ -168,7 +168,7 @@ public final class Chain {
         }
 
         // ---- up path, built top-down ----
-        this.up = new Uplink[n];
+        this.up = new Inbound[n];
         this.firstUpGate = new SequenceGate[n + 1];
         if (pool != null) {
             final SequenceGate deliveryGate = new SequenceGate();
@@ -317,7 +317,7 @@ public final class Chain {
         final Emission emission = new Emission("down");
         Throwable failure = null;
         try {
-            stage.down(x, e -> {
+            stage.outbound(x, e -> {
                 emission.claimSingle();
                 moveSlot(x, e);
                 setSequence(e, out.getAndIncrement());
@@ -340,7 +340,7 @@ public final class Chain {
         final Emission emission = new Emission("down");
         Throwable failure = null;
         try {
-            stage.down(x, e -> {
+            stage.outbound(x, e -> {
                 emission.claimSingle();
                 if (e != x) {
                     moveSlot(x, e);
@@ -439,7 +439,7 @@ public final class Chain {
 
     // -------------------------------------------------------------------- up
 
-    private Uplink upHandle(final int entry) {
+    private Inbound upHandle(final int entry) {
         return (entry < 0) ? upTerminal : up[entry];
     }
 
@@ -448,7 +448,7 @@ public final class Chain {
         try {
             // A serial stage may emit any number of frames, now or later; each is
             // re-sequenced in emission order.
-            stage.up(x, e -> {
+            stage.inbound(x, e -> {
                 setSequence(e, out.getAndIncrement());
                 dispatchUp(next, e);
             });
@@ -462,7 +462,7 @@ public final class Chain {
             throws MALException {
         final Emission emission = new Emission("up");
         try {
-            stage.up(x, e -> {
+            stage.inbound(x, e -> {
                 emission.claimSingle();
                 if (e != x) {
                     setSequence(e, sequenceOf(x));

@@ -26,10 +26,10 @@ import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 
 /**
  * A trivial codec stage used in tests: on the way down it encodes a String body
@@ -67,7 +67,7 @@ final class StringCodecStage implements Stage {
     }
 
     @Override
-    public void down(final Exchange exchange, final Downlink next) throws MALException {
+    public void outbound(final Exchange exchange, final Outbound next) throws MALException {
         final String text = (String) exchange.body();
         exchange.setBytes(ByteBuffer.wrap(text.getBytes(UTF8)));
         exchange.setBody(null);
@@ -75,7 +75,7 @@ final class StringCodecStage implements Stage {
     }
 
     @Override
-    public void up(final Exchange exchange, final Uplink next) throws MALException {
+    public void inbound(final Exchange exchange, final Inbound next) throws MALException {
         final ByteBuffer bytes = exchange.bytes();
         final byte[] raw = new byte[bytes.remaining()];
         bytes.get(raw);

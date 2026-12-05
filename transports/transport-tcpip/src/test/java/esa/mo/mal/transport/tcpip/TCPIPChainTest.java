@@ -36,10 +36,10 @@ import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
@@ -117,7 +117,7 @@ public class TCPIPChainTest {
         }
 
         @Override
-        public void down(final Exchange x, final Downlink next) throws MALException {
+        public void outbound(final Exchange x, final Outbound next) throws MALException {
             final ByteBuffer b = ByteBuffer.allocate(8);
             b.putInt(8).putInt((Integer) x.body());
             b.flip();
@@ -127,7 +127,7 @@ public class TCPIPChainTest {
         }
 
         @Override
-        public void up(final Exchange x, final Uplink next) throws MALException {
+        public void inbound(final Exchange x, final Inbound next) throws MALException {
             x.setBody(Integer.valueOf(x.bytes().getInt(4)));
             x.setBytes(null);
             next.deliver(x);

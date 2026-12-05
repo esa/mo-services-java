@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
@@ -118,7 +118,7 @@ public class OrderedEgressTest {
         final CountDownLatch arrived = new CountDownLatch(MESSAGES);
         final Chain chain = ChainBuilder.over(new LoopbackLinkDriver())
                 .stage(new StringCodecStage())
-                .deliveringTo(new Uplink() {
+                .deliveringTo(new Inbound() {
                     @Override
                     public void deliver(final Exchange exchange) {
                         delivered.add((String) exchange.body());

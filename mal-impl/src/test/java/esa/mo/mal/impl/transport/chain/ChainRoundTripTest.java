@@ -29,8 +29,8 @@ import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
 import org.ccsds.moims.mo.mal.transport.chain.Priority;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -112,7 +112,7 @@ public class ChainRoundTripTest {
         final List<Exchange> delivered = new CopyOnWriteArrayList<Exchange>();
         final CountDownLatch done = new CountDownLatch(1);
         final Chain chain = ChainBuilder.over(new LoopbackLinkDriver())
-                .deliveringTo(new Uplink() {
+                .deliveringTo(new Inbound() {
                     @Override
                     public void deliver(final Exchange exchange) {
                         delivered.add(exchange);
@@ -132,8 +132,8 @@ public class ChainRoundTripTest {
         assertEquals(3, delivered.get(0).bytes().remaining());
     }
 
-    private static Uplink collecting(final List<Object> into, final CountDownLatch done) {
-        return new Uplink() {
+    private static Inbound collecting(final List<Object> into, final CountDownLatch done) {
+        return new Inbound() {
             @Override
             public void deliver(final Exchange exchange) {
                 into.add(exchange.body());

@@ -25,10 +25,10 @@ import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 
 /**
  * A STATELESS test codec: an Integer body to four bytes on the way down, and
@@ -52,7 +52,7 @@ final class IntCodecStage implements Stage {
     }
 
     @Override
-    public void down(final Exchange exchange, final Downlink next) throws MALException {
+    public void outbound(final Exchange exchange, final Outbound next) throws MALException {
         final ByteBuffer buffer = ByteBuffer.allocate(4);
         buffer.putInt((Integer) exchange.body());
         buffer.flip();
@@ -62,7 +62,7 @@ final class IntCodecStage implements Stage {
     }
 
     @Override
-    public void up(final Exchange exchange, final Uplink next) throws MALException {
+    public void inbound(final Exchange exchange, final Inbound next) throws MALException {
         exchange.setBody(Integer.valueOf(exchange.bytes().getInt()));
         exchange.setBytes(null);
         next.deliver(exchange);

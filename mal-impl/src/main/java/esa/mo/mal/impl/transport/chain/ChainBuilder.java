@@ -36,11 +36,11 @@ import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
 import org.ccsds.moims.mo.mal.transport.chain.InboundSink;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
 import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 
 /**
  * Assembles a {@link Chain} over a {@link LinkDriver}. Stages are added in
@@ -60,7 +60,7 @@ public final class ChainBuilder {
     private final List<Stage> stages = new ArrayList<Stage>();
     private final Map<String, Object> properties = new HashMap<String, Object>();
     private URI remote;
-    private Uplink malDelivery;
+    private Inbound malDelivery;
     private Executor pool;
     private int egressCapacity = PriorityEgress.DEFAULT_FRAMES_PER_CLASS;
     private long egressBytes = PriorityEgress.DEFAULT_BYTES_PER_CLASS;
@@ -153,7 +153,7 @@ public final class ChainBuilder {
      * (the MAL side). Must not be null.
      * @return This builder.
      */
-    public ChainBuilder deliveringTo(final Uplink malDelivery) {
+    public ChainBuilder deliveringTo(final Inbound malDelivery) {
         this.malDelivery = malDelivery;
         return this;
     }

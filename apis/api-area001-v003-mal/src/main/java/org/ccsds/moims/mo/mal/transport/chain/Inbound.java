@@ -24,17 +24,17 @@ import org.ccsds.moims.mo.mal.MALException;
 
 /**
  * The handle a {@link Stage} uses to pass an exchange to the next stage on the
- * way <em>down</em> (towards the {@link Link}). Giving the stage an explicit
- * forward handle, rather than a plain return value, lets it short-circuit, drop,
- * or emit several exchanges (for example segmentation or media splitting).
+ * way <em>up</em> (towards the MAL). As with {@link Outbound}, the explicit
+ * handle lets a stage reassemble several inbound exchanges into one, drop one,
+ * or deliver several.
  */
-public interface Downlink {
+public interface Inbound {
 
     /**
-     * Forwards the exchange to the next stage down the chain.
+     * Delivers the exchange to the next stage up the chain.
      *
-     * @param exchange The exchange to forward. Must not be null.
-     * @throws MALException If forwarding fails.
+     * @param exchange The exchange to deliver. Must not be null.
+     * @throws MALException If delivery fails.
      */
-    void forward(Exchange exchange) throws MALException;
+    void deliver(Exchange exchange) throws MALException;
 }

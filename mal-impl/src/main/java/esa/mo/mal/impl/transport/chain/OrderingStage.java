@@ -31,14 +31,14 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.UShort;
-import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
+import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
 import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 
 /**
  * Transport-agnostic ordering: on the way down it stamps a per-{@link Flow}
@@ -118,7 +118,7 @@ public final class OrderingStage implements Stage {
     }
 
     @Override
-    public void down(final Exchange exchange, final Downlink next) throws MALException {
+    public void outbound(final Exchange exchange, final Outbound next) throws MALException {
         final Flow flow = Flow.of(exchange.header());
         synchronized (sendLock) {
             final Long current = sendCounters.get(flow);
@@ -130,7 +130,7 @@ public final class OrderingStage implements Stage {
     }
 
     @Override
-    public void up(final Exchange exchange, final Uplink next) throws MALException {
+    public void inbound(final Exchange exchange, final Inbound next) throws MALException {
         final UShort seq = OrderSeq.read(exchange.supplements());
         if (seq == null) {
             // Not an ordered message; pass straight through.
@@ -209,7 +209,7 @@ public final class OrderingStage implements Stage {
          */
         private long gapSince = -1;
         private boolean timerArmed;
-        private Uplink next;
+        private Inbound next;
 
         /**
          * Moves the expected sequence to the held message nearest after it,

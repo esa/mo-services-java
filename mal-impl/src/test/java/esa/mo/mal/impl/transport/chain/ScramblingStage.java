@@ -24,10 +24,10 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 
 /**
  * A STATELESS test stage that sleeps a random short time in both directions, so
@@ -73,13 +73,13 @@ final class ScramblingStage implements Stage {
     }
 
     @Override
-    public void down(final Exchange exchange, final Downlink next) throws MALException {
+    public void outbound(final Exchange exchange, final Outbound next) throws MALException {
         scramble();
         next.forward(exchange);
     }
 
     @Override
-    public void up(final Exchange exchange, final Uplink next) throws MALException {
+    public void inbound(final Exchange exchange, final Inbound next) throws MALException {
         scramble();
         next.deliver(exchange);
     }

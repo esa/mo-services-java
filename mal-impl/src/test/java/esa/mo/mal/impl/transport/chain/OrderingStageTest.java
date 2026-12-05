@@ -31,10 +31,10 @@ import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mal.structures.Union;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
 import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import org.junit.Test;
@@ -67,7 +67,7 @@ public class OrderingStageTest {
     @Test
     public void downStampsPerFlowSequence() throws MALException {
         final OrderingStage stage = new OrderingStage();
-        final Downlink sink = new Downlink() {
+        final Outbound sink = new Outbound() {
             @Override
             public void forward(final Exchange e) {
             }
@@ -78,11 +78,11 @@ public class OrderingStageTest {
         final Exchange a2 = exchange(header("a", "b", 4, 1, 1), "a2");
         final Exchange b1 = exchange(header("a", "b", 4, 1, 2), "b1");
 
-        stage.down(a0, sink);
-        stage.down(b0, sink);
-        stage.down(a1, sink);
-        stage.down(a2, sink);
-        stage.down(b1, sink);
+        stage.outbound(a0, sink);
+        stage.outbound(b0, sink);
+        stage.outbound(a1, sink);
+        stage.outbound(a2, sink);
+        stage.outbound(b1, sink);
 
         assertEquals(0, seqOf(a0));
         assertEquals(1, seqOf(a1));
@@ -99,18 +99,18 @@ public class OrderingStageTest {
     public void upReordersBySequence() throws MALException {
         final OrderingStage stage = new OrderingStage();
         final List<Object> delivered = new ArrayList<Object>();
-        final Uplink sink = new Uplink() {
+        final Inbound sink = new Inbound() {
             @Override
             public void deliver(final Exchange e) {
                 delivered.add(e.body());
             }
         };
 
-        stage.up(received("a", "b", 4, 1, 1, 2, "m2"), sink); // out of order
+        stage.inbound(received("a", "b", 4, 1, 1, 2, "m2"), sink); // out of order
         assertEquals("[]", delivered.toString());             // held behind 0,1
-        stage.up(received("a", "b", 4, 1, 1, 0, "m0"), sink);
+        stage.inbound(received("a", "b", 4, 1, 1, 0, "m0"), sink);
         assertEquals("[m0]", delivered.toString());           // 0 released, 2 still held
-        stage.up(received("a", "b", 4, 1, 1, 1, "m1"), sink);
+        stage.inbound(received("a", "b", 4, 1, 1, 1, "m1"), sink);
         assertEquals("[m0, m1, m2]", delivered.toString());   // 1 unblocks 1 and buffered 2
     }
 
@@ -122,18 +122,18 @@ public class OrderingStageTest {
     public void upReordersFlowsIndependently() throws MALException {
         final OrderingStage stage = new OrderingStage();
         final List<Object> delivered = new ArrayList<Object>();
-        final Uplink sink = new Uplink() {
+        final Inbound sink = new Inbound() {
             @Override
             public void deliver(final Exchange e) {
                 delivered.add(e.body());
             }
         };
 
-        stage.up(received("a", "b", 4, 1, 1, 1, "A1"), sink);  // flow A gap at 0
-        stage.up(received("a", "b", 4, 1, 2, 0, "B0"), sink);  // flow B delivers
-        stage.up(received("a", "b", 4, 1, 2, 1, "B1"), sink);  // flow B delivers
+        stage.inbound(received("a", "b", 4, 1, 1, 1, "A1"), sink);  // flow A gap at 0
+        stage.inbound(received("a", "b", 4, 1, 2, 0, "B0"), sink);  // flow B delivers
+        stage.inbound(received("a", "b", 4, 1, 2, 1, "B1"), sink);  // flow B delivers
         assertEquals("[B0, B1]", delivered.toString());        // A still blocked
-        stage.up(received("a", "b", 4, 1, 1, 0, "A0"), sink);  // fills A's gap
+        stage.inbound(received("a", "b", 4, 1, 1, 0, "A0"), sink);  // fills A's gap
         assertEquals("[B0, B1, A0, A1]", delivered.toString());
     }
 
@@ -147,7 +147,7 @@ public class OrderingStageTest {
         final List<Exchange> delivered = new ArrayList<Exchange>();
         final Exchange e = received("a", "b", 4, 1, 1, 0, "m0");
         e.supplements().add(0, new NamedValue(new Identifier("kept"), new Union("k")));
-        stage.up(e, delivered::add);
+        stage.inbound(e, delivered::add);
         assertEquals(1, delivered.size());
         assertNull(OrderSeq.read(delivered.get(0).supplements()));
         assertEquals(1, delivered.get(0).supplements().size());
@@ -161,19 +161,19 @@ public class OrderingStageTest {
     public void unorderedMessagesPassThrough() throws MALException {
         final OrderingStage stage = new OrderingStage();
         final List<Object> delivered = new ArrayList<Object>();
-        final Uplink sink = new Uplink() {
+        final Inbound sink = new Inbound() {
             @Override
             public void deliver(final Exchange e) {
                 delivered.add(e.body());
             }
         };
-        stage.up(exchange(header("a", "b", 4, 1, 1), "x"), sink);
+        stage.inbound(exchange(header("a", "b", 4, 1, 1), "x"), sink);
         assertEquals("[x]", delivered.toString());
     }
 
     private static final long GAP_TIMEOUT_MILLIS = 100;
 
-    private static Uplink collector(final List<Object> into) {
+    private static Inbound collector(final List<Object> into) {
         return e -> into.add(e.body());
     }
 
@@ -195,15 +195,15 @@ public class OrderingStageTest {
     public void aSenderRestartResumesAfterTheGapTimeout() throws Exception {
         final OrderingStage stage = new OrderingStage(GAP_TIMEOUT_MILLIS);
         final List<Object> delivered = new CopyOnWriteArrayList<Object>();
-        final Uplink sink = collector(delivered);
+        final Inbound sink = collector(delivered);
         for (int i = 0; i < 3; i++) {
-            stage.up(received("a", "b", 4, 1, 1, i, "m" + i), sink);
+            stage.inbound(received("a", "b", 4, 1, 1, i, "m" + i), sink);
         }
-        stage.up(received("a", "b", 4, 1, 1, 0, "r0"), sink);  // restarted sender
-        stage.up(received("a", "b", 4, 1, 1, 1, "r1"), sink);
+        stage.inbound(received("a", "b", 4, 1, 1, 0, "r0"), sink);  // restarted sender
+        stage.inbound(received("a", "b", 4, 1, 1, 1, "r1"), sink);
         assertEquals("[m0, m1, m2]", delivered.toString());     // held: 3 expected
         awaitDelivered(delivered, "[m0, m1, m2, r0, r1]");       // released by the timer
-        stage.up(received("a", "b", 4, 1, 1, 2, "r2"), sink);
+        stage.inbound(received("a", "b", 4, 1, 1, 2, "r2"), sink);
         assertEquals("[m0, m1, m2, r0, r1, r2]", delivered.toString());
     }
 
@@ -215,12 +215,12 @@ public class OrderingStageTest {
     public void aReceiverJoiningMidSequenceResumesAfterTheGapTimeout() throws Exception {
         final OrderingStage stage = new OrderingStage(GAP_TIMEOUT_MILLIS);
         final List<Object> delivered = new CopyOnWriteArrayList<Object>();
-        final Uplink sink = collector(delivered);
-        stage.up(received("a", "b", 4, 1, 1, 58, "m58"), sink);
-        stage.up(received("a", "b", 4, 1, 1, 57, "m57"), sink);
+        final Inbound sink = collector(delivered);
+        stage.inbound(received("a", "b", 4, 1, 1, 58, "m58"), sink);
+        stage.inbound(received("a", "b", 4, 1, 1, 57, "m57"), sink);
         assertEquals("[]", delivered.toString());
         awaitDelivered(delivered, "[m57, m58]");
-        stage.up(received("a", "b", 4, 1, 1, 59, "m59"), sink);
+        stage.inbound(received("a", "b", 4, 1, 1, 59, "m59"), sink);
         assertEquals("[m57, m58, m59]", delivered.toString());
     }
 
@@ -232,11 +232,11 @@ public class OrderingStageTest {
     public void aLostMessageIsSkippedAfterTheGapTimeout() throws Exception {
         final OrderingStage stage = new OrderingStage(GAP_TIMEOUT_MILLIS);
         final List<Object> delivered = new CopyOnWriteArrayList<Object>();
-        final Uplink sink = collector(delivered);
-        stage.up(received("a", "b", 4, 1, 1, 0, "m0"), sink);
-        stage.up(received("a", "b", 4, 1, 1, 3, "m3"), sink);   // 1 lost
-        stage.up(received("a", "b", 4, 1, 1, 2, "m2"), sink);
-        stage.up(received("a", "b", 4, 1, 1, 5, "m5"), sink);   // 4 lost
+        final Inbound sink = collector(delivered);
+        stage.inbound(received("a", "b", 4, 1, 1, 0, "m0"), sink);
+        stage.inbound(received("a", "b", 4, 1, 1, 3, "m3"), sink);   // 1 lost
+        stage.inbound(received("a", "b", 4, 1, 1, 2, "m2"), sink);
+        stage.inbound(received("a", "b", 4, 1, 1, 5, "m5"), sink);   // 4 lost
         awaitDelivered(delivered, "[m0, m2, m3, m5]");
     }
 
@@ -247,7 +247,7 @@ public class OrderingStageTest {
     public void withoutATimeoutAGapHolds() throws Exception {
         final OrderingStage stage = new OrderingStage();
         final List<Object> delivered = new CopyOnWriteArrayList<Object>();
-        stage.up(received("a", "b", 4, 1, 1, 1, "m1"), collector(delivered));
+        stage.inbound(received("a", "b", 4, 1, 1, 1, "m1"), collector(delivered));
         Thread.sleep(3 * GAP_TIMEOUT_MILLIS);
         assertEquals("[]", delivered.toString());
     }

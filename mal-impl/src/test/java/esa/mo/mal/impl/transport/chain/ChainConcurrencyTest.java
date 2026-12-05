@@ -33,10 +33,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
@@ -70,7 +70,7 @@ public class ChainConcurrencyTest {
                     .stage(new ScramblingStage())  // scramble below it (for the up path)
                     .stage(new IntCodecStage())
                     .scheduler(pool)
-                    .deliveringTo(new Uplink() {
+                    .deliveringTo(new Inbound() {
                         @Override
                         public void deliver(final Exchange exchange) {
                             delivered.add((Integer) exchange.body());
@@ -113,7 +113,7 @@ public class ChainConcurrencyTest {
                     .stage(second)
                     .stage(new IntCodecStage())
                     .scheduler(pool)
-                    .deliveringTo(new Uplink() {
+                    .deliveringTo(new Inbound() {
                         @Override
                         public void deliver(final Exchange exchange) {
                             done.countDown();
@@ -156,7 +156,7 @@ public class ChainConcurrencyTest {
                     .stage(serial)
                     .stage(new IntCodecStage())
                     .scheduler(workers)
-                    .deliveringTo(new Uplink() {
+                    .deliveringTo(new Inbound() {
                         @Override
                         public void deliver(final Exchange exchange) {
                             delivered.add((Integer) exchange.body());
@@ -209,7 +209,7 @@ public class ChainConcurrencyTest {
                     .stage(probe)               // STATELESS, measures concurrency
                     .stage(new IntCodecStage())
                     .scheduler(pool)
-                    .deliveringTo(new Uplink() {
+                    .deliveringTo(new Inbound() {
                         @Override
                         public void deliver(final Exchange exchange) {
                             done.countDown();
@@ -256,7 +256,7 @@ public class ChainConcurrencyTest {
         }
 
         @Override
-        public void down(final Exchange exchange, final Downlink next) throws MALException {
+        public void outbound(final Exchange exchange, final Outbound next) throws MALException {
             final int now = inFlight.incrementAndGet();
             int prevMax;
             while (now > (prevMax = maxConcurrency.get())) {
@@ -272,7 +272,7 @@ public class ChainConcurrencyTest {
         }
 
         @Override
-        public void up(final Exchange exchange, final Uplink next) throws MALException {
+        public void inbound(final Exchange exchange, final Inbound next) throws MALException {
             next.deliver(exchange);
         }
     }

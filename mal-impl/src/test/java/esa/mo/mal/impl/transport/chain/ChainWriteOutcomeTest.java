@@ -36,13 +36,13 @@ import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
 import org.ccsds.moims.mo.mal.transport.chain.InboundSink;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
 import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -204,7 +204,7 @@ public class ChainWriteOutcomeTest {
         }
 
         @Override
-        public void down(final Exchange x, final Downlink next) throws MALException {
+        public void outbound(final Exchange x, final Outbound next) throws MALException {
             if (throwing) {
                 throw new MALException("injected failure");
             }
@@ -212,7 +212,7 @@ public class ChainWriteOutcomeTest {
         }
 
         @Override
-        public void up(final Exchange x, final Uplink next) throws MALException {
+        public void inbound(final Exchange x, final Inbound next) throws MALException {
             next.deliver(x);
         }
     }

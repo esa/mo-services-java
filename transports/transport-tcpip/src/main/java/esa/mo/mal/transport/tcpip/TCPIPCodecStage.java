@@ -36,11 +36,11 @@ import org.ccsds.moims.mo.mal.structures.Identifier;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 
 /**
  * The MAL TCP/IP binding's message codec as a chain {@link Stage}: encodes a
@@ -113,7 +113,7 @@ public final class TCPIPCodecStage implements Stage {
     }
 
     @Override
-    public void down(final Exchange exchange, final Downlink next) throws MALException {
+    public void outbound(final Exchange exchange, final Outbound next) throws MALException {
         final Object body = exchange.body();
         if (!(body instanceof TCPIPMessage)) {
             throw new MALException("TCPIPCodecStage expects a TCPIPMessage body, got "
@@ -140,7 +140,7 @@ public final class TCPIPCodecStage implements Stage {
     }
 
     @Override
-    public void up(final Exchange exchange, final Uplink next) throws MALException {
+    public void inbound(final Exchange exchange, final Inbound next) throws MALException {
         final Link link = exchange.link();
         final String delim = String.valueOf(serviceDelim);
         final String from = withDelim(remoteRoot(link), delim);

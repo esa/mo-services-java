@@ -40,11 +40,11 @@ import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
-import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Inbound;
+import org.ccsds.moims.mo.mal.transport.chain.Outbound;
 import org.ccsds.moims.mo.mal.transport.chain.Priority;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
-import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
@@ -369,7 +369,7 @@ public class ChainIntegrationTest {
         }
 
         @Override
-        public void down(final Exchange x, final Downlink next) throws MALException {
+        public void outbound(final Exchange x, final Outbound next) throws MALException {
             final int body = (Integer) x.body();
             if (body % 50 == 1) {
                 throw new MALException("injected failure for " + body);
@@ -387,7 +387,7 @@ public class ChainIntegrationTest {
     private static final class SplittingStage extends PassThroughStage {
 
         @Override
-        public void down(final Exchange x, final Downlink next) throws MALException {
+        public void outbound(final Exchange x, final Outbound next) throws MALException {
             next.forward(x);
             next.forward(x);
         }
@@ -414,7 +414,7 @@ public class ChainIntegrationTest {
         }
 
         @Override
-        public void up(final Exchange x, final Uplink next) throws MALException {
+        public void inbound(final Exchange x, final Inbound next) throws MALException {
             next.deliver(x);
         }
     }

@@ -233,14 +233,14 @@ public interface Stage {
 
     void attach(StageContext ctx);      // given once at chain build (injector, timers, ...)
 
-    void down(Exchange x, Downlink next) throws MALException;  // outbound: transform, pass on
-    void up  (Exchange x, Uplink   next) throws MALException;  // inbound:  transform, pass on
+    void outbound(Exchange x, Outbound next) throws MALException; // transform, pass on towards the link
+    void inbound (Exchange x, Inbound  next) throws MALException; // transform, pass on towards the MAL
 }
 
 // next-in-chain handles — let a stage short-circuit, split (segmentation,
 // media) or reorder, instead of a plain return value:
-public interface Downlink { void forward(Exchange x) throws MALException; }
-public interface Uplink   { void deliver(Exchange x) throws MALException; }
+public interface Outbound { void forward(Exchange x) throws MALException; }
+public interface Inbound  { void deliver(Exchange x) throws MALException; }
 
 // What a *protocol* stage needs beyond transforming a passing message: the
 // ability to ORIGINATE frames (ACKs, retransmits) independent of app traffic,
