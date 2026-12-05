@@ -22,6 +22,8 @@ package esa.mo.mal.impl.transport.chain;
 
 import java.nio.ByteBuffer;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
@@ -32,8 +34,12 @@ import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
 
 /**
  * An in-process {@link LinkDriver} test double: whatever a {@link Link} sends is
- * echoed straight back to the registered {@link InboundSink} as a received
- * frame. It exercises both directions of a chain without any real I/O.
+ * echoed back to the registered {@link InboundSink} as a received frame. It
+ * exercises both directions of a chain without any real I/O.
+ *
+ * <p>
+ * Like a real transport, inbound frames are delivered on the driver's own
+ * reader thread (one, so wire order is preserved), never on the sending thread.
  *
  * <p>
  * The advertised capabilities are configurable so capability resolution can be
@@ -43,6 +49,11 @@ import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
 final class LoopbackLinkDriver implements LinkDriver {
 
     private final CapabilitySet capabilities;
+    private final ExecutorService reader = Executors.newSingleThreadExecutor(r -> {
+        final Thread t = new Thread(r, "loopback-reader");
+        t.setDaemon(true);
+        return t;
+    });
     private volatile InboundSink sink;
 
     LoopbackLinkDriver(final Capability... capabilities) {
@@ -76,12 +87,13 @@ final class LoopbackLinkDriver implements LinkDriver {
     @Override
     public void close() throws MALException {
         this.sink = null;
+        reader.shutdown();
     }
 
     private void echo(final Link source, final ByteBuffer frame) {
         final InboundSink current = sink;
         if (current != null) {
-            current.onFrame(source, frame);
+            reader.execute(() -> current.onFrame(source, frame));
         }
     }
 

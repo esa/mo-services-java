@@ -88,7 +88,7 @@ public class TCPIPEndpoint extends Endpoint {
                 serviceFrom, authenticationId, new Identifier(uriTo.getValue()),
                 serviceTo, timestamp, interactionType, interactionStage,
                 transactionId, serviceArea, service, operation,
-                serviceVersion, isErrorMessage, this.getEndpointSupplements());
+                serviceVersion, isErrorMessage, messageSupplements(supplements));
         // An encoding without an identifier keeps the former value, 0.
         BodyEncoding encoding = transport.getBodyEncoding();
         header.setEncodingId((short) (encoding == null ? 0 : encoding.getId()));

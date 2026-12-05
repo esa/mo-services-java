@@ -155,7 +155,7 @@ public class OutgoingDataChannels {
             //we do not have a communication channel, create a data sender manager and add the first data sender
             // create new sender manager for this URI
             LOGGER.log(Level.FINE, "Creating data sender manager for URI: {0}", remoteRootURI);
-            dataSender = new ConcurrentMessageSender(transport, remoteRootURI);
+            dataSender = transport.createConcurrentMessageSender(remoteRootURI);
 
             LOGGER.log(Level.FINE, "Registering data sender for URI: {0}", remoteRootURI);
             outgoingDataChannels.put(remoteRootURI, dataSender);

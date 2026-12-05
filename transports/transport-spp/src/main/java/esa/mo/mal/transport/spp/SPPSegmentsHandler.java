@@ -21,59 +21,121 @@
 package esa.mo.mal.transport.spp;
 
 import static esa.mo.mal.transport.spp.SPPBaseTransport.LOGGER;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.logging.Level;
-import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 
 /**
- * Manages the {@link SPPSegmentsAssembler}s for the SPP packets being reassembled.
+ * Manages the {@link SPPSegmentsAssembler}s for the segmented messages of one
+ * transaction being reassembled.
+ *
+ * <p>
+ * The segments of one message carry consecutive source sequence counts, so
+ * the source sequence count less the segment index identifies the message.
+ * An incomplete message is discarded when it is older than the reassembly
+ * timeout, or when a segment of another message arrives with the same key
+ * and an index already held (the source sequence count wraps after 16384
+ * packets). An identical copy of a held segment is ignored.
+ *
+ * <p>
+ * Thread-safe: all methods synchronise on the handler.
  *
  * @author Cesar Coelho
  */
 public class SPPSegmentsHandler {
 
-    private final HashMap<Long, SPPSegmentsAssembler> segmentsAssemblerMap
-            = new HashMap<Long, SPPSegmentsAssembler>(); // use TreeMap so that key is kept sorted
-    private final int apidQualifier;
-    private final int apid;
-    private final SPPBaseTransport transport;
+    private static final int SSC_MODULUS = 16384;
 
-    SPPSegmentsHandler(SPPBaseTransport transport, int apidQualifier, int apid) {
-        this.transport = transport;
-        this.apid = apid;
-        this.apidQualifier = apidQualifier;
+    private final HashMap<Long, SPPSegmentsAssembler> segmentsAssemblerMap = new HashMap<>();
+    private final SPPSegmentsAssembler.HeaderLength headerLength;
+    private final long timeoutNanos;
+
+    /**
+     * Constructor.
+     *
+     * @param headerLength The length of the headers of a segment.
+     * @param timeoutNanos The age after which an incomplete message is
+     * discarded, in nanoseconds; zero or less never discards one.
+     */
+    SPPSegmentsHandler(final SPPSegmentsAssembler.HeaderLength headerLength,
+            final long timeoutNanos) {
+        this.headerLength = headerLength;
+        this.timeoutNanos = timeoutNanos;
     }
 
     public void addSegment(int segmentFlags, byte[] packet) {
+        addSegment(segmentFlags, packet, System.nanoTime());
+    }
+
+    synchronized void addSegment(final int segmentFlags, final byte[] packet, final long nowNanos) {
+        final ByteBuffer buffer = ByteBuffer.wrap(packet);
         // Mask to remove the sequence Flags
-        long localSSC = java.nio.ByteBuffer.wrap(packet).getShort(2) & 0x3FFF;
+        final long localSSC = buffer.getShort(2) & 0x3FFF;
 
         int extra = (packet[26] & 0x80) != 0 ? 1 : 0; // Flags
         extra += (packet[26] & 0x40) != 0 ? 1 : 0; // Flags
-        long segmentIndex = java.nio.ByteBuffer.wrap(packet).getInt(27 + extra);
+        final long segmentIndex = buffer.getInt(27 + extra) & 0xFFFFFFFFL;
         LOGGER.log(Level.FINE, "Segment index: {0} - Local SSC: {1}",
                 new Object[]{segmentIndex, localSSC});
 
-        long segAssemblerIndex = localSSC - segmentIndex;
+        // Cope with the transition zone: the key is taken modulo 16384
+        final long segAssemblerIndex = Math.floorMod(localSSC - segmentIndex, (long) SSC_MODULUS);
 
-        if (segAssemblerIndex < 0) {  // Cope with transition zone
-            segAssemblerIndex += 16384;
-        }
+        discardExpired(nowNanos);
 
-        SPPSegmentsAssembler assembler;
+        SPPSegmentsAssembler assembler = segmentsAssemblerMap.get(segAssemblerIndex);
 
-        synchronized (segmentsAssemblerMap) {
-            assembler = segmentsAssemblerMap.get(segAssemblerIndex);
-
-            if (assembler == null) {
-                assembler = new SPPSegmentsAssembler(segAssemblerIndex);
-                segmentsAssemblerMap.put(segAssemblerIndex, assembler);
+        if (assembler != null) {
+            final SPPSegment held = assembler.getSegment(segmentIndex);
+            if (held != null) {
+                if (Arrays.equals(held.getPacket(), packet)) {
+                    LOGGER.log(Level.FINE, "Ignoring a duplicate segment (key {0}, index {1})",
+                            new Object[]{segAssemblerIndex, segmentIndex});
+                    return;
+                }
+                LOGGER.log(Level.WARNING,
+                        "Discarding an incomplete segmented message (key {0}): a segment "
+                        + "of another message arrived with the same key.", segAssemblerIndex);
+                assembler = null;
             }
         }
 
-        SPPSegment segment = new SPPSegment(segmentIndex, segmentFlags, localSSC, packet);
-        assembler.addSegment(segmentIndex, segment);
+        if (assembler == null) {
+            assembler = new SPPSegmentsAssembler(segAssemblerIndex, nowNanos);
+            segmentsAssemblerMap.put(segAssemblerIndex, assembler);
+        }
+
+        assembler.addSegment(segmentIndex, new SPPSegment(segmentIndex, segmentFlags, localSSC, packet));
+    }
+
+    private void discardExpired(final long nowNanos) {
+        if (timeoutNanos <= 0) {
+            return;
+        }
+        final Iterator<SPPSegmentsAssembler> it = segmentsAssemblerMap.values().iterator();
+        while (it.hasNext()) {
+            final SPPSegmentsAssembler assembler = it.next();
+            if (nowNanos - assembler.getCreatedNanos() > timeoutNanos) {
+                LOGGER.log(Level.WARNING,
+                        "Discarding an incomplete segmented message (key {0}): not "
+                        + "completed within the reassembly timeout.", assembler.getSequenceIndex());
+                it.remove();
+            }
+        }
+    }
+
+    /**
+     * Discards the incomplete messages older than the reassembly timeout.
+     *
+     * @param nowNanos The current {@link System#nanoTime()}.
+     * @return True if no message remains in reassembly.
+     */
+    synchronized boolean expire(final long nowNanos) {
+        discardExpired(nowNanos);
+        return segmentsAssemblerMap.isEmpty();
     }
 
     /**
@@ -84,21 +146,20 @@ public class SPPSegmentsHandler {
      *
      * @return The assembled message or null if none available.
      */
-    public byte[] getNextMessage() {
-        synchronized (segmentsAssemblerMap) {
-            for (SPPSegmentsAssembler assembler : segmentsAssemblerMap.values()) {
-                if (assembler.isReady()) {
-                    byte[] out = null;
-                    try {
-                        out = assembler.getCompleteMessage(transport, apid, apidQualifier);
-                    } catch (MALException ex) {
-                        Logger.getLogger(SPPBaseTransport.class.getName()).log(Level.SEVERE,
-                                "The message could not be assembled. One of "
-                                + "the segments header could not be decoded. "
-                                + "The whole message will be discarded.", ex);
-                    }
-                    segmentsAssemblerMap.remove(assembler.getSequenceIndex());
-                    return out;
+    public synchronized byte[] getNextMessage() {
+        final Iterator<SPPSegmentsAssembler> it = segmentsAssemblerMap.values().iterator();
+        while (it.hasNext()) {
+            final SPPSegmentsAssembler assembler = it.next();
+            if (assembler.isReady()) {
+                it.remove();
+                try {
+                    return assembler.getCompleteMessage(headerLength);
+                } catch (MALException ex) {
+                    LOGGER.log(Level.SEVERE,
+                            "The message could not be assembled. One of "
+                            + "the segments header could not be decoded. "
+                            + "The whole message will be discarded.", ex);
+                    return null;
                 }
             }
         }
@@ -106,7 +167,7 @@ public class SPPSegmentsHandler {
         return null;  // No messages found!
     }
 
-    public boolean isEmpty() {
+    public synchronized boolean isEmpty() {
         return segmentsAssemblerMap.isEmpty();
     }
 }

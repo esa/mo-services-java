@@ -42,9 +42,14 @@ public class OutgoingMessageHolder<O> {
     private final BlockingQueue<Boolean> replyQueue;
 
     /**
-     * The timeout in seconds to wait for confirmation of delivery
+     * How long to wait for confirmation of delivery, in nanoseconds; ignored
+     * when {@link #waitIndefinitely} is set.
      */
-    private final int timeout;
+    private final long timeoutNanos;
+    /**
+     * True to wait for confirmation of delivery without a time limit.
+     */
+    private final boolean waitIndefinitely;
     /**
      * The complete destination URI
      */
@@ -90,8 +95,48 @@ public class OutgoingMessageHolder<O> {
             final boolean lastForHandle,
             final MALMessage originalMessage,
             O encodedMessage) {
+        this(TimeUnit.SECONDS.toNanos(timeout), false, destinationURI, multiSendHandle,
+                lastForHandle, originalMessage, encodedMessage);
+    }
+
+    /**
+     * Will construct a new object and create a new internal reply queue.
+     *
+     * @param timeout How long to wait for confirmation of delivery; zero or
+     * negative to wait without a time limit.
+     * @param unit The unit of {@code timeout}.
+     * @param destinationRootURI The destination root URI, holds the connection
+     * level URI.
+     * @param destinationURI The complete destination URI.
+     * @param multiSendHandle The message handle for multi-send messages, may be
+     * NULL.
+     * @param lastForHandle True if this is the last message in the multi-send
+     * for the supplied handle.
+     * @param originalMessage The un-encoded message to be sent
+     * @param encodedMessage The encoded message to be sent
+     */
+    public OutgoingMessageHolder(final long timeout,
+            final TimeUnit unit,
+            final String destinationRootURI,
+            final String destinationURI,
+            final Object multiSendHandle,
+            final boolean lastForHandle,
+            final MALMessage originalMessage,
+            O encodedMessage) {
+        this(unit.toNanos(Math.max(timeout, 0)), timeout <= 0, destinationURI, multiSendHandle,
+                lastForHandle, originalMessage, encodedMessage);
+    }
+
+    private OutgoingMessageHolder(final long timeoutNanos,
+            final boolean waitIndefinitely,
+            final String destinationURI,
+            final Object multiSendHandle,
+            final boolean lastForHandle,
+            final MALMessage originalMessage,
+            O encodedMessage) {
         replyQueue = new LinkedBlockingQueue<>();
-        this.timeout = timeout;
+        this.timeoutNanos = timeoutNanos;
+        this.waitIndefinitely = waitIndefinitely;
         this.destinationURI = destinationURI;
         this.multiSendHandle = multiSendHandle;
         this.lastForHandle = lastForHandle;
@@ -107,7 +152,8 @@ public class OutgoingMessageHolder<O> {
      * @throws InterruptedException in case of shutting down or internal error
      */
     public Boolean getResult() throws InterruptedException {
-        return replyQueue.poll(timeout, TimeUnit.SECONDS);
+        return waitIndefinitely ? replyQueue.take()
+                : replyQueue.poll(timeoutNanos, TimeUnit.NANOSECONDS);
     }
 
     /**

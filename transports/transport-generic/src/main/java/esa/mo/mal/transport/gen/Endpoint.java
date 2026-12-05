@@ -203,6 +203,50 @@ public class Endpoint implements MALEndpoint {
     }
 
     /**
+     * Returns the supplements for one outgoing message: a new list holding the
+     * endpoint's supplements, with the message's own supplements added, or
+     * replacing an endpoint entry of the same name.
+     *
+     * <p>
+     * Each message gets its own list. Building every header on the endpoint's
+     * single list (as before) dropped the supplements passed for the message,
+     * and made a supplement written for one message (such as its priority) a
+     * change to every message of the endpoint.
+     *
+     * @param messageSupplements The supplements given for the message; may be
+     * null.
+     * @return A new list for the message's header. Never null.
+     */
+    protected NamedValueList messageSupplements(final NamedValueList messageSupplements) {
+        final NamedValueList merged = new NamedValueList();
+        merged.addAll(endpointSupplements);
+        if (messageSupplements != null) {
+            for (final NamedValue entry : messageSupplements) {
+                final int existing = indexOfName(merged, (entry != null) ? entry.getName() : null);
+                if (existing >= 0) {
+                    merged.set(existing, entry);
+                } else {
+                    merged.add(entry);
+                }
+            }
+        }
+        return merged;
+    }
+
+    private static int indexOfName(final NamedValueList list, final Identifier name) {
+        if (name == null) {
+            return -1;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            final NamedValue entry = list.get(i);
+            if (entry != null && name.equals(entry.getName())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
      * Callback method when multiple messages are received for this endpoint.
      *
      * @param msgs The received messages.
@@ -309,6 +353,6 @@ public class Endpoint implements MALEndpoint {
                 operation,
                 serviceVersion,
                 isErrorMessage,
-                endpointSupplements);
+                messageSupplements(supplements));
     }
 }

@@ -20,12 +20,16 @@
  */
 package esa.mo.mal.impl.transport.chain;
 
-import java.util.ArrayList;
+import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Priority;
 import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -34,7 +38,8 @@ import org.junit.Test;
 
 /**
  * End-to-end tests for {@link ChainBuilder} / {@link Chain} over the in-process
- * {@link LoopbackLinkDriver}.
+ * {@link LoopbackLinkDriver}. Delivery is asynchronous (egress writer, link
+ * reader, delivery thread), so tests wait for it.
  */
 public class ChainRoundTripTest {
 
@@ -43,22 +48,19 @@ public class ChainRoundTripTest {
      * decoded back on the way up to the MAL delivery point, unchanged.
      */
     @Test
-    public void messageRoundTripsThroughTheChain() throws MALException {
-        final List<Object> delivered = new ArrayList<Object>();
-        final Uplink mal = new Uplink() {
-            @Override
-            public void deliver(final Exchange exchange) throws MALException {
-                delivered.add(exchange.body());
-            }
-        };
-
+    public void messageRoundTripsThroughTheChain() throws Exception {
+        final List<Object> delivered = new CopyOnWriteArrayList<Object>();
+        final CountDownLatch done = new CountDownLatch(1);
         final Chain chain = ChainBuilder.over(new LoopbackLinkDriver())
                 .stage(new StringCodecStage())
-                .deliveringTo(mal)
+                .deliveringTo(collecting(delivered, done))
                 .build();
-
-        chain.send(chain.outbound(null, "hello transport chain"));
-
+        try {
+            chain.send(chain.outbound(null, "hello transport chain"));
+            assertTrue("not delivered", done.await(10, TimeUnit.SECONDS));
+        } finally {
+            chain.close();
+        }
         assertEquals(1, delivered.size());
         assertEquals("hello transport chain", delivered.get(0));
     }
@@ -70,15 +72,10 @@ public class ChainRoundTripTest {
     @Test
     public void buildRejectsMissingCapability() {
         final LoopbackLinkDriver framedOnly = new LoopbackLinkDriver(Capability.FRAMED);
-        final Uplink mal = new Uplink() {
-            @Override
-            public void deliver(final Exchange exchange) {
-            }
-        };
         try {
             ChainBuilder.over(framedOnly)
                     .stage(new StringCodecStage(CapabilitySet.of(Capability.STREAMING)))
-                    .deliveringTo(mal)
+                    .deliveringTo(collecting(new CopyOnWriteArrayList<Object>(), new CountDownLatch(1)))
                     .build();
             fail("Expected a MALException for the missing STREAMING capability");
         } catch (MALException expected) {
@@ -87,28 +84,61 @@ public class ChainRoundTripTest {
     }
 
     /**
+     * A fresh outbound exchange reports NORMAL priority, and the resolved
+     * priority follows what is written into its supplements.
+     */
+    @Test
+    public void exchangePriorityReflectsSupplements() throws MALException {
+        final Chain chain = ChainBuilder.over(new LoopbackLinkDriver())
+                .deliveringTo(collecting(new CopyOnWriteArrayList<Object>(), new CountDownLatch(1)))
+                .build();
+        try {
+            final Exchange exchange = chain.outbound(null, null);
+            assertEquals(Priority.NORMAL, exchange.priority());
+
+            Priority.write(exchange.supplements(), Priority.HIGH);
+            assertEquals(Priority.HIGH, exchange.priority());
+        } finally {
+            chain.close();
+        }
+    }
+
+    /**
      * An empty chain (no stages) still delivers inbound frames to the MAL, so
      * the builder and link wiring work without any stage in between.
      */
     @Test
-    public void emptyChainDeliversRawFrame() throws MALException {
-        final List<Exchange> delivered = new ArrayList<Exchange>();
-        final Uplink mal = new Uplink() {
-            @Override
-            public void deliver(final Exchange exchange) throws MALException {
-                delivered.add(exchange);
-            }
-        };
-
+    public void emptyChainDeliversRawFrame() throws Exception {
+        final List<Exchange> delivered = new CopyOnWriteArrayList<Exchange>();
+        final CountDownLatch done = new CountDownLatch(1);
         final Chain chain = ChainBuilder.over(new LoopbackLinkDriver())
-                .deliveringTo(mal)
+                .deliveringTo(new Uplink() {
+                    @Override
+                    public void deliver(final Exchange exchange) {
+                        delivered.add(exchange);
+                        done.countDown();
+                    }
+                })
                 .build();
-
-        final Exchange out = chain.outbound(null, null);
-        out.setBytes(java.nio.ByteBuffer.wrap(new byte[]{1, 2, 3}));
-        chain.send(out);
-
+        try {
+            final Exchange out = chain.outbound(null, null);
+            out.setBytes(ByteBuffer.wrap(new byte[]{1, 2, 3}));
+            chain.send(out);
+            assertTrue("not delivered", done.await(10, TimeUnit.SECONDS));
+        } finally {
+            chain.close();
+        }
         assertEquals(1, delivered.size());
         assertEquals(3, delivered.get(0).bytes().remaining());
+    }
+
+    private static Uplink collecting(final List<Object> into, final CountDownLatch done) {
+        return new Uplink() {
+            @Override
+            public void deliver(final Exchange exchange) {
+                into.add(exchange.body());
+                done.countDown();
+            }
+        };
     }
 }

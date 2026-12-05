@@ -97,6 +97,12 @@
             <artifactId>junit</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- The transport chain framework (Chain, ChainBuilder, PriorityEgress),
+             used by the chain mode of TCPIPTransport. -->
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>mal-impl</artifactId>
+        </dependency>
     </dependencies>
  
     <build>

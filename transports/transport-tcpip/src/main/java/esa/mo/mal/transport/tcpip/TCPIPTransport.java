@@ -21,6 +21,7 @@
 package esa.mo.mal.transport.tcpip;
 
 import esa.mo.mal.encoder.tcpip.TCPIPFixedBinaryDecoder;
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import esa.mo.mal.transport.gen.*;
 import esa.mo.mal.transport.gen.body.LazyMessageBody;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
@@ -37,6 +38,7 @@ import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -51,6 +53,8 @@ import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
+import esa.mo.mal.transport.gen.sending.ChainMessageSender;
+import esa.mo.mal.transport.gen.sending.ConcurrentMessageSender;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import java.io.ByteArrayInputStream;
 import org.ccsds.moims.mo.mal.BadEncodingException;
@@ -134,6 +138,59 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
     private static final String PROPERTY_PORT = "org.ccsds.moims.mo.mal.transport.tcpip.port";
 
     /**
+     * Property enabling the chain mode: the socket plumbing (reader threads,
+     * data transceivers, sender threads) is replaced by a transport chain per
+     * connection, with a bounded priority egress. The wire is unchanged.
+     * "true" to enable; off by default.
+     */
+    public static final String PROPERTY_CHAIN = "org.ccsds.moims.mo.mal.transport.tcpip.chain";
+
+    /**
+     * Chain mode: the outgoing frames per priority class and connection before
+     * senders of that class wait. Optional; defaults to 32.
+     */
+    public static final String PROPERTY_EGRESS_CAPACITY
+            = "org.ccsds.moims.mo.mal.transport.tcpip.egresscapacity";
+
+    /**
+     * Chain mode: the bytes per priority class and connection queued before
+     * senders of that class wait (a high-water mark; a larger message is still
+     * sent, alone in its class). Optional; defaults to 4194304 (4 MiB).
+     */
+    public static final String PROPERTY_EGRESS_BYTES
+            = "org.ccsds.moims.mo.mal.transport.tcpip.egressbytes";
+
+    /**
+     * Chain mode: how long, in milliseconds, a send waits for capacity on a full
+     * connection before failing with a delivery failure; a message refused this
+     * way is not sent. Zero or negative disables the limit: the send waits until
+     * there is capacity. Defaults to 10000.
+     */
+    public static final String PROPERTY_ADMISSION_TIMEOUT
+            = "org.ccsds.moims.mo.mal.transport.tcpip.admissiontimeout";
+
+    /**
+     * How long, in milliseconds, a send waits for its frame to be written
+     * before failing with a delivery failure (the frame may still be written
+     * later). Zero or negative disables the limit. Defaults to 10000, the value
+     * the transport has always used.
+     */
+    public static final String PROPERTY_RESULT_TIMEOUT
+            = "org.ccsds.moims.mo.mal.transport.tcpip.resulttimeout";
+
+    /**
+     * Whether to disable Nagle's algorithm (TCP_NODELAY) on every connection:
+     * "true" sends each frame at once, which shortens request/reply round trips
+     * but sends more, smaller segments and lowers the throughput of many small
+     * one-way messages. Defaults to false, the transport's behaviour so far.
+     */
+    public static final String PROPERTY_TCP_NO_DELAY
+            = "org.ccsds.moims.mo.mal.transport.tcpip.tcpnodelay";
+
+    private static final String PROPERTY_PREFIX = "org.ccsds.moims.mo.mal.transport.tcpip.";
+    private static final long DEFAULT_RESULT_TIMEOUT_MILLIS = 10000;
+
+    /**
      * Port delimiter
      */
     private static final char PORT_DELIMITER = ':';
@@ -170,6 +227,11 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
     private TCPIPServerConnectionListener serverConnectionListener = null;
 
     private boolean autohost = false;
+    private final boolean chainMode;
+    private final ChainSettings chainSettings;
+    private final long resultTimeoutMillis;
+    private final boolean tcpNoDelay;
+    private TCPIPChainChannels chainChannels;
     private ServerSocket serverSocket;
     private final Map<String, Integer> clientPorts = new HashMap<>();
     private final TCPIPClientSocketsManager clientSockets = new TCPIPClientSocketsManager();
@@ -202,6 +264,17 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
         super(protocol, serviceDelim, supportsRouting, properties);
 
         RLOGGER.fine("TCPIPTransport (constructor)");
+
+        this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
+        this.chainMode = chainSettings.enabled();
+        this.resultTimeoutMillis = timeoutProperty(properties, PROPERTY_RESULT_TIMEOUT,
+                DEFAULT_RESULT_TIMEOUT_MILLIS);
+        this.tcpNoDelay = booleanProperty(properties, PROPERTY_TCP_NO_DELAY, false);
+        if (chainMode) {
+            RLOGGER.info("TCPIPTransport using chain mode (" + chainSettings.describe()
+                    + ", result timeout " + describe(resultTimeoutMillis)
+                    + ", TCP_NODELAY " + tcpNoDelay + ")");
+        }
 
         // decode configuration
         if (properties != null) {
@@ -325,6 +398,55 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
         }
     }
 
+    /**
+     * Reads a timeout in milliseconds: a positive value is the limit; zero or
+     * negative disables it, returned as -1.
+     */
+    private static long timeoutProperty(final Map properties, final String name, final long dflt)
+            throws MALException {
+        final Object value = (properties != null) ? properties.get(name) : null;
+        if (value == null) {
+            return dflt;
+        }
+        try {
+            final long parsed = Long.parseLong(value.toString().trim());
+            return (parsed > 0) ? parsed : -1;
+        } catch (NumberFormatException ex) {
+            throw new MALException("Property " + name + " is not a number: " + value, ex);
+        }
+    }
+
+    /**
+     * Reads a boolean property: the default when it is not set or blank.
+     */
+    static boolean booleanProperty(final Map properties, final String name, final boolean dflt)
+            throws MALException {
+        final Object value = (properties != null) ? properties.get(name) : null;
+        if (value == null || value.toString().trim().isEmpty()) {
+            return dflt;
+        }
+        final String text = value.toString().trim();
+        if ("true".equalsIgnoreCase(text)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(text)) {
+            return false;
+        }
+        throw new MALException("Property " + name + " must be true or false: " + value);
+    }
+
+    /**
+     * @return True if Nagle's algorithm is disabled on this transport's
+     * connections (see {@link #PROPERTY_TCP_NO_DELAY}).
+     */
+    boolean tcpNoDelay() {
+        return tcpNoDelay;
+    }
+
+    private static String describe(final long timeoutMillis) {
+        return (timeoutMillis > 0) ? timeoutMillis + " ms" : "disabled";
+    }
+
     private static void loadHostAliases(Map properties) {
         if (aliasesLoaded) {
             return;
@@ -360,6 +482,17 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
     public void init() throws MALException {
         super.init();
         RLOGGER.fine("TCPIPTransport.init()");
+
+        if (chainMode) {
+            // One chain per connection over a TCP link driver, accepting on the
+            // already-bound server socket if this is a server.
+            synchronized (this) {
+                chainChannels = new TCPIPChainChannels(this,
+                        (serverBindIp != null) ? serverSocket : null, chainSettings);
+                chainChannels.start();
+            }
+            return;
+        }
 
         // Is it a server?
         if (serverBindIp != null) {
@@ -434,6 +567,9 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
         RLOGGER.info("Closing TCPIPTransport...");
 
         synchronized (this) {
+            if (chainChannels != null) {
+                chainChannels.close();
+            }
             clientSockets.close();
 
             for (MessagePoller entry : messagePollerThreadPool) {
@@ -480,7 +616,8 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
             LOGGER.log(Level.FINE, "GEN Sending data to {0} : {1}",
                     new Object[]{targetURI, new PacketToString(data)});
 
-            return new OutgoingMessageHolder<byte[]>(10, destinationRootURI,
+            return new OutgoingMessageHolder<byte[]>(resultTimeoutMillis, TimeUnit.MILLISECONDS,
+                    destinationRootURI,
                     destinationURI, multiSendHandle, lastForHandle, msg, data);
         } catch (MALException ex) {
             LOGGER.log(Level.SEVERE, "GEN could not encode message!", ex);
@@ -601,6 +738,9 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
     protected MessageSender<byte[]> createMessageSender(MALMessageHeader msgHeader,
             String remoteRootURI) throws MALException, MALTransmitErrorException {
         RLOGGER.fine("TCPIPTransport.createMessageSender()");
+        if (chainMode) {
+            return createChainMessageSender(msgHeader, remoteRootURI);
+        }
         try {
             // create a message sender and receiver for the socket
             Integer localPort = clientPorts.get(remoteRootURI);
@@ -660,6 +800,80 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
     }
 
     /**
+     * Chain mode: opens (or reuses) the connection to a peer and returns the
+     * sender the generic transport registers for it. Connection failures map to
+     * the same transmit errors as the socket plumbing.
+     */
+    private MessageSender<byte[]> createChainMessageSender(final MALMessageHeader msgHeader,
+            final String remoteRootURI) throws MALException, MALTransmitErrorException {
+        final ConnectionTuple target;
+        try {
+            target = getConnectionParts(remoteRootURI);
+        } catch (NumberFormatException nfe) {
+            LOGGER.log(Level.WARNING, "Have no means to communicate with client URI: {0}", remoteRootURI);
+            throw new MALException("Have no means to communicate with client URI: " + remoteRootURI);
+        }
+        try {
+            return (MessageSender<byte[]>) chainChannels.connect(remoteRootURI, target.host,
+                    target.port).getMessageSender();
+        } catch (MALException ex) {
+            final Throwable cause = ex.getCause();
+            if (cause instanceof UnknownHostException) {
+                LOGGER.log(Level.WARNING, "TCPIP could not find host: {0}", remoteRootURI);
+                throw new MALTransmitErrorException(msgHeader,
+                        new DestinationUnknownException(null), null);
+            }
+            if (cause instanceof java.net.ConnectException) {
+                LOGGER.log(Level.WARNING, "TCPIP could not reach: {0}", remoteRootURI);
+                throw new MALTransmitErrorException(msgHeader,
+                        new DestinationTransientException(null), null);
+            }
+            LOGGER.log(Level.WARNING, "TCPIP could not connect to: " + remoteRootURI, ex);
+            communicationError(remoteRootURI, null);
+            throw new MALTransmitErrorException(msgHeader, new DeliveryFailedException(null), null);
+        }
+    }
+
+    /**
+     * In chain mode the outgoing channel to a peer sends through that peer's
+     * chain; otherwise the generic sender is used.
+     */
+    @Override
+    protected ConcurrentMessageSender createConcurrentMessageSender(final String remoteRootURI) {
+        return chainMode ? new ChainMessageSender(this, remoteRootURI)
+                : super.createConcurrentMessageSender(remoteRootURI);
+    }
+
+    /**
+     * Chain mode: the default destination of a received message whose header
+     * omits it, exactly as the data transceiver computed it — this side's
+     * address on the connection, with the port this transport advertises.
+     *
+     * @param localHostAddress The local IP address of the connection.
+     */
+    URI localRootFor(final String localHostAddress) {
+        final int port = (clientPort == 0) ? serverPort : clientPort;
+        return new URI("maltcp://" + localHostAddress + ":" + port);
+    }
+
+    /**
+     * @return The number of open chain-mode connections; 0 when not in chain
+     * mode (for diagnostics and tests).
+     */
+    synchronized int chainConnectionCount() {
+        return (chainChannels != null) ? chainChannels.connectionCount() : 0;
+    }
+
+    /**
+     * @return Chain mode: how long a send waits for capacity on a full
+     * connection, in milliseconds; -1 when disabled (wait until there is
+     * capacity).
+     */
+    long admissionTimeoutMillis() {
+        return chainSettings.admissionTimeoutMillis();
+    }
+
+    /**
      * Allows transport derived from this, where the message encoding is changed
      * for example, to easily replace the message transceiver without worrying
      * about the TCPIP connection
@@ -670,6 +884,9 @@ public class TCPIPTransport extends Transport<TCPIPPacketInfoHolder, byte[]> {
      */
     protected TCPIPTransportDataTransceiver createDataTransceiver(Socket socket) throws IOException {
         RLOGGER.fine("TCPIPTransport.createDataTransceiver()");
+        if (tcpNoDelay) {
+            socket.setTcpNoDelay(true);
+        }
         int port = ((clientPort == 0) ? serverPort : clientPort);
         return new TCPIPTransportDataTransceiver(socket, port, clientSockets);
     }

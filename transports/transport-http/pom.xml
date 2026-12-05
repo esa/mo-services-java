@@ -62,6 +62,10 @@
         </dependency>
         <dependency>
             <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>mal-impl</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
             <artifactId>encoding-xml</artifactId>
         </dependency>
         <dependency>

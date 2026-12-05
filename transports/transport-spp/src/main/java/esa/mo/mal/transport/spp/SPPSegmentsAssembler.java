@@ -24,25 +24,64 @@ import java.util.TreeMap;
 import org.ccsds.moims.mo.mal.MALException;
 
 /**
- * Reassembles the segments of a segmented SPP packet in order.
+ * Reassembles the segments of one segmented MAL message, in segment order.
+ *
+ * <p>
+ * Every segment is a complete Space Packet: the CCSDS primary header, the MAL
+ * secondary header and a part of the body. The message is rebuilt as the whole
+ * first segment (headers included, so that the message header can be decoded)
+ * followed by the body part of each later segment, without its headers.
+ *
+ * <p>
+ * Not thread-safe: the owning {@link SPPSegmentsHandler} serialises all access.
  *
  * @author Cesar Coelho
  */
 public class SPPSegmentsAssembler {
 
+    /**
+     * Returns the length of the headers (primary and secondary) of a Space
+     * Packet, that is, the offset at which its body part starts.
+     */
+    public interface HeaderLength {
+
+        /**
+         * Returns the length of the headers of the packet.
+         *
+         * @param packet The Space Packet.
+         * @return The number of header octets at the start of the packet.
+         * @throws MALException If the header cannot be decoded.
+         */
+        int of(byte[] packet) throws MALException;
+    }
+
     // use TreeMap so that key is kept sorted
     private final TreeMap<Long, SPPSegment> segmentsMap = new TreeMap<>();
     private final long sequenceIndex;
-    private int totalSize = 0;
+    private final long createdNanos;
     private boolean receivedFirst = false;
     private boolean receivedLast = false;
 
-    SPPSegmentsAssembler(long sequenceIndex) {
+    SPPSegmentsAssembler(final long sequenceIndex) {
+        this(sequenceIndex, System.nanoTime());
+    }
+
+    SPPSegmentsAssembler(final long sequenceIndex, final long createdNanos) {
         this.sequenceIndex = sequenceIndex;
+        this.createdNanos = createdNanos;
     }
 
     public long getSequenceIndex() {
         return sequenceIndex;
+    }
+
+    /**
+     * Returns the time at which the first segment of this message arrived.
+     *
+     * @return The {@link System#nanoTime()} of creation.
+     */
+    long getCreatedNanos() {
+        return createdNanos;
     }
 
     public boolean isReady() {
@@ -66,6 +105,19 @@ public class SPPSegmentsAssembler {
         return true;
     }
 
+    /**
+     * Returns the segment of the given index, if held. A different segment
+     * arriving with the index of a held one belongs to another message: the
+     * message held is then a stale one whose key the new message reuses (the
+     * source sequence count wraps after 16384 packets).
+     *
+     * @param segmentIndex The segment index.
+     * @return The segment held, or null.
+     */
+    SPPSegment getSegment(final long segmentIndex) {
+        return segmentsMap.get(segmentIndex);
+    }
+
     public void addSegment(long segmentIndex, SPPSegment segment) {
         segmentsMap.put(segmentIndex, segment);
 
@@ -76,48 +128,48 @@ public class SPPSegmentsAssembler {
         if (segment.isLast()) {
             receivedLast = true;
         }
-
-        totalSize += segment.getPacket().length;
     }
 
     /**
-     * Tries to get a message if there is one that can be assembled from the
-     * segments.Returns null if the message is still not available.
+     * Returns the reassembled message: the first segment whole, followed by
+     * the body part of every later segment. Call only when {@link #isReady()}.
      *
-     * @param transport The transport.
-     * @param apid The APID.
-     * @param apidQualifier The APID qualifier.
-     * @return A new message or null if there are none available.
-     * @throws MALException if any of the segments header could not be decoded.
+     * @param headerLength The length of the headers of a segment.
+     * @return The reassembled message, or null if it is not complete.
+     * @throws MALException If the header of a segment cannot be decoded.
      */
-    public byte[] getCompleteMessage(final SPPBaseTransport transport,
-            final int apid, final int apidQualifier) throws MALException {
-        byte[] concatenated = new byte[totalSize];
-        byte[] tmpPacket;
-        int index = 0;
-
-        for (SPPSegment segment : segmentsMap.values()) { // Tree garantees order
-            if (segment.isFirst()) {
-                System.arraycopy(segment.getPacket(), 0, concatenated, 0, segment.getPacket().length);
-                index = segment.getPacket().length;
-                continue;
-            }
-
-            SPPMessage msg = transport.internalDecodeMessageHeader(apidQualifier, 
-                    apid, segment.getPacket());
-            tmpPacket = segment.getPacket();
-
-            System.arraycopy(tmpPacket, 0, concatenated, index, tmpPacket.length);
-            index += tmpPacket.length;
-
-            if (segment.isLast()) {
-                byte[] out = new byte[index]; // Trim to fit!
-                System.arraycopy(concatenated, 0, out, 0, index);
-                return out;
-            }
+    public byte[] getCompleteMessage(final HeaderLength headerLength) throws MALException {
+        if (!isReady()) {
+            return null;
         }
 
-        return null;
-    }
+        final byte[][] parts = new byte[segmentsMap.size()][];
+        final int[] offsets = new int[parts.length];
+        int total = 0;
+        int i = 0;
 
+        for (SPPSegment segment : segmentsMap.values()) { // Tree guarantees order
+            final byte[] packet = segment.getPacket();
+            final int offset = segment.isFirst() ? 0 : headerLength.of(packet);
+            if (offset < 0 || offset > packet.length) {
+                throw new MALException("Segment " + segment.getSegmentIndex()
+                        + " has a header length of " + offset
+                        + " for a packet of " + packet.length + " octets");
+            }
+            parts[i] = packet;
+            offsets[i] = offset;
+            total += packet.length - offset;
+            i++;
+        }
+
+        final byte[] out = new byte[total];
+        int index = 0;
+        for (int j = 0; j < parts.length; j++) {
+            final int length = parts[j].length - offsets[j];
+            System.arraycopy(parts[j], offsets[j], out, index, length);
+            index += length;
+        }
+
+        return out;
+    }
 }

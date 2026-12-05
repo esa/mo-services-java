@@ -82,7 +82,7 @@ public class ZMTPEndpoint extends Endpoint {
                     operation,
                     serviceVersion,
                     isErrorMessage,
-                    this.getEndpointSupplements(),
+                    supplements,
                     qosProperties);
             return new ZMTPMessage(
                     ((ZMTPTransport) transport).getHeaderStreamFactory(),
@@ -121,7 +121,7 @@ public class ZMTPEndpoint extends Endpoint {
                 operation,
                 serviceVersion,
                 isErrorMessage,
-                this.getEndpointSupplements());
+                messageSupplements(supplements));
         header.setBodyEncodingId(transport.getBodyEncoding().getId());
         return header;
     }

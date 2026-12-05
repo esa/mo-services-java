@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -69,6 +70,26 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
     public static final String PRIORITY_FLAG = "org.ccsds.moims.mo.malspp.priorityFlag";
     public static final String SESSION_NAME_FLAG = "org.ccsds.moims.mo.malspp.sessionNameFlag";
     public static final String TIMESTAMP_FLAG = "org.ccsds.moims.mo.malspp.timestampFlag";
+    /**
+     * The time, in milliseconds, after which a segmented message that is
+     * still incomplete is discarded. Optional; zero or less never discards one.
+     */
+    public static final String REASSEMBLY_TIMEOUT_PROPERTY = "org.ccsds.moims.mo.malspp.reassemblyTimeout";
+    /**
+     * The reassembly timeout used when the property is not set: 60 seconds.
+     */
+    public static final long DEFAULT_REASSEMBLY_TIMEOUT_MILLIS = 60000;
+    private static final long EXPIRY_SWEEP_INTERVAL_NANOS = 1000000000L;
+    /**
+     * How long, in milliseconds, a send waits for its packets to be written
+     * before failing. Optional; zero or less waits without limit.
+     */
+    public static final String RESULT_TIMEOUT_PROPERTY = "org.ccsds.moims.mo.malspp.resultTimeout";
+    /**
+     * The result timeout used when the property is not set: 10 seconds, as for
+     * the TCP/IP transport.
+     */
+    public static final long DEFAULT_RESULT_TIMEOUT_MILLIS = 10000;
 
     protected final SPPConfiguration defaultConfiguration;
     protected final SPPURIRepresentation uriRep;
@@ -82,6 +103,9 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
      */
     private final MALElementStreamFactory hdrStreamFactory;
     private final AtomicInteger uniqueIdGenerator = new AtomicInteger(0);
+    private final long reassemblyTimeoutNanos;
+    private final long resultTimeoutMillis;
+    private long lastExpirySweepNanos = System.nanoTime();
 
     /*
    * Constructor.
@@ -118,6 +142,10 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
 
         this.defaultApidQualifier = aq;
         this.defaultApid = a;
+        this.reassemblyTimeoutNanos = TimeUnit.MILLISECONDS.toNanos(
+                millisProperty(properties, REASSEMBLY_TIMEOUT_PROPERTY, DEFAULT_REASSEMBLY_TIMEOUT_MILLIS));
+        this.resultTimeoutMillis = millisProperty(properties, RESULT_TIMEOUT_PROPERTY,
+                DEFAULT_RESULT_TIMEOUT_MILLIS);
 
         MALElementStreamFactory lsf = super.getStreamFactory();
 
@@ -209,7 +237,7 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
             final String routingName, final Map properties, NamedValueList supplements) throws MALException {
         return new SPPEndpoint(this, defaultConfiguration, defaultApidQualifier,
                 uriRep, ssc, localName, routingName,
-                addressing.getUriBase() + routingName, properties);
+                addressing.getUriBase() + routingName, properties, supplements);
     }
 
     @Override
@@ -241,7 +269,8 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
             }
         }
 
-        return new OutgoingMessageHolder<List<ByteBuffer>>(defaultApid,
+        return new OutgoingMessageHolder<List<ByteBuffer>>(resultTimeoutMillis,
+                TimeUnit.MILLISECONDS,
                 destinationRootURI,
                 destinationURI,
                 multiSendHandle,
@@ -267,9 +296,11 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
             // need to decode in two stages, first message header
             SPPMessage dummyMessage = internalDecodeMessageHeader(apidQualifier, apid, packet);
 
-            // now full message including body
+            // now the body, which starts after the headers
             try {
-                final ByteArrayInputStream bais = new ByteArrayInputStream(packet);
+                final int headerLength = internalDecodeHeaderLength(apidQualifier, apid, packet);
+                final ByteArrayInputStream bais = new ByteArrayInputStream(packet,
+                        headerLength, packet.length - headerLength);
                 final MALElementInputStream enc = localBodyStreamFactory.createInputStream(bais);
                 LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(dummyMessage.getHeader(), localBodyStreamFactory, enc);
 
@@ -284,27 +315,34 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
             }
         } else {
             // find packet segment handler
-            final Long transactionId = (long) java.nio.ByteBuffer.wrap(packet).getLong(18);
-            QualifiedApid qAPID = new QualifiedApid(apidQualifier, apid);
-            Map<Long, SPPSegmentsHandler> map = segmentHandlers.get(qAPID);
+            final Long transactionId = ByteBuffer.wrap(packet).getLong(18);
+            final QualifiedApid qAPID = new QualifiedApid(apidQualifier, apid);
+            final byte[] sppRaw;
 
-            if (map == null) {
-                map = new HashMap<>();
-                segmentHandlers.put(qAPID, map);
-            }
+            // One lock for all reassembly state: segments of one message may
+            // arrive on different receiving threads.
+            synchronized (segmentHandlers) {
+                Map<Long, SPPSegmentsHandler> map = segmentHandlers.get(qAPID);
 
-            SPPSegmentsHandler segmentHandler = map.get(transactionId);
+                if (map == null) {
+                    map = new HashMap<>();
+                    segmentHandlers.put(qAPID, map);
+                }
 
-            if (segmentHandler == null) {
-                segmentHandler = new SPPSegmentsHandler(this, apidQualifier, apid);
-                map.put(transactionId, segmentHandler);
-            }
+                SPPSegmentsHandler segmentHandler = map.get(transactionId);
 
-            segmentHandler.addSegment(sequenceFlags, packet);
-            byte[] sppRaw = segmentHandler.getNextMessage();
+                if (segmentHandler == null) {
+                    segmentHandler = new SPPSegmentsHandler(
+                            p -> internalDecodeHeaderLength(apidQualifier, apid, p),
+                            reassemblyTimeoutNanos);
+                    map.put(transactionId, segmentHandler);
+                }
 
-            if (sppRaw != null) {
-                if (map.get(transactionId).isEmpty()) {
+                final long now = System.nanoTime();
+                segmentHandler.addSegment(sequenceFlags, packet, now);
+                sppRaw = segmentHandler.getNextMessage();
+
+                if (segmentHandler.isEmpty()) {
                     map.remove(transactionId);
                 }
 
@@ -312,6 +350,10 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
                 // to have a big number of different consumers connected. Removing it and
                 // re-adding it from/to the map every time we have a new message would
                 // make things go slower. The map won't grow like crazy, no worries...
+                discardExpiredMessages(now);
+            }
+
+            if (sppRaw != null) {
                 GENMessage msg = internalCreateMessage(apidQualifier, apid, 3, sppRaw);
                 LOGGER.log(Level.FINE, "Decoded SPP segmented message: {0}", msg.getHeader());
                 return msg;
@@ -319,6 +361,75 @@ public abstract class SPPBaseTransport<I> extends Transport<I, List<ByteBuffer>>
 
             return null;
         }
+    }
+
+    /**
+     * Discards, at most once a second, the segmented messages of every
+     * transaction that are older than the reassembly timeout, so that a
+     * transaction whose last segments never arrive does not hold memory.
+     * Called with the {@code segmentHandlers} lock held.
+     *
+     * @param now The current {@link System#nanoTime()}.
+     */
+    private void discardExpiredMessages(final long now) {
+        if (reassemblyTimeoutNanos <= 0 || now - lastExpirySweepNanos < EXPIRY_SWEEP_INTERVAL_NANOS) {
+            return;
+        }
+        lastExpirySweepNanos = now;
+        for (final Map<Long, SPPSegmentsHandler> map : segmentHandlers.values()) {
+            map.values().removeIf(handler -> handler.expire(now));
+        }
+    }
+
+    /**
+     * Returns the length of the headers of a Space Packet received on an APID.
+     *
+     * @param apidQualifier The APID qualifier.
+     * @param apid The APID.
+     * @param packet The Space Packet.
+     * @return The offset of the packet's body part.
+     * @throws MALException If the header cannot be decoded.
+     */
+    protected int internalDecodeHeaderLength(final int apidQualifier, final int apid,
+            final byte[] packet) throws MALException {
+        SPPConfiguration configuration = apidConfigurations.get(new QualifiedApid(apidQualifier, apid));
+        if (configuration == null) {
+            configuration = defaultConfiguration;
+        }
+        return SPPMessageHeader.encodedLength(hdrStreamFactory, configuration,
+                apidQualifier, uriRep, packet);
+    }
+
+    /**
+     * Reads a time property in milliseconds: the default when it is not set or
+     * blank.
+     *
+     * @param properties The transport properties, or null.
+     * @param name The property name.
+     * @param dflt The default value.
+     * @return The value in milliseconds.
+     * @throws MALException If the property is not a whole number.
+     */
+    static long millisProperty(final Map properties, final String name, final long dflt)
+            throws MALException {
+        final Object value = (properties != null) ? properties.get(name) : null;
+        if (value == null || value.toString().trim().isEmpty()) {
+            return dflt;
+        }
+        try {
+            return Long.parseLong(value.toString().trim());
+        } catch (NumberFormatException ex) {
+            throw new MALException("Invalid value of " + name
+                    + ": " + value + " (a number of milliseconds is expected)", ex);
+        }
+    }
+
+    /**
+     * @return The time a send waits for its packets to be written, in
+     * milliseconds; zero or less waits without limit.
+     */
+    long resultTimeoutMillis() {
+        return resultTimeoutMillis;
     }
 
     protected SPPMessage internalDecodeMessageHeader(final int apidQualifier,

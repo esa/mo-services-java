@@ -23,6 +23,9 @@ package esa.mo.mal.impl.transport.chain;
 import java.nio.ByteBuffer;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import org.ccsds.moims.mo.mal.structures.Identifier;
+import org.ccsds.moims.mo.mal.structures.NamedValue;
 import org.ccsds.moims.mo.mal.structures.NamedValueList;
 import org.ccsds.moims.mo.mal.structures.QoSLevel;
 import org.ccsds.moims.mo.mal.structures.UOctet;
@@ -30,6 +33,8 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.Attr;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Link;
+import org.ccsds.moims.mo.mal.transport.chain.Priority;
 
 /**
  * The framework's mutable {@link Exchange} implementation. A single instance is
@@ -37,36 +42,52 @@ import org.ccsds.moims.mo.mal.transport.chain.Exchange;
  *
  * <p>
  * On an inbound message the header is not yet known when the bytes arrive, so an
- * exchange minted for the inbound path carries a null header until a decode
- * stage sets the body; such an exchange is only exposed to the MAL once fully
- * decoded. This class is not thread-safe: a single exchange is processed on one
- * thread at a time, which the scheduler guarantees.
+ * exchange minted for the inbound path carries a null header until the decode
+ * stage attaches one with {@link #setHeader}; such an exchange is only exposed
+ * to the MAL once fully decoded.
+ *
+ * <p>
+ * Priority and orderSeq must live in the header's supplements, since that is
+ * what is encoded on the wire, so {@link #supplements()} returns the header's
+ * list once a header is attached and a local list only before that.
+ *
+ * <p>
+ * Not thread-safe: an exchange is processed by one thread at a time, and every
+ * hand-off between threads goes through an executor or a gate monitor, which
+ * provides the happens-before edge.
  */
 final class ExchangeImpl implements Exchange {
 
-    /**
-     * The default priority, NORMAL, used when none is carried on the wire. Kept
-     * here so the chain never returns a null priority.
-     */
-    static final UOctet NORMAL_PRIORITY = new UOctet((short) 128);
-
-    private final MALMessageHeader header;
     private final CapabilitySet channelCapabilities;
     private final QoSLevel qos;
-    private final UOctet priority;
-    private final NamedValueList supplements;
+    private NamedValueList localSupplements;
+    private final Link link;
+
+    // The chain's own bookkeeping, kept in fields rather than the attribute
+    // map so the common path allocates no map per message. Accessed only by
+    // Chain, under the same one-thread-at-a-time discipline as the rest.
+    long chainSequence = -1;
+    int chainSlot = -1;
+    CompletableFuture<Void> chainWritten;
+    private MALMessageHeader header;
     private Object body;
     private ByteBuffer bytes;
     private Map<Attr<?>, Object> attributes;
 
     ExchangeImpl(final MALMessageHeader header, final CapabilitySet channelCapabilities,
-            final QoSLevel qos, final UOctet priority, final NamedValueList supplements,
+            final QoSLevel qos, final NamedValueList supplements,
             final Object body, final ByteBuffer bytes) {
+        this(null, header, channelCapabilities, qos, supplements, body, bytes);
+    }
+
+    ExchangeImpl(final Link link, final MALMessageHeader header,
+            final CapabilitySet channelCapabilities, final QoSLevel qos,
+            final NamedValueList supplements, final Object body, final ByteBuffer bytes) {
+        this.link = link;
         this.header = header;
         this.channelCapabilities = channelCapabilities;
         this.qos = (qos != null) ? qos : QoSLevel.BESTEFFORT;
-        this.priority = (priority != null) ? priority : NORMAL_PRIORITY;
-        this.supplements = (supplements != null) ? supplements : new NamedValueList();
+        this.localSupplements = supplements; // created on first use
         this.body = body;
         this.bytes = bytes;
     }
@@ -74,6 +95,33 @@ final class ExchangeImpl implements Exchange {
     @Override
     public MALMessageHeader header() {
         return header;
+    }
+
+    @Override
+    public void setHeader(final MALMessageHeader header) {
+        this.header = header;
+        final NamedValueList target = (header != null) ? header.getSupplements() : null;
+        if (target == null || localSupplements == null || target == localSupplements
+                || localSupplements.isEmpty()) {
+            return;
+        }
+        // Carry over anything written before the header was attached, without
+        // overriding what the header already carries.
+        for (final NamedValue entry : localSupplements) {
+            if (entry != null && !containsKey(target, entry.getName())) {
+                target.add(entry);
+            }
+        }
+        localSupplements.clear();
+    }
+
+    private static boolean containsKey(final NamedValueList list, final Identifier key) {
+        for (final NamedValue entry : list) {
+            if (entry != null && key.equals(entry.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -103,17 +151,28 @@ final class ExchangeImpl implements Exchange {
 
     @Override
     public UOctet priority() {
-        return priority;
+        return Priority.read(supplements());
     }
 
     @Override
     public NamedValueList supplements() {
-        return supplements;
+        if (header != null && header.getSupplements() != null) {
+            return header.getSupplements();
+        }
+        if (localSupplements == null) {
+            localSupplements = new NamedValueList();
+        }
+        return localSupplements;
     }
 
     @Override
     public CapabilitySet channelCapabilities() {
         return channelCapabilities;
+    }
+
+    @Override
+    public Link link() {
+        return link;
     }
 
     @Override

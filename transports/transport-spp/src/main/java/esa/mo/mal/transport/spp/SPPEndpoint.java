@@ -60,7 +60,36 @@ public class SPPEndpoint extends Endpoint {
             String routingName,
             String uri,
             final Map properties) {
-        super(transport, localName, routingName, uri, new NamedValueList());
+        this(transport, configuration, apidQualifier, uriRep, ssCounter, localName,
+                routingName, uri, properties, new NamedValueList());
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param transport The transport.
+     * @param configuration The default SPP configuration.
+     * @param apidQualifier The default APID qualifier.
+     * @param uriRep The URI representation.
+     * @param ssCounter The source sequence counter.
+     * @param localName The local name of the endpoint.
+     * @param routingName The routing name of the endpoint.
+     * @param uri The URI of the endpoint.
+     * @param properties The endpoint properties.
+     * @param supplements The endpoint's supplements, added to every message it
+     * creates; may be null.
+     */
+    public SPPEndpoint(Transport transport,
+            SPPConfiguration configuration,
+            int apidQualifier,
+            SPPURIRepresentation uriRep,
+            SPPSourceSequenceCounter ssCounter,
+            String localName,
+            String routingName,
+            String uri,
+            final Map properties,
+            final NamedValueList supplements) {
+        super(transport, localName, routingName, uri, supplements);
 
         this.configuration = new SPPConfiguration(configuration, properties);
 
@@ -161,7 +190,9 @@ public class SPPEndpoint extends Endpoint {
                 operation,
                 serviceVersion,
                 isErrorMessage,
-                supplements);
+                // The endpoint's supplements plus the message's, as for the
+                // other transports.
+                messageSupplements(supplements));
     }
 
     private SPPSegmentCounter getMessageSegmentCounter(MALMessageHeader hdr) {

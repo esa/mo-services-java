@@ -708,6 +708,20 @@ public abstract class Transport<I, O> implements MALTransport {
         return sender;
     }
 
+    /**
+     * Creates the sender that manages the outgoing channel to one remote root
+     * URI. The default queues messages for this transport's sender threads; a
+     * transport may return a subclass that sends differently (for example over
+     * a transport chain).
+     *
+     * @param remoteRootURI The root URI of the remote peer.
+     * @return A new, empty channel sender, to which the processors (message
+     * senders) of the channel are then added.
+     */
+    protected ConcurrentMessageSender createConcurrentMessageSender(final String remoteRootURI) {
+        return new ConcurrentMessageSender(this, remoteRootURI);
+    }
+
     protected URI rerouteMessage(GENMessage message) {
         return message.getHeader().getToURI();
     }

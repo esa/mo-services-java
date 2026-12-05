@@ -31,6 +31,7 @@ import org.ccsds.moims.mo.mal.consumer.MALInteractionListener;
 import org.ccsds.moims.mo.mal.provider.MALPublishInteractionListener;
 import org.ccsds.moims.mo.mal.structures.*;
 import org.ccsds.moims.mo.mal.transport.*;
+import org.ccsds.moims.mo.mal.transport.chain.Priority;
 
 /**
  * This class is the central point for sending messages out.
@@ -480,7 +481,7 @@ public class MALSender {
                     srcHdr.getOperation(),
                     srcHdr.getAreaVersion(),
                     false,
-                    srcHdr.getSupplements(),
+                    replySupplements(srcHdr),
                     qosProperties,
                     rspn);
 
@@ -536,6 +537,27 @@ public class MALSender {
     public MALMessage returnError(final Address msgAddress, final MALMessageHeader srcHdr,
             final UOctet rspnInteractionStage, final MOErrorException error) {
         return initiateReturnError(msgAddress, srcHdr, rspnInteractionStage, error);
+    }
+
+    /**
+     * Returns the per-message supplements of a reply (response, update, progress
+     * or error) to a request: only the request's priority, so that the reply
+     * travels in the same priority class as the request. The provider's other
+     * supplements are those of its endpoint, which the transport adds; the
+     * request's other supplements are not echoed.
+     *
+     * <p>
+     * Priority is written canonically: a request of normal priority carries no
+     * priority supplement, and neither does its reply, so a priority set on the
+     * provider's endpoint then applies.
+     *
+     * @param request The header of the request being answered.
+     * @return A new list holding the request's priority if it is not normal.
+     */
+    static NamedValueList replySupplements(final MALMessageHeader request) {
+        final NamedValueList supplements = new NamedValueList();
+        Priority.write(supplements, Priority.read(request.getSupplements()));
+        return supplements;
     }
 
     private MALMessage initiateOnewayInteraction(final MALEndpoint endpoint,
@@ -635,7 +657,7 @@ public class MALSender {
                     srcHdr.getOperation(),
                     srcHdr.getAreaVersion(),
                     true,
-                    srcHdr.getSupplements(),
+                    replySupplements(srcHdr),
                     new HashMap(),
                     error.getErrorNumber(),
                     error.getExtraInformation());

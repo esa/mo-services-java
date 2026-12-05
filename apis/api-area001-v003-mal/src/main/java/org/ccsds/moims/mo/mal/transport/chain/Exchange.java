@@ -47,9 +47,20 @@ public interface Exchange {
 
     /**
      * @return The MAL message header. The standard header fields are read-only;
-     * only the {@link #supplements()} may be changed. Never null.
+     * only the {@link #supplements()} may be changed. Null on the inbound path
+     * until the decode stage has attached the decoded header.
      */
     MALMessageHeader header();
+
+    /**
+     * Attaches the header decoded from the bytes. Used by the decode stage on
+     * the inbound path, where the header is not known when the frame arrives.
+     * Supplements written before a header was attached are carried over into
+     * the header's supplements.
+     *
+     * @param header The decoded header.
+     */
+    void setHeader(MALMessageHeader header);
 
     /**
      * @return The decoded message body, or null once the body has been encoded
@@ -85,8 +96,9 @@ public interface Exchange {
     UOctet priority();
 
     /**
-     * @return The header supplements, the mutable extensibility channel. Never
-     * null.
+     * @return The header supplements, the mutable extensibility channel: the
+     * header's own supplements once a header is attached (so what is written
+     * here is what is encoded), otherwise a local list. Never null.
      */
     NamedValueList supplements();
 
@@ -95,6 +107,14 @@ public interface Exchange {
      * provides. Never null.
      */
     CapabilitySet channelCapabilities();
+
+    /**
+     * @return The link this exchange arrived on (inbound) or will leave through
+     * (outbound). A stage that needs connection-derived information reads it
+     * here — for example a binding whose header omits addresses that the
+     * connection implies. May be null for framework-internal exchanges.
+     */
+    Link link();
 
     /**
      * Reads a per-exchange scratch attribute previously set by an earlier stage.

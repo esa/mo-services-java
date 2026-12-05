@@ -40,6 +40,32 @@ import org.ccsds.moims.mo.mal.MALException;
  * can schedule the chain multi-threaded, and the capabilities it
  * {@link #requires() requires} from below and {@link #provides() provides}
  * above, which the chain builder resolves at build time.
+ *
+ * <p>
+ * <b>Threading contract:</b> forwarding is a tail hand-off. Once a stage calls
+ * {@code next.forward} (down) or {@code next.deliver} (up), the framework may
+ * continue processing the exchange on another thread immediately, so the stage
+ * must not read or modify the exchange after it has forwarded it. A stage that
+ * declares {@link ConcurrencyClass#STATELESS} or
+ * {@link ConcurrencyClass#SHARED_READ_ONLY} may be invoked concurrently for
+ * different messages and so must hold no mutable per-message state in the stage
+ * object itself; only a {@link ConcurrencyClass#CHANNEL_SERIAL} stage is
+ * guaranteed to be invoked one message at a time, in order, within a channel.
+ *
+ * <p>
+ * <b>Emission rules.</b> The framework keeps per-channel order across parallel
+ * processing by sequencing messages between serialisation points, so how many
+ * frames a stage may forward per invocation depends on its class:
+ * <ul>
+ * <li>A STATELESS or SHARED_READ_ONLY stage forwards <em>at most one</em> frame,
+ * and only during the call. Forwarding none drops the message (the framework
+ * accounts for the gap). Forwarding a second time is rejected.</li>
+ * <li>A CHANNEL_SERIAL stage may, on the way up, forward any number of frames,
+ * including later (holding, reordering, reassembling); the framework re-sequences
+ * whatever it emits. On the way down it forwards at most one frame per call,
+ * during the call, since each outbound message holds one egress slot; batching
+ * and segmentation on the down path are a later extension.</li>
+ * </ul>
  */
 public interface Stage {
 

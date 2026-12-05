@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Licensed under the European Space Agency Public License, Version 2.0
+    You may not use this file except in compliance with the License.
+
+    Except as expressly set forth in this License, the Software is provided to
+    You on an "as is" basis and without warranties of any kind, including without
+    limitation merchantability, fitness for a particular purpose, absence of
+    defects or errors, accuracy or non-infringement of intellectual property rights.
+
+    See the License for the specific language governing permissions and limitations under the License.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>int.esa.ccsds.mo</groupId>
+        <artifactId>parent</artifactId>
+        <version>16.0-SNAPSHOT</version>
+        <relativePath>../testbed-pom/pom.xml</relativePath>
+    </parent>
+
+    <artifactId>testbed-transport</artifactId>
+    <packaging>jar</packaging>
+    <version>16.0-SNAPSHOT</version>
+
+    <name>CCSDS MOIMS MO Testbed Transport</name>
+    <description>
+        Transport testbed: contract tests every LinkDriver must pass, a link
+        emulator, and a performance characterization harness that reports
+        throughput, latency, per-step timings, cost and profiles for any
+        transport through a small adapter.
+    </description>
+
+    <organization>
+        <name>CCSDS</name>
+        <url>http://www.ccsds.org</url>
+    </organization>
+
+    <licenses>
+        <license>
+            <name>The European Space Agency Public License, Version 2.0</name>
+            <url>https://raw.github.com/esa/CCSDS_MO_TESTBEDS/master/LICENCE_ESA.md</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <scm>
+        <connection>scm:git:git@github.com:esa/mo-services-java.git</connection>
+        <developerConnection>scm:git:git@github.com:esa/mo-services-java.git</developerConnection>
+        <url>https://github.com/esa/mo-services-java</url>
+    </scm>
+
+    <issueManagement>
+        <system>GitHub</system>
+        <url>https://github.com/esa/mo-services-java/issues</url>
+    </issueManagement>
+
+    <properties>
+        <!-- Heap for the forked test JVM; raise it for large-message runs. -->
+        <testbed.transport.argLine>-Xmx1g</testbed.transport.argLine>
+        <testbed.transport.test>**/*Test.java</testbed.transport.test>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>api-area001-v003-mal</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>mal-impl</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>transport-tcpip</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>transport-rmi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>transport-zmtp</artifactId>
+        </dependency>
+        <dependency>
+            <!-- Latency recording. Testbed only: never shipped. -->
+            <groupId>org.hdrhistogram</groupId>
+            <artifactId>HdrHistogram</artifactId>
+            <version>2.2.2</version>
+        </dependency>
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <resources>
+            <resource>
+                <directory>${basedir}/..</directory>
+                <includes>
+                    <include>LICENCE_ESA.md</include>
+                </includes>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!-- Java 11: the profiler uses the jdk.jfr API. The
+                    testbeds are built on Java 11 and later only. -->
+                    <source>11</source>
+                    <target>11</target>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.2.5</version>
+                <configuration>
+                    <argLine>${testbed.transport.argLine}</argLine>
+                    <includes>
+                        <include>${testbed.transport.test}</include>
+                    </includes>
+                    <trimStackTrace>false</trimStackTrace>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!-- The full performance report, run on demand:
+             mvn test -Pperformance [-Dtestbed.transport.adapters=tcp,rmi] -->
+        <profile>
+            <id>performance</id>
+            <properties>
+                <testbed.transport.test>**/FullPerformanceReport.java</testbed.transport.test>
+                <testbed.transport.argLine>-Xmx4g</testbed.transport.argLine>
+            </properties>
+        </profile>
+        <!-- Compares two reports:
+             mvn test -Pcompare -Dtestbed.transport.baseline=a.json -Dtestbed.transport.candidate=b.json -->
+        <profile>
+            <id>compare</id>
+            <properties>
+                <testbed.transport.test>**/CompareReports.java</testbed.transport.test>
+            </properties>
+        </profile>
+    </profiles>
+</project>

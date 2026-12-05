@@ -38,4 +38,15 @@ public interface InboundSink {
      * @param frame The received bytes. Must not be null.
      */
     void onFrame(Link link, ByteBuffer frame);
+
+    /**
+     * Called by the driver once a link has closed, whichever side closed it or
+     * whether it failed. Lets the framework release what it holds for the peer
+     * (its channel, a broker's subscriptions for it). Called at most once per
+     * link.
+     *
+     * @param link The link that closed.
+     */
+    default void onClosed(Link link) {
+    }
 }

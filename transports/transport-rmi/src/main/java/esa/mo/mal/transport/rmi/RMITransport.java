@@ -20,9 +20,12 @@
  */
 package esa.mo.mal.transport.rmi;
 
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import esa.mo.mal.transport.gen.GENMessage;
 import esa.mo.mal.transport.gen.Transport;
 import esa.mo.mal.transport.gen.body.LazyMessageBody;
+import esa.mo.mal.transport.gen.sending.ChainMessageSender;
+import esa.mo.mal.transport.gen.sending.ConcurrentMessageSender;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import java.io.ByteArrayInputStream;
@@ -30,6 +33,7 @@ import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.net.MalformedURLException;
 import java.net.UnknownHostException;
 import java.rmi.NotBoundException;
 import java.rmi.RemoteException;
@@ -66,6 +70,33 @@ public class RMITransport extends Transport<byte[], byte[]> {
      * System property to set the host name used locally.
      */
     public static final String RMI_HOSTNAME_PROPERTY = "org.ccsds.moims.mo.mal.transport.rmi.host";
+    /**
+     * Set to {@code true} to carry messages through transport chains (one
+     * inbound chain, one outgoing chain per peer) instead of the generic
+     * sender threads. The wire format is unchanged. Defaults to false.
+     */
+    public static final String PROPERTY_CHAIN = "org.ccsds.moims.mo.mal.transport.rmi.chain";
+    /**
+     * Chain mode: the outgoing frames per priority class and peer before
+     * senders of that class wait. Optional; defaults to 32.
+     */
+    public static final String PROPERTY_EGRESS_CAPACITY
+            = "org.ccsds.moims.mo.mal.transport.rmi.egresscapacity";
+    /**
+     * Chain mode: the bytes per priority class and peer queued before senders
+     * of that class wait (a high-water mark). Optional; defaults to 4194304
+     * (4 MiB).
+     */
+    public static final String PROPERTY_EGRESS_BYTES
+            = "org.ccsds.moims.mo.mal.transport.rmi.egressbytes";
+    /**
+     * Chain mode: how long, in milliseconds, a send waits for capacity before
+     * failing with a delivery failure. Zero or negative disables the limit.
+     * Defaults to 10000.
+     */
+    public static final String PROPERTY_ADMISSION_TIMEOUT
+            = "org.ccsds.moims.mo.mal.transport.rmi.admissiontimeout";
+    private static final String PROPERTY_PREFIX = "org.ccsds.moims.mo.mal.transport.rmi.";
     private static final char RMI_PORT_DELIM = ':';
     private final String serverHost;
     /**
@@ -76,6 +107,9 @@ public class RMITransport extends Transport<byte[], byte[]> {
     private Registry registry;
     private int portNumber;
     private UnicastRemoteObject ourRMIinterface;
+    private final boolean chainMode;
+    private final ChainSettings chainSettings;
+    private RMIChainChannels chainChannels;
 
     /**
      * Constructor.
@@ -96,6 +130,11 @@ public class RMITransport extends Transport<byte[], byte[]> {
         }
 
         this.serverHost = lhost;
+        this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
+        this.chainMode = chainSettings.enabled();
+        if (chainMode) {
+            RLOGGER.info("RMITransport using chain mode (" + chainSettings.describe() + ")");
+        }
     }
 
     @Override
@@ -103,6 +142,16 @@ public class RMITransport extends Transport<byte[], byte[]> {
         // Constrain the Java deserialization performed by the client-side
         // Naming.lookup() before any outbound connection can be made.
         RMISerialFilter.install();
+
+        if (chainMode) {
+            final RMILinkDriver driver = RMILinkDriver.open();
+            portNumber = driver.port();
+            RLOGGER.log(Level.FINE, "RMI Creating registry on port {0}", portNumber);
+            super.init();
+            chainChannels = new RMIChainChannels(this, driver, chainSettings);
+            chainChannels.start();
+            return;
+        }
 
         // Port numbers above 1023 are up for grabs on any machine....
         int iRmiPort = 1024;
@@ -181,6 +230,12 @@ public class RMITransport extends Transport<byte[], byte[]> {
     public void close() throws MALException {
         super.close();
 
+        if (chainChannels != null) {
+            chainChannels.close();
+            chainChannels = null;
+            return;
+        }
+
         try {
             registry.unbind(String.valueOf(portNumber));
             UnicastRemoteObject.unexportObject(ourRMIinterface, true);
@@ -211,6 +266,19 @@ public class RMITransport extends Transport<byte[], byte[]> {
                     new Object[]{uriScheme, remoteRootURI});
             throw new MALTransmitErrorException(msgHeader,
                     new DestinationUnknownException(null), null);
+        }
+
+        if (chainMode) {
+            try {
+                return chainChannels.connect(remoteRootURI).sender();
+            } catch (MALException ex) {
+                final boolean unknown = ex.getCause() instanceof NotBoundException
+                        || ex.getCause() instanceof MalformedURLException;
+                RLOGGER.log(Level.WARNING, "RMI could not connect to: " + remoteRootURI, ex);
+                throw new MALTransmitErrorException(msgHeader, unknown
+                        ? new DestinationUnknownException(null)
+                        : new DeliveryFailedException(null), null);
+            }
         }
 
         try {
@@ -265,6 +333,26 @@ public class RMITransport extends Transport<byte[], byte[]> {
      * @return The transport specific address part.
      * @throws MALException On error
      */
+    /**
+     * In chain mode the outgoing channel to a peer sends through that peer's
+     * chain; otherwise the generic sender is used.
+     */
+    @Override
+    protected ConcurrentMessageSender createConcurrentMessageSender(final String remoteRootURI) {
+        return chainMode ? new ChainMessageSender(this, remoteRootURI)
+                : super.createConcurrentMessageSender(remoteRootURI);
+    }
+
+    /**
+     * @return Chain mode: how long a send waits for capacity, in milliseconds;
+     * -1 when disabled.
+     */
+    long admissionTimeoutMillis() {
+        return chainSettings.admissionTimeoutMillis();
+    }
+
+
+
     private static String getHostName(String preferredHostname) throws MALException {
         if (preferredHostname == null) {
             try {

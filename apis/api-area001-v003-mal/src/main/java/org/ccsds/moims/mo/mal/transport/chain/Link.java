@@ -46,6 +46,26 @@ public interface Link {
     void send(ByteBuffer frame) throws MALException;
 
     /**
+     * Sends one encoded / framed message to the peer, with the exchange it
+     * belongs to. A link whose protocol carries message metadata outside the
+     * bytes (for example HTTP, which maps MAL header fields to HTTP headers and
+     * a status code) reads it from the exchange; a byte link ignores it. The
+     * link must not modify the exchange.
+     *
+     * <p>
+     * The default sends the frame alone, so a link need implement only
+     * {@link #send(ByteBuffer)}.
+     *
+     * @param frame The bytes to send. Must not be null.
+     * @param exchange The message the frame encodes, or null if the frame was
+     * not produced from an exchange.
+     * @throws MALException If the send fails.
+     */
+    default void send(final ByteBuffer frame, final Exchange exchange) throws MALException {
+        send(frame);
+    }
+
+    /**
      * @return The URI of the peer this link is connected to. Never null.
      */
     URI remote();

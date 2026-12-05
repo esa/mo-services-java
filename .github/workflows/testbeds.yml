@@ -722,6 +722,58 @@ jobs:
         run: mvn --batch-mode --update-snapshots test
         working-directory: testbeds/testbed-encoders
 
+  testbed-transport-jdk11:
+    needs: build-testbeds-jdk11
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '11'
+          distribution: 'temurin'
+      - name: Restore Maven local repository from cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
+      - name: Run the Testbed for Transports (contract tests and performance smoke suite)
+        run: mvn --batch-mode --update-snapshots test
+        working-directory: testbeds/testbed-transport
+      - name: Upload the performance reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: testbed-transport-jdk11-report
+          path: |
+            testbeds/testbed-transport/target/transport-performance/
+            testbeds/testbed-transport/target/surefire-reports/
+
+  testbed-transport-jdk21:
+    needs: build-testbeds-jdk21
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Restore Maven local repository from cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-mo-testbeds-jdk21-${{ github.sha }}
+      - name: Run the Testbed for Transports (contract tests and performance smoke suite)
+        run: mvn --batch-mode --update-snapshots test
+        working-directory: testbeds/testbed-transport
+      - name: Upload the performance reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: testbed-transport-jdk21-report
+          path: |
+            testbeds/testbed-transport/target/transport-performance/
+            testbeds/testbed-transport/target/surefire-reports/
+
   testbed-api-generator-jdk11:
     needs: build-testbeds-jdk11
     runs-on: ubuntu-latest

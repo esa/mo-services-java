@@ -25,6 +25,7 @@ import esa.mo.mal.encoder.binary.fixed.FixedBinaryEncoder;
 import esa.mo.mal.encoder.binary.variable.VariableBinaryDecoder;
 import esa.mo.mal.encoder.binary.variable.VariableBinaryEncoder;
 import static esa.mo.mal.transport.spp.SPPBaseTransport.LOGGER;
+import java.io.ByteArrayInputStream;
 import java.util.Date;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.MALDecoder;
@@ -35,6 +36,8 @@ import org.ccsds.moims.mo.mal.MALProgressOperation;
 import org.ccsds.moims.mo.mal.MALPubSubOperation;
 import org.ccsds.moims.mo.mal.MALRequestOperation;
 import org.ccsds.moims.mo.mal.MALSubmitOperation;
+import org.ccsds.moims.mo.mal.encoding.Decoder;
+import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
 import org.ccsds.moims.mo.mal.structures.*;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
@@ -53,6 +56,7 @@ public class SPPMessageHeader extends MALMessageHeader {
     private short ssc = -1;
     private int segmentFlags = 0x0000C000;
     private long segmentCounter = 0;
+    private boolean takeSourceSequenceCount = true;
 
     /**
      * Constructor.
@@ -145,7 +149,7 @@ public class SPPMessageHeader extends MALMessageHeader {
         // CCSDS packet header
         encoder.encodeUShort(new UShort(pktType | 0x00000800 | primaryApid));
         int lssc = 0;
-        if (null != ssCounter) {
+        if (null != ssCounter && takeSourceSequenceCount) {
             lssc = ssCounter.getNextSourceSequenceCount();
             ssc = (short) lssc;
         }
@@ -214,6 +218,64 @@ public class SPPMessageHeader extends MALMessageHeader {
         if (configuration.isAuth()) {
             usurperEncoder.encodeBlob(authenticationId);
         }
+    }
+
+    /**
+     * Returns the length of the headers of a Space Packet carrying a MAL
+     * message: the CCSDS primary header and the MAL secondary header, whose
+     * optional fields make its length vary.
+     *
+     * @param factory The header stream factory.
+     * @param configuration The SPP configuration of the packet's APID.
+     * @param primaryApidQualifier The APID qualifier of the packet.
+     * @param uriRep The URI representation.
+     * @param packet The Space Packet.
+     * @return The offset of the packet's body part.
+     * @throws MALException If the header cannot be decoded.
+     */
+    static int encodedLength(final MALElementStreamFactory factory,
+            final SPPConfiguration configuration, final int primaryApidQualifier,
+            final SPPURIRepresentation uriRep, final byte[] packet) throws MALException {
+        final ByteArrayInputStream bais = new ByteArrayInputStream(packet);
+        final MALElementInputStream in = factory.createInputStream(bais);
+        final Decoder[] used = new Decoder[1];
+        in.readHeader(new SPPMessageHeader(factory, configuration, null,
+                primaryApidQualifier, uriRep, null) {
+            @Override
+            public SPPMessageHeader decode(final MALDecoder decoder) throws MALException {
+                final SPPMessageHeader header = super.decode(decoder);
+                if (decoder instanceof Decoder) {
+                    used[0] = (Decoder) decoder;
+                }
+                return header;
+            }
+        });
+        if (used[0] == null) {
+            throw new MALException("The SPP header decoder does not report the octets it consumed");
+        }
+        // Octets not consumed: those buffered by the decoder, and those it has
+        // not read from the stream yet.
+        return packet.length - used[0].getRemainingEncodedData().length - bais.available();
+    }
+
+    /**
+     * Returns the source sequence counter of this header.
+     *
+     * @return The counter, or null if the header was created without one.
+     */
+    SPPSourceSequenceCounter getSourceSequenceCounter() {
+        return ssCounter;
+    }
+
+    /**
+     * Sets whether encoding takes a count from the source sequence counter.
+     * Off for an encoding made only to measure the header, so that no count
+     * is used up by it (a gap in the counts reads as a lost packet).
+     *
+     * @param take True to take a count on encoding (the default).
+     */
+    void setTakeSourceSequenceCount(final boolean take) {
+        this.takeSourceSequenceCount = take;
     }
 
     @Override

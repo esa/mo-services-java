@@ -20,10 +20,13 @@
  */
 package esa.mo.mal.transport.http;
 
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import esa.mo.mal.transport.gen.GENMessage;
 import esa.mo.mal.transport.gen.PacketToString;
 import esa.mo.mal.transport.gen.Transport;
 import esa.mo.mal.transport.gen.body.LazyMessageBody;
+import esa.mo.mal.transport.gen.sending.ChainMessageSender;
+import esa.mo.mal.transport.gen.sending.ConcurrentMessageSender;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import esa.mo.mal.transport.http.api.IHttpResponse;
@@ -180,6 +183,38 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
      */
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
+    /**
+     * Whether to send through the transport chain (bounded, prioritised egress
+     * per peer) instead of the generic per-peer sender thread: "true" or
+     * "false". Optional; defaults to false. The bytes on the wire are the same.
+     */
+    public static final String PROPERTY_CHAIN = "org.ccsds.moims.mo.mal.transport.http.chain";
+
+    /**
+     * Chain mode: frames each priority class may queue per peer. Optional.
+     */
+    public static final String PROPERTY_EGRESS_CAPACITY
+            = "org.ccsds.moims.mo.mal.transport.http.egresscapacity";
+
+    /**
+     * Chain mode: octets each priority class may queue per peer before senders
+     * of that class wait. Optional.
+     */
+    public static final String PROPERTY_EGRESS_BYTES
+            = "org.ccsds.moims.mo.mal.transport.http.egressbytes";
+
+    /**
+     * Chain mode: how long, in milliseconds, a send waits for queue capacity;
+     * zero or less waits without limit. Optional.
+     */
+    public static final String PROPERTY_ADMISSION_TIMEOUT
+            = "org.ccsds.moims.mo.mal.transport.http.admissiontimeout";
+
+    private static final String PROPERTY_PREFIX = "org.ccsds.moims.mo.mal.transport.http.";
+
+    private final ChainSettings chainSettings;
+    private HTTPChainChannels chainChannels;
+
     private static boolean aliasesLoaded = false;
 
     /**
@@ -201,6 +236,11 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
             final boolean supportsRouting, final Map properties) throws MALException {
 
         super(protocol, serviceDelim, supportsRouting, properties);
+
+        this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
+        if (chainSettings.enabled()) {
+            RLOGGER.info("HTTPTransport using chain mode (" + chainSettings.describe() + ")");
+        }
 
         // decode configuration
         if (properties != null) {
@@ -364,6 +404,10 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
     public void init() throws MALException {
         super.init();
 
+        if (chainSettings.enabled()) {
+            chainChannels = new HTTPChainChannels(this, chainSettings);
+        }
+
         // this is always a server (i.e. listens for incoming connections)
         RLOGGER.log(Level.INFO, "Starting HTTP Transport on port {0} with useHttps set to {1}",
                 new Object[]{port, useHttps});
@@ -452,6 +496,11 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
 
     @Override
     public synchronized void close() throws MALException {
+        final HTTPChainChannels channels = chainChannels;
+        chainChannels = null;
+        if (channels != null) {
+            channels.close();
+        }
         super.close();
 
         openHttpResponses.clear();
@@ -653,6 +702,37 @@ public class HTTPTransport extends Transport<HTTPHeaderAndBody, byte[]> {
     @Override
     protected MessageSender createMessageSender(MALMessageHeader msgHeader,
             String remoteRootURI) throws MALException, MALTransmitErrorException {
+        final HTTPChainChannels channels = chainChannels;
+        if (channels != null) {
+            return channels.connect(remoteRootURI).sender();
+        }
+        return createHttpMessageSender();
+    }
+
+    /**
+     * In chain mode, the per-peer sender is the chain's, which writes from
+     * its own egress thread, so the generic sender thread is not needed.
+     */
+    @Override
+    protected ConcurrentMessageSender createConcurrentMessageSender(final String remoteRootURI) {
+        return chainSettings.enabled() ? new ChainMessageSender(this, remoteRootURI)
+                : super.createConcurrentMessageSender(remoteRootURI);
+    }
+
+    /**
+     * @return The admission timeout of chain mode, in milliseconds; -1 if
+     * disabled.
+     */
+    long admissionTimeoutMillis() {
+        return chainSettings.admissionTimeoutMillis();
+    }
+
+    /**
+     * Creates the HTTP sender of the configured binding mode.
+     *
+     * @return A new sender.
+     */
+    MessageSender<byte[]> createHttpMessageSender() {
         if (selectedHttpBindingMode == HTTP_BINDING_MODE_NO_ENCODING) {
             return new HTTPMessageSenderNoEncoding(this, abstractPostClientImpl);
         } else if (selectedHttpBindingMode == HTTP_BINDING_MODE_NO_RESPONSE) {

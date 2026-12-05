@@ -125,31 +125,73 @@ capability set, resolved at chain-build time. Per-connection negotiation is a
 future idea (see Future ideas), not built now; because resolution happens at
 chain-build time, it can be added later without reworking the stage SPI.
 
-### Per-service feature policy
+### Feature policy
 
-Features are selected **per service** (finer granularity, e.g. per operation,
-is a later extension — see Open questions). The MAL binds a service to a feature
-profile and builds the channel's chain from it. Because `QoSLevel` is a
-per-message header field, per-service (and later per-operation) selection needs
-no wire change: it is a local policy that decides which stages exist and how
-they are configured.
+Feature selection is a **local policy that decides which stages exist** on a
+channel and how they are configured, so the only question is *at what scope* a
+feature is set. The policy is **layered, resolved coarse → fine**:
+
+```
+transport default  →  per-service override  →  (later) per-operation override
+```
+
+* **Transport default** — enable a feature for the **whole transport**; every
+  channel on it inherits the setting. This is the common case ("make this link
+  reliable") and the primary knob.
+* **Per-service override** — a service may opt out of, or tune, a feature the
+  transport default enabled (or enable one the default did not).
+* **Per-operation** — a finer override is a later extension that does not change
+  the mechanism.
+
+The capability model still applies on top of whatever the policy selects: a stage
+the transport already provides is **omitted** regardless of scope (so enabling
+reliability transport-wide is a no-op over a `RELIABLE` link and an inserted
+stage over an unreliable one). Because the selectors are local (and `QoSLevel` is
+already a per-message header field), none of this needs a wire change.
 
 ### Multi-threading and ordered egress
 
 The chain is multi-threaded: two messages can occupy different stages on
-different CPU cores at the same time. Ordering is enforced **only where
-required**, not by serialising the pipeline:
+different CPU cores at the same time. Two separate questions must not be
+confused: **the chain itself must not reorder** what it is given (parallel
+workers finish out of order, so this needs explicit work), and **end-to-end
+ordering across a link that reorders** is a feature, carried by `orderSeq` (see
+Ordering).
 
-* On a channel with ordering enabled, each message gets a monotonic sequence
-  number at **ingress**.
-* The **egress** (the final `transport.write`) is sequence-gated through a
-  reorder buffer: message *N* is written to the wire before *N+1*, even if *N+1*
-  finished its stages first.
-* The upward path is symmetric: ordered delivery to the MAL is gated at the
-  delivery boundary, parallel everywhere else.
+**The chain introduces no reordering of its own.** Messages are sequenced
+between serialisation points:
 
-This keeps parallelism everywhere except the single boundary that the ordering
-guarantee actually constrains.
+* A message takes a **sequence number on entry** (`send` / `inbound`).
+* Each `CHANNEL_SERIAL` stage is fronted by a reorder gate that feeds it one
+  message at a time in sequence order, and **re-sequences whatever the stage
+  emits**. A stage that holds, reorders or reassembles (the `OrderingStage`,
+  reliability, segmentation) therefore defines the order downstream, and
+  STATELESS / SHARED_READ_ONLY stages between gates run fully parallel.
+* The two **terminals are gates too**: egress submits to the priority queue in
+  sequence order, and delivery hands to the MAL in sequence order.
+* A message **dropped or failed** by a non-serial stage is explicitly *skipped*
+  at the next gate (and returns its egress slot), so a gap never stalls the
+  chain or leaks capacity.
+
+So within one priority the wire keeps send order, and across priorities the
+egress lets the higher one overtake (next section) — no single global FIFO.
+
+**Threads per channel.** Stage work runs on the caller's thread, or on a shared
+worker pool when configured. Each channel additionally owns exactly two
+dedicated threads: the **egress writer** (the only caller of `link.send`) and the
+**delivery thread** (the only caller of MAL delivery). Neither a slow link nor
+slow consumer code ever runs on a shared worker or under a framework lock. The
+delivery thread is not an optimisation: a consumer that sends a reply from
+inside its delivery callback while the egress is full would otherwise block a
+shared worker, and with enough of them blocked the work that frees egress slots
+can no longer run — a deadlock.
+
+**Emission rules** (enforced, so violations fail loudly rather than corrupt
+ordering): a non-serial stage forwards at most one frame per message, during
+the call — none means a drop. A `CHANNEL_SERIAL` stage may emit any number of
+frames on the way up, including later; on the way down it emits at most one per
+message, since each outbound message holds one egress slot. Down-path batching
+and segmentation need additional slot accounting and are a later extension.
 
 ### SPI (concrete interfaces)
 
@@ -168,6 +210,7 @@ carrier and the capability/concurrency value types.
 // ── The in-flight unit. One per message; flows DOWN on send, UP on receive. ──
 public interface Exchange {
     MALMessageHeader header();          // frozen MAL header; only supplements are mutable
+    void            setHeader(MALMessageHeader h);   // decode stage attaches it on the way up
     Object          body();             // decoded body; null once encoded
     ByteBuffer      bytes();            // encoded/framed bytes; null before encoding
     void            setBody(Object b);
@@ -188,6 +231,8 @@ public interface Stage {
     CapabilitySet    requires();        // capabilities it needs from below (build-time check)
     CapabilitySet    provides();        // capabilities it adds, visible upward
 
+    void attach(StageContext ctx);      // given once at chain build (injector, timers, ...)
+
     void down(Exchange x, Downlink next) throws MALException;  // outbound: transform, pass on
     void up  (Exchange x, Uplink   next) throws MALException;  // inbound:  transform, pass on
 }
@@ -196,6 +241,16 @@ public interface Stage {
 // media) or reorder, instead of a plain return value:
 public interface Downlink { void forward(Exchange x) throws MALException; }
 public interface Uplink   { void deliver(Exchange x) throws MALException; }
+
+// What a *protocol* stage needs beyond transforming a passing message: the
+// ability to ORIGINATE frames (ACKs, retransmits) independent of app traffic,
+// and to schedule timers (retransmit timeouts). A pure-transform stage ignores
+// it. Enables reliability now, and DTN custody later.
+public interface StageContext {
+    void inject(Exchange x);                       // originate a frame toward the link
+    Cancellable schedule(long delayMs, Runnable task);   // one-shot / periodic timer
+    // plus helpers: orderSeq allocation, priority tagging, channel identity
+}
 
 // ── Bottom of the chain: the per-protocol provider. Static capabilities. ──
 public interface LinkDriver {
@@ -247,19 +302,20 @@ Feature mapping
 | Encode / decode    | encode/decode stage       | See Encoding. |
 | Message encoding (opt) | encode-side transform | Intra-message, end-to-end, parallel. See Compression. |
 | Encryption (opt)   | per-message, below encode | Transform/encode before encrypt. See Compression for the channel interaction. |
-| Ordering (opt)     | ingress seq + egress gate | Omitted if transport is ORDERED. |
-| Guaranteed delivery (opt) | reliability stage  | Omitted if transport is RELIABLE (e.g. inserted for SPP). |
-| Priority           | `Supplements`, send-queue | See Priority. |
+| Ordering (opt)     | `orderSeq` supplement, per-flow reorder | Scoped to the flow, not the channel. Omitted if transport is ORDERED. See Ordering. |
+| Guaranteed delivery (opt) | reliability stage (ARQ) | Needs `DUPLEX`. Omitted if transport is RELIABLE; inserted for UDP/SPP. See Guaranteed delivery. |
+| Priority           | `Supplements` + egress scheduler | See Priority and Egress scheduling. |
 | Segmentation       | segment/reassemble stage  | SPP already segments; reuse the pattern. |
 | Channel compression (opt) | transport stream   | Inter-message, hop-by-hop, serial. Omitted if transport compresses; off when encryption is on. See Compression. |
 | Sniffing / auditing| tap between any steps      | See Observation. |
 
 ### Priority
 
-Priority is the **only** item carried in `Supplements` for now. `Supplements` is
-reserved for end-to-end, transport-agnostic metadata that must survive through
-brokers; per-link stage metadata (encoding id, compression, encryption,
-sequence, segmentation) stays in each transport's own framing, not here.
+`Supplements` carries two end-to-end items: **priority** (this section) and the
+ordering sequence **`orderSeq`** (next section). `Supplements` is reserved for
+end-to-end, transport-agnostic metadata that must survive through brokers;
+per-link stage metadata (encoding id, compression, encryption, segmentation)
+stays in each transport's own framing, not here.
 
 * Carried in the header `Supplements` as a **`UOctet`** (0–255). A wide field is
   used deliberately for headroom; the MAL Message Header is not touched.
@@ -289,8 +345,199 @@ keep the wire unambiguous:
 
 **Scope: priority is end-to-end.** A broker must copy a non-NORMAL priority
 through on forward, so "high priority through a broker" holds; an absent
-(NORMAL) one naturally stays absent. Priority orders the local send queue first;
-later it can feed DTN bundle priority and link scheduling.
+(NORMAL) one naturally stays absent. Priority's first and most important consumer
+is the local egress scheduler (next section); later it can feed DTN bundle
+priority and downstream link scheduling.
+
+**A reply keeps the priority of its request (implemented).** Every reply to a
+request — acknowledgement, update, progress, response and error — carries the
+request's priority (`MALSender.replySupplements`); no other supplement of the
+request is echoed. Without this, a reply at `NORMAL` waits behind the
+provider's bulk traffic, and a `HIGH` request's round trip is only as fast as
+the slowest class on the return path. Measured in the transport testbed
+(reply-path-congestion, TCP, a 2 Mbit/s link with the return direction
+congested): `HIGH` round trip 4.13 s with replies at `NORMAL`, 0.20 s with
+replies keeping the request's priority. A request of `NORMAL` priority carries
+no priority supplement, so its reply carries none either and a priority set on
+the provider's endpoint applies.
+
+### Ordering
+
+When ordering is enabled, order is carried by a dedicated **`orderSeq`** — a
+**16-bit `UShort`** sequence number — in the `Supplements`, **not** by any
+transport's framing. 16 bits gives a 65 536-deep window before wrap, compared on
+the receive side modulo the window. This is a deliberate correction of an earlier
+idea:
+
+* **Transport-native mechanisms do not generalise.** TCP is ordered per
+  connection, but there are other bindings (ZMTP, HTTP, SPP, future ones), and
+  reusing a binding's own counter is wrong — SPP's segment counter exists to
+  **chop and reassemble one message**, not to order distinct messages.
+* **The MAL transaction id cannot carry order** either: it guarantees
+  **uniqueness, not monotonicity**.
+
+So a single transport-agnostic sequence, assigned by the sender and read by the
+receiver, is the clean mechanism — it works identically on every binding.
+
+**Scope: per flow, not per channel.** The `orderSeq` counter is namespaced to
+the **flow** — `(from, to, service, operation)`, no session (descoped in
+MALv3) — the same key the egress scheduler uses for fairness. A single
+per-channel counter would be wrong: a gap in a bulk flow (Archive sync) would
+make the receiver wait and stall an unrelated flow (the Heartbeat) behind it —
+the CAN-bus starvation, moved to the receive side. Per-flow counters keep
+independent flows from blocking each other's delivery. The flow is derivable
+from existing header fields, so the **only** new thing on the wire is the
+sequence number itself.
+
+**One sequence, three jobs.** `orderSeq` is shared with guaranteed delivery
+(Guaranteed delivery): the same number serves reorder (ordering), plus
+ACK/retransmit identity and dedup (reliability). Ordering and reliability are
+independent toggles over it — reorder-only on a reliable link, ACK+dedup-only
+when unordered, all three together otherwise.
+
+**Lossy links need reliability to actually deliver in order.** `orderSeq` lets
+the receiver **detect** a gap, but on a one-way/lossy link it cannot **fill**
+one, so ordered delivery degrades to best-effort (reorder what arrived) unless a
+reliability stage sits below to retransmit the gap. On a reliable link (TCP, or
+SPP + reliability) there are no gaps.
+
+### Egress, back-pressure and priority scheduling
+
+This section supersedes the earlier idea of a single sequence-gated FIFO across
+the whole channel. That is **wrong on a slow link**, and the failure is concrete.
+
+**The grounding case (OPS-SAT, DLR SPP over a CAN bus).** The link ran at CAN
+speed. When the Archive sync ran, it flooded the single outgoing queue, so every
+other service's traffic — including the **Heartbeat** — was stuck behind the
+whole bulk transfer and arrived far too late. The queue drained at the link's
+pace and was strictly first-in-first-out, so a bulk flow could starve latency-
+sensitive traffic. The fix in flight was a **bounded buffer (≈32)** ahead of
+processing: once full, the Archive sync **blocked**, which let the other
+(separately threaded) services inject into the shared queue and "sneak" messages
+through. That is back-pressure plus fairness. What was still missing was letting
+the Heartbeat *overtake* the bulk flow outright.
+
+A strict per-channel FIFO reproduces exactly this bug: a later-submitted
+Heartbeat has a later sequence number and so is written after the flood. The
+correction is that **ordering is scoped to the flow, not the channel** (see
+Ordering) — so unrelated flows are free to interleave by priority.
+
+**The design.** Egress is a **dedicated writer per channel** draining a
+**bounded, stable priority queue**; the writer is the only thing that calls the
+link's blocking send, so a slow link never ties up the shared worker pool.
+
+**Bounded per priority class (implemented).** The bound is kept per class, not
+for the channel: LOW (0–127), NORMAL (128–191), HIGH (192–254) and CONTROL
+(255). A sender waits only while *its own class* is full, so bulk traffic
+filling the NORMAL class never delays the admission of a CONTROL message. A
+class is full at its frame limit (default 32) or when its queued bytes reach its
+byte limit (default 4 MiB). Since a message is encoded after admission, the byte
+limit is a high-water mark: a sender is admitted while the class is below it,
+and a message larger than the limit is still sent, alone in its class (large
+file transfers keep working). Settings per transport, all optional:
+`…egresscapacity`, `…egressbytes`, `…admissiontimeout` (`ChainSettings`).
+Measured on TCP under congestion (transport testbed): HIGH and CONTROL lag went
+from about 3 s to 53 ms (median) and 107 ms (99th percentile, one bulk frame on
+the wire), with admission under 0.2 ms. Known costs: four limits instead of one
+(same defaults per class), and a saturating higher class can hold a lower class
+back indefinitely (strict priority, intended on a constrained link). A frame
+already being written cannot be interrupted; only segmenting large messages
+lowers that floor.
+
+* **Order = priority descending, then FIFO within equal priority.** A
+  higher-priority flow (Heartbeat, `CONTROL` = 255) overtakes a flood of `LOW`
+  Archive-sync messages regardless of queue depth. This directly solves the
+  grounding case.
+* **Intra-flow order is preserved**, on one assumption: **priority is constant
+  within a flow** (a flow picks one priority). The chain hands messages to the
+  queue in send order (see Multi-threading), same-priority messages leave FIFO,
+  so a flow's messages never overtake each other; only *different* flows
+  reorder, which MAL permits.
+* **Back-pressure at admission, before sequencing.** The bound is a **fair**
+  semaphore of in-flight frames (default **32**, configurable). `send()`
+  reserves a slot *first* and only then takes its sequence number — the order
+  matters: a sender blocked while already holding a sequence position would make
+  every later message (the Heartbeat included) wait behind it, recreating the
+  starvation. Fairness hands each freed slot to the longest-waiting sender, so a
+  second flow's thread gets in after at most one more bulk frame — the
+  "sneak in" behaviour of the ≈32-slot buffer, now guaranteed. Submitting to the
+  queue then never blocks. A message dropped before egress returns its slot.
+  Per-flow bounds (so one flow cannot monopolise the slots among
+  *equal-priority* flows) remain a later fairness refinement.
+* **Both ordering and fairness key on the same unit — the flow:**
+  `(from, to, service, operation)`, no session (descoped in MALv3). The receiver
+  reorders per flow by `orderSeq` (see Ordering); the egress queue interleaves
+  and back-pressures per flow. The "Archive-sync vs Heartbeat" level operators
+  reason about.
+
+**Error surfacing fits naturally here.** Because `send()` blocks on the bounded
+queue, enqueue is the synchronous decision point: a full-with-timeout or
+link-down condition raises `MALTransmitErrorException` to the caller, like a real
+transmit error. Failures that happen later and asynchronously (mid-pipeline, or
+in the writer) are reported through the `MALTransmitErrorListener`.
+
+**Inbound** is the mirror but simpler: priority is a transmit-side concern, so
+the up path only needs per-flow ordering, keyed on the received `orderSeq`
+supplement (see Ordering). When ordering is not enabled, messages are delivered
+as they arrive (after dedup, if reliability is on).
+
+**Status: built and integrated** (`PriorityEgress`, used by every `Chain`).
+Verified by a test reproducing the grounding case: on a slow link saturated by a
+`LOW` bulk flow, a `CONTROL` message is written within a few frames rather than
+behind the bounded backlog. The synchronous `MALTransmitErrorException` on
+enqueue and the `MALTransmitErrorListener` path are not wired yet (failures are
+logged), pending the `MALEndpoint` facade.
+
+### Guaranteed delivery (reliability)
+
+Guaranteed delivery is an **optional, capability-gated stage**, enabled per the
+Feature policy (typically transport-wide). Over a `RELIABLE` link (TCP) it is
+**omitted**; over an unreliable one (UDP, SPP) a **reliability stage** is
+**inserted**.
+
+**One implementation, transport-agnostic.** The stage is written once in the
+framework against `StageContext`; it knows nothing about the binding. The same
+stage runs over any link, which is the composability payoff versus today, where
+each transport would reinvent ARQ.
+
+**It runs ARQ** (automatic repeat request):
+
+* *Sender:* stamp a transmission sequence (the `orderSeq`, shared with ordering
+  when that is also on); keep a copy in a bounded **unacked window**; forward,
+  and arm a retransmit timer. On ACK, drop the copy; on timeout, retransmit.
+* *Receiver:* **ACK** each frame; **deduplicate** (a retransmit of an already-
+  delivered sequence is dropped but still ACKed); and, when ordering is on,
+  reorder, the gaps filled by retransmits.
+
+**`StageContext` is what makes this expressible.** A pure-transform `Stage`
+cannot do it: ACKs and retransmits are frames the stage *originates*, and
+retransmit timers fire with no message passing through. So the stage needs
+`inject()` (originate a frame toward the link) and `schedule()` (timers). ACKs
+are **`CONTROL` priority** (so the egress scheduler never starves them) and are
+**not themselves reliable** (you do not ACK an ACK). The stage is
+`CHANNEL_SERIAL` (it owns the window, the receive buffer and the counters).
+
+**A back-channel is mandatory — reliability requires `DUPLEX`.** ARQ needs ACKs
+to return, so the builder **inserts reliability only on a `DUPLEX` link** and
+**fails the build with a clear error** if guaranteed delivery is requested on a
+one-way link (e.g. a telemetry-only SPP downlink). This is physics, not a design
+limit, and it is surfaced at configuration time rather than silently ignored.
+
+**Bounded retries, configurable.** Retransmission is capped — unbounded retries
+against a dead peer would spin forever and never drain the window (blocking the
+sender's back-pressure). The Feature policy exposes, with sensible defaults:
+
+* **RTO** — ACK wait before retransmit (fixed first; RTT-adaptive later);
+* **max attempts / total deadline** — when to give up;
+* **backoff** — exponential between retries.
+
+On giving up, the behaviour depends on whether ordering is also on:
+
+* *reliable only (dedup):* fail just that message — `MALTransmitErrorException`,
+  synchronously if `send()` is still blocked on the window, else via the
+  `MALTransmitErrorListener`; the channel continues.
+* *reliable + ordered:* the abandoned message is an unfillable gap, so the
+  channel cannot deliver past it and is **reset** — as TCP does when it gives up.
 
 ### Encoding
 
@@ -403,6 +650,142 @@ Module layout
   api-mal/mal-impl instead of the deleted `transport-generic`.
 * **`transport-generic`** — deleted.
 
+Migration: replace the plumbing first
+-------------------------------------
+
+Decided: the chain is introduced **underneath** the existing transports before
+their MAL-facing layer is rewritten, so the conformance testbed and the
+old-vs-new container test can run on the new wire path as early as possible.
+`transport-generic` is then retired piece by piece.
+
+**TCP/IP is the first transport migrated**, as an opt-in **chain mode**
+(`org.ccsds.moims.mo.mal.transport.tcpip.chain=true`, off by default):
+
+* The socket plumbing — per-connection reader threads, data transceivers and
+  sender threads — is replaced by one chain per connection over the TCP
+  `LinkDriver`. The transport keeps endpoints, addressing, encoding, decoding,
+  dispatch and error replies, so the bytes are unchanged.
+* MAL caller threads send straight into the chain and meet at the bounded
+  priority egress. The default sender put every message through an unbounded
+  FIFO queue and its own thread, which would sit in front of the egress and
+  defeat priority. The write-result contract is kept: a message's result is set
+  once its frame is written.
+* A full egress fails the send after an **admission timeout**
+  (`org.ccsds.moims.mo.mal.transport.tcpip.admissiontimeout`, milliseconds,
+  default 10000; zero or negative disables it, so the send waits for capacity).
+  A busy connection is not treated as a broken one; only a failed write on a
+  live connection is reported as a communication error. A message refused this
+  way is not sent later — unlike a result timeout, after which it still is.
+* The wait for a write result is the **result timeout**
+  (`org.ccsds.moims.mo.mal.transport.tcpip.resulttimeout`, milliseconds,
+  default 10000 — the value previously hard-coded; zero or negative disables
+  it), in both modes. Neither value is a commitment: both are settings, and
+  either can be switched off.
+* Connection loss is reported as before (`closeConnection`), so endpoints — and
+  a broker — learn that a peer is gone.
+* One generic-layer hook (`Transport.createConcurrentMessageSender`, defaulting
+  to the existing sender) keeps every other transport unaffected.
+* `transport-tcpip` now depends on `mal-impl` for the chain framework.
+* Threads per connection: link reader, egress writer and delivery thread (the
+  socket plumbing used a reader and a sender thread).
+
+Validated so far by real MAL endpoints over two transports in one JVM, in all
+three combinations (chain/chain, existing consumer with chain provider, chain
+consumer with existing provider): concurrent requests and replies, no transmit
+errors, connection loss reported, and reconnection after the provider restarts.
+**The MAL conformance suite passes in chain mode:** testbed profile
+`ESA_TCPIP_CHAIN` gives 24 run / 0 failures / 0 errors / 5 skipped, identical to
+`ESA_TCPIP` on the socket plumbing, with chain mode confirmed active in both the
+test driver and the provider process.
+
+**Measured cost (localhost, `TCPIPChainModeBenchmark`): within ≈5–7%.** A
+latency-bound request/response loop (4 sender threads, each waiting for its
+write) runs at ≈85k requests/s chain-to-chain against ≈90–92k on the socket
+plumbing; a chain consumer facing an existing provider reaches ≈105k. A first
+measurement showed chain mode 15–35% slower; a profile (every thread park and
+contended monitor recorded) found two causes, both fixed:
+
+* **A contended socket lock.** The inbound path asked the socket for its local
+  address on every message; the socket's address getters take the same internal
+  state lock its reads and writes take, so the reader and the egress writer
+  contended on it (≈42k contended entries on the writer vs ≈0.7k for the old
+  sender). The address is now resolved once per connection, as the data
+  transceiver did.
+* **The fair semaphore parked senders even with capacity free.** On a fair
+  semaphore a timed acquire queues behind any waiter, so many concurrent
+  senders — a provider replying from its dispatcher pool — handed slots to each
+  other through park/unpark (≈166k parks). A non-blocking acquire now takes a
+  free slot at once **while nobody is waiting**; once senders queue (a full
+  egress), everyone goes through the fair queue, so a flooding sender returning
+  for its next slot cannot overtake a waiting Heartbeat. An unconditional fast
+  path reached full parity but allowed exactly that overtaking; the remaining
+  few percent are the price of keeping fairness.
+
+Two smaller savings went in on the way: the chain's per-message bookkeeping
+lives in fields instead of a per-message attribute map, and without a worker
+pool the terminal sequencing gates are skipped (each thread already runs its own
+messages in order). Delivery in chain mode skips the chain's delivery thread
+(`directDelivery`), as the transport's receive path only hands off to its own
+executor.
+
+**RMI and ZMTP follow the same pattern** (chain mode, opt-in:
+`org.ccsds.moims.mo.mal.transport.rmi.chain`, `…zmtp.chain`). Both receive on a
+single endpoint that does not identify the caller per link (the RMI registry
+object, the ZeroMQ ROUTER socket), so each has one receive-only inbound link and
+one chain, and replies go out through a send-only link to the peer, exactly as
+before. Their link drivers declare `ORDERED` and `FRAMED`; RMI also `RELIABLE`
+(a call completes or fails), ZMTP not (ZeroMQ connects asynchronously and queues
+for an absent peer). The send path shared by all chain-mode transports lives in
+`transport-generic` (`ChainMessageSender`, `ChainChannel`); the settings in
+`mal-impl` (`ChainSettings`). RMI passes the conformance suite in chain mode on
+both sides and against the released code (`ESA_RMI_CHAIN`, `ESA_RMI_MIXED`).
+
+**ZeroMQ queues outside the chain.** A ZeroMQ send returns once the message
+is queued inside ZeroMQ, up to a limit counted in messages (1000 by default),
+not bytes; the chain's byte-bounded egress then drains at once into ZeroMQ.
+Measured in the transport testbed, 64 MiB messages exhausted a 4 GB heap. The
+chain-mode ZMTP link therefore limits ZeroMQ's queue to 16 messages per peer
+and, while it is full, waits (with a back-off from 10 µs to 1 ms) instead of
+queueing, so the egress queue bounds memory and priority acts. Measured: 64 MiB
+messages flow (about 34 per second); one-way lag falls (100 B p99 843 to
+195 µs, 10 KiB p50 10.4 to 0.59 ms, 1 MiB p50 240 to 5.9 ms) and throughput
+rises (100 B 118 000 to 136 000 per second, 10 KiB 61 000 to 76 000). The
+released ZMTP path is unchanged. A new link over a library with its own
+send queue needs the same care.
+
+**TCP and Nagle's algorithm.** TCP coalesces small writes by default (Nagle's
+algorithm). Measured in the transport testbed, disabling it (TCP_NODELAY)
+shortens a mixed request/reply round trip from 5.2 ms to 0.7 ms but halves the
+one-way throughput of small messages (218 000 to 105 000 per second). The TCP
+transport therefore keeps Nagle's algorithm by default and offers the setting
+`org.ccsds.moims.mo.mal.transport.tcpip.tcpnodelay` (default false), applied
+to both the released path and chain mode. Having both properties would need
+the egress writer to tell the link that more frames follow, so that it
+flushes only when its queue is empty; that addition to the `Link` SPI is not
+made.
+
+**HTTP: a link that reads the exchange.** The HTTP binding maps MAL header
+fields to HTTP headers and status codes, and sends replies on the still-open
+HTTP response of the request (found by sender and transaction id), so a link
+that receives only bytes has neither the header nor the open response. The
+`Link` SPI therefore has a second, optional send, `send(frame, exchange)`:
+the egress writer passes each frame with the exchange it encodes, and a link
+whose protocol carries metadata outside the bytes reads it there; the default
+sends the frame alone, so byte links are unchanged. HTTP's chain mode
+(`org.ccsds.moims.mo.mal.transport.http.chain=true`, opt-in, with the same
+egress settings as the other transports) runs one chain per peer over an
+`HTTPLink` that hands each message, with its bytes, to the transport's existing
+HTTP sender for the configured binding mode, so the wire is unchanged; a reply
+is still written to the request's open HTTP response. Reception remains the
+transport's HTTP server. The same SPI addition lets a future link map priority
+or other header fields to its own protocol (for example a DTN bundle's
+priority).
+
+**Next strangler steps:** move encoding into the chain (the codec stage
+exists), which is what lets ordering and other pre-encoding stages run on the
+real path — and requires each outbound message to carry its own supplements
+list (see the Appendix); then the `MALEndpoint` facade.
+
 Testing and validation
 ----------------------
 
@@ -424,28 +807,78 @@ only self-consistent. `testbed-encoders` covers encoding round-trips;
 
 **Layers.**
 
-1. **New transport-chain unit testbed** (new module). Fast, in-process, no
-   sockets. Covers what only the new design has: chain assembly and stage
-   ordering (downward/upward); the three concurrency classes and **ordered
-   egress under concurrency** (the race-prone part); static capability
-   resolution at chain-build time; per-service feature-policy binding; and
-   **priority** round-trip (canonical write / tolerant read / implicit-NORMAL
-   never written). A **loopback link** test double runs the chain end-to-end
-   deterministically.
-2. **Wire golden-bytes tests** (new, small). Capture frames emitted by *today's*
+1. **Chain unit tests** (in `mal-impl`). Fast, in-process, no sockets. Cover
+   what only the new design has: chain assembly and stage ordering
+   (downward/upward); the three concurrency classes and **ordered egress under
+   concurrency** (the race-prone part); static capability resolution at
+   chain-build time; and **priority** round-trip (canonical write / tolerant
+   read / implicit-NORMAL never written). A **loopback link** test double runs
+   the chain end-to-end deterministically.
+2. **Transport testbed** (`testbeds/testbed-transport`). One set of tests and
+   measurements for every transport, reached through a small adapter
+   (`TransportAdapter`: open a node, frame test bytes); a new transport writes
+   the adapter and gets everything below. Adapters exist for TCP, RMI and an
+   in-memory loopback (the reference adapter); any adapter class can be named
+   on the command line.
+   * **Contract tests** every `LinkDriver` must pass: frames intact (empty to
+     large), boundaries kept, ordering, concurrent senders on one link, replies
+     on the same link, closing (idempotent, reported once, sends fail
+     afterwards), unreachable peers, closed peers. A capability test runs only
+     for a driver that declares the capability, and then checks the claim is
+     true, since the chain omits stages on its strength. Mutation-checked:
+     reordering, corruption and duplicate close reports are each caught.
+   * **Link emulator**: wraps any adapter so its links have a line rate, delay,
+     jitter, loss, duplication, reordering, or are cut. The capabilities it
+     declares follow the conditions (loss removes `RELIABLE`; reordering or
+     duplication removes `ORDERED`). Its own accuracy is tested.
+   * **Performance harness**: runs scenarios (flows with a MAL-like pattern —
+     send, submit, request, invoke, progress, publish — and a size, priority,
+     rate and thread count, over given link conditions) through the real chain
+     and the transport. Reports throughput, one-way lag, first-reply and round
+     trip times as distributions measured from each message's intended send
+     time; a per-message breakdown (behind schedule, admission, queue, wire,
+     receive, send call); cost (CPU and allocation per frame, GC, threads, heap
+     and heap retained under load); framing overhead; transport-supplied
+     metrics; scaling sweeps with the knee where parallelism stops paying; and,
+     optionally, a Java Flight Recorder profile summarised by project code
+     (hot code, contended locks, parks, allocation sites). Reports are JSON and
+     Markdown; any two reports compare side by side (before/after an
+     optimisation, two versions of a binding, two transports). Its measurements
+     are tested against known emulated conditions.
+   * **Runs.** Every build: contract tests, emulator and harness tests, and a
+     smoke performance suite over loopback, TCP and RMI that checks properties
+     true on any machine (nothing lost; priority orders the queue; the heap
+     stays bounded under back-pressure). On demand: `mvn test -Pperformance`
+     (the full suite) and `mvn test -Pcompare`.
+3. **Wire golden-bytes tests** (new, small). Capture frames emitted by *today's*
    transport for representative messages and interaction patterns; assert the
    new chain emits **byte-identical** output. This is the regression lock on the
    frozen-wire constraint; the implicit-NORMAL priority default is designed so
-   these bytes do not move.
-3. **MAL conformance testbed = integration gate.** Each ported transport must
+   these bytes do not move. **Implemented for TCP/IP**
+   (`TCPIPGoldenBytesTest`), as two complementary checks: *transparency* — the
+   bytes the new chain puts on a real socket equal what the existing transport
+   sends, for SEND / SUBMIT / REQUEST / response / error / supplements / null
+   body / omitted addresses; and *frozen encoding* — a few frames pinned to the
+   15.1 encoder's hex. Both paths share one encoder, so transparency alone cannot
+   see an encoder change; a deliberate mutation of the header encoding confirmed
+   that only the frozen check catches it. A decode round trip through the chain
+   (including connection-derived addresses) completes the set.
+4. **MAL conformance testbed = integration gate.** Each ported transport must
    pass its profile with **zero diff** against the current result
    (`ESA_TCPIP` first, then `ESA` / `ESA_ZMTP` / `ESA_HTTP`), and the **interop
    profiles** must still pass — the external wire proof.
-4. **`testbed-encoders` stays green.** The byte-level encoding SPI is retained,
+5. **`testbed-encoders` stays green.** The byte-level encoding SPI is retained,
    so this suite guards that invariant unchanged.
-5. **NMF end-to-end** before release. NMF is the real downstream consumer (it
+6. **NMF end-to-end** before release. NMF is the real downstream consumer (it
    tracks mo-services via the parent version); its build and tests run against
    the new transport as final acceptance.
+7. **Cross-version containerised interop (old ↔ new).** The strongest
+   wire-compatibility proof: run **NMF on the released (old) transport in one
+   container** and the **cli-tool on the new transport in a second container**,
+   and exchange messages between them. If old-NMF ↔ new-transport interoperate
+   with nothing broken, the wire is genuinely unchanged against our own stack —
+   complementing the third-party interop profiles. Both directions are tested
+   (old provider / new consumer and vice versa).
 
 **Per-increment gate.** An increment is done only when: new chain unit tests
 green **and** golden-bytes identical **and** the relevant conformance profile
@@ -466,8 +899,9 @@ do not change the architecture. (The previously listed blocking item, capability
 negotiation, and the priority levels are now decided — see the Capability model,
 Priority and Future ideas sections.)
 
-1. **[detail] Feature granularity.** Decided: per service for now. Per operation
-   is a later extension that does not change the core SPI.
+1. **[detail] Feature granularity.** Decided: a layered policy — transport
+   default, with per-service override; per operation is a later extension that
+   does not change the core SPI. See Feature policy.
 2. **[detail] Connection sharing.** When two services with different feature
    profiles share one transport/connection: one multiplexed connection or
    separate channels per profile? Start with separate channels; add multiplexing
@@ -484,9 +918,33 @@ Priority and Future ideas sections.)
    dictionary id rides in the transport framing.
 6. **[detail] Schema-aware delta.** Whether to build MO-field-level delta
    encoding for periodic publishes, beyond a generic dictionary.
-7. **[detail] SPP link assumptions.** Whether target SPP links are bidirectional
-   (acks possible → reliability + channel compression) or one-way/lossy (→
-   self-contained message encoding). Needs input.
+7. **[detail] SPP link assumptions.** Target is the **ESA SPP** implementation.
+   Per-link direction (bidirectional → reliability + channel compression
+   possible; one-way/lossy → self-contained message encoding) is still a
+   per-deployment property, resolved by the `DUPLEX` capability at build time.
+8. **[detail] Egress back-pressure granularity.** The egress scheduler starts
+   with one bounded priority queue per channel. Whether to add per-flow bounds
+   (so one flow cannot monopolise the bounded slots among equal-priority flows)
+   is a later fairness refinement. See Egress, back-pressure and priority
+   scheduling. **Measured** (transport testbed, priority-under-congestion):
+   priority orders the queue as designed — a HIGH or CONTROL frame waits at
+   most for the frame being written — but admission to a full queue is first
+   come, first served across priorities. On a link saturated by bulk traffic, a
+   CONTROL sender obtains a slot about once per bulk frame, so a fixed-rate
+   high-priority flow faster than that falls behind schedule without bound
+   (seconds after a few seconds of congestion, on TCP, RMI and loopback alike).
+   **Resolved:** bounded queues per priority class (see Egress, back-pressure
+   and priority scheduling); per-flow bounds within a class remain a possible
+   later refinement.
+9. **[design] HTTP on the chain.** HTTP needs the MAL header at the link (it
+   becomes HTTP headers and a status code) and replies on the request's open
+   HTTP response. Options: (a) a codec stage that frames header fields into
+   the bytes and an HTTP link that unpacks them — no SPI change, but a private
+   framing between stage and link; (b) let a link receive the exchange's
+   metadata (an SPI extension); (c) treat HTTP request/response as a `DUPLEX`
+   link per exchange. **Resolved:** (b), as `Link.send(frame, exchange)` with
+   a default that ignores the exchange; replies keep using the open HTTP
+   response, through the transport's existing sender (see Migration).
 
 Future ideas
 ------------
@@ -512,3 +970,50 @@ Appendix: survey findings that ground this design
   because of the reliability gap). There is no per-service transport hook today.
 * A `transport.gen.debug` property already exists — a precedent for formal taps,
   to be renamed without `.gen.`.
+* OPS-SAT (NMF over the DLR SPP implementation, link bounded by a CAN bus):
+  an Archive sync flooded the single FIFO outgoing queue and starved latency-
+  sensitive traffic — the Heartbeat arrived far too late. A bounded (≈32) buffer
+  ahead of processing restored fairness by back-pressuring the bulk flow so other
+  threaded services could inject. This grounds the Egress, back-pressure and
+  priority scheduling design: whole-channel FIFO starves; priority + bounded
+  back-pressure, scoped per flow, is the fix.
+* **The MAL/TCP header already carries the `Supplements`**, so priority and
+  `orderSeq` travel with no binding change (confirmed byte by byte in the golden
+  test). From/to are written as full URIs when service names are set; the
+  connection-derived defaults only fill what the sender omits — which is why an
+  inbound exchange records the link it arrived on.
+* **Endpoints shared one supplements list — fixed.** `Endpoint` (and the TCP and
+  ZMTP endpoints) built every header on the endpoint's single `NamedValueList`,
+  discarding the per-message supplements passed in, so writing priority or
+  `orderSeq` into one header would have written into every in-flight message's
+  list — a data race. Each message now gets its own list: the endpoint's
+  supplements plus the message's, a message entry replacing an endpoint entry
+  of the same name (`Endpoint.messageSupplements`, used by the generic, TCP and
+  ZMTP endpoints). The MAL layer passes an empty list per message, so ordinary
+  traffic keeps the same bytes. **Fixing it exposed a second bug it had been
+  masking:** `MALSender` built every reply and error reply with the *request's*
+  supplements, so with per-message supplements honoured a provider echoed the
+  consumer's supplements back — which the MAL conformance suite rejects
+  (`AllExceptPubSub`, "with supplements Full": a reply must carry the
+  provider's supplements only). Replies now pass a per-message list holding
+  only the request's priority (see Priority).
+  The broker still forwards a publisher's supplements to subscribers, as
+  end-to-end metadata such as priority requires. The SPP endpoint never shared a list (it uses
+  each message's own) but ignored the endpoint's supplements; it now merges
+  them as the other endpoints do (the MAL/SPP header does not carry
+  supplements on the wire, so this affects only the local view of a message).
+  The ESA SPP transport now has end-to-end tests over an in-memory transport
+  (`transport-spp`), which found and fixed: the body of every received message
+  decoded from the start of the packet instead of after the header (since
+  release 11.1); segments reassembled with their headers; all segments of a
+  message sharing one source sequence count, so they never reassembled;
+  incomplete messages never discarded (now a reassembly timeout, default 60 s);
+  one source sequence count wasted per segmented message; and the default APID
+  passed as the send result timeout (now a setting, default 10 s).
+* **Large messages are a requirement.** The TCP link accepts any length the
+  format allows by default — as the existing transport does, deliberately, so
+  that large file transfers work — and rejects only malformed lengths (negative,
+  or shorter than the length field). An optional maximum can be set on links
+  that never carry large messages. Note that the length field is a signed
+  32-bit integer, so one MAL/TCP message is capped at about 2 GiB in any case;
+  larger payloads travel as several messages.

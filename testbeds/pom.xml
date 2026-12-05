@@ -65,6 +65,7 @@
         <module>testbed-pom</module>
         <module>testbed-api-generator</module>
         <module>testbed-encoders</module>
+        <module>testbed-transport</module>
         <module>testbed-util</module>
         <module>xml-tests</module>
         <module>test-apis</module>

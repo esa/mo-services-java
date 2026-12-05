@@ -62,13 +62,20 @@ final class RMISerialFilter {
     static final String INSTALL_PROPERTY
             = "org.ccsds.moims.mo.mal.transport.rmi.installSerialFilter";
 
+    private static boolean installed;
+
     private RMISerialFilter() {
     }
 
     /**
      * Installs the serial filter, unless disabled or one is already set.
      */
-    static void install() {
+    static synchronized void install() {
+        if (installed) {
+            // Installed by an earlier call (the transport and its link driver
+            // both install it): the configured filter is this one.
+            return;
+        }
         if ("false".equalsIgnoreCase(System.getProperty(INSTALL_PROPERTY))) {
             RMITransport.RLOGGER.log(Level.CONFIG,
                     "RMI serial filter not installed: disabled by {0}", INSTALL_PROPERTY);
@@ -98,6 +105,7 @@ final class RMISerialFilter {
             Object filter = Proxy.newProxyInstance(filterClass.getClassLoader(),
                     new Class<?>[]{filterClass}, new AllowListHandler(filterClass));
             configClass.getMethod("setSerialFilter", filterClass).invoke(null, filter);
+            installed = true;
             RMITransport.RLOGGER.log(Level.CONFIG,
                     "RMI installed a process-wide serial filter for the client lookup");
         } catch (ReflectiveOperationException | RuntimeException ex) {

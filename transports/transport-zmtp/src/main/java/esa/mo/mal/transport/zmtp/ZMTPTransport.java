@@ -22,12 +22,15 @@ package esa.mo.mal.transport.zmtp;
 
 import esa.mo.mal.encoder.zmtp.header.ZMTPHeaderDecoder;
 import esa.mo.mal.encoder.zmtp.header.ZMTPHeaderStreamFactory;
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import esa.mo.mal.transport.gen.Endpoint;
 import esa.mo.mal.transport.gen.GENMessage;
 import esa.mo.mal.transport.gen.PacketToString;
 import esa.mo.mal.transport.gen.Transport;
 import esa.mo.mal.transport.gen.body.LazyMessageBody;
 import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
+import esa.mo.mal.transport.gen.sending.ChainMessageSender;
+import esa.mo.mal.transport.gen.sending.ConcurrentMessageSender;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import java.io.ByteArrayInputStream;
@@ -175,6 +178,38 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
      */
     private ZMTPHeaderStreamFactory hdrStreamFactory;
 
+    /**
+     * Set to {@code true} to carry point-to-point messages through transport
+     * chains (one inbound chain, one outgoing chain per peer) instead of the
+     * channel destination and the generic sender threads. The wire format is
+     * unchanged. Optional; defaults to false.
+     */
+    public static final String PROPERTY_CHAIN = "org.ccsds.moims.mo.mal.transport.zmtp.chain";
+    /**
+     * Chain mode: the outgoing frames per priority class and peer before
+     * senders of that class wait. Optional; defaults to 32.
+     */
+    public static final String PROPERTY_EGRESS_CAPACITY
+            = "org.ccsds.moims.mo.mal.transport.zmtp.egresscapacity";
+    /**
+     * Chain mode: the bytes per priority class and peer queued before senders
+     * of that class wait (a high-water mark). Optional; defaults to 4194304
+     * (4 MiB).
+     */
+    public static final String PROPERTY_EGRESS_BYTES
+            = "org.ccsds.moims.mo.mal.transport.zmtp.egressbytes";
+    /**
+     * Chain mode: how long, in milliseconds, a send waits for room in its
+     * priority class before failing. Zero or negative waits indefinitely.
+     * Optional; defaults to 10000.
+     */
+    public static final String PROPERTY_ADMISSION_TIMEOUT
+            = "org.ccsds.moims.mo.mal.transport.zmtp.admissiontimeout";
+    private static final String PROPERTY_PREFIX = "org.ccsds.moims.mo.mal.transport.zmtp.";
+
+    private final ChainSettings chainSettings;
+    private ZMTPChainChannels chainChannels;
+
     /*
    * Constructor.
    *
@@ -198,6 +233,10 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
         }
 
         this.uriMapping = uriMapping;
+        this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
+        if (chainSettings.enabled()) {
+            RLOGGER.info("ZMTPTransport using chain mode (" + chainSettings.describe() + ")");
+        }
 
         // decode configuration
         if (properties != null) {
@@ -244,6 +283,22 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
 
         zmqContext = new ZContext(4);
 
+        if (chainSettings.enabled()) {
+            // Point-to-point traffic through transport chains over a ZMTP link
+            // driver in this transport's context, bound where the channel
+            // destination would bind.
+            final ZMTPLinkDriver driver = new ZMTPLinkDriver(zmqContext, false, uriMapping, localURI);
+            chainChannels = new ZMTPChainChannels(this, driver, chainSettings);
+            chainChannels.start();
+            RLOGGER.log(Level.INFO, "Started ZMTP chain mode at {0} ({1})",
+                    new Object[]{localURI, uriMapping.getLocalPtpZmtpUri(localURI)});
+        } else {
+            startPtpDestination();
+        }
+        startMulticastDestination();
+    }
+
+    private void startPtpDestination() throws MALException {
         String mappedPtpURI = uriMapping.getLocalPtpZmtpUri(localURI);
         RLOGGER.log(Level.INFO,
                 "Starting ZMTP PTP Channel Destination at {0} ({1})",
@@ -257,6 +312,9 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
         } catch (Exception ex) {
             throw new MALException("Error initialising ZMTP PTP Channel Destination", ex);
         }
+    }
+
+    private void startMulticastDestination() throws MALException {
         String mappedMcastURI = uriMapping.getLocalMcastZmtpUri(localURI);
         if (mappedMcastURI != null) {
             RLOGGER.log(Level.INFO, "Starting ZMTP MCAST Channel Destination at {0} ({1})",
@@ -313,6 +371,10 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
     public void close() throws MALException {
         super.close();
 
+        if (null != chainChannels) {
+            chainChannels.close();
+            chainChannels = null;
+        }
         if (null != ptpDest) {
             ptpDest.interrupt();
         }
@@ -334,7 +396,28 @@ public class ZMTPTransport extends Transport<byte[], byte[]> {
     @Override
     protected MessageSender createMessageSender(MALMessageHeader msgHeader,
             String remoteRootURI) throws MALException {
+        if (chainChannels != null) {
+            return chainChannels.connect(remoteRootURI).sender();
+        }
         return createMessageSender(remoteRootURI);
+    }
+
+    /**
+     * In chain mode the outgoing channel to a peer sends through that peer's
+     * chain; otherwise the generic sender is used.
+     */
+    @Override
+    protected ConcurrentMessageSender createConcurrentMessageSender(final String remoteRootURI) {
+        return chainSettings.enabled() ? new ChainMessageSender(this, remoteRootURI)
+                : super.createConcurrentMessageSender(remoteRootURI);
+    }
+
+    /**
+     * @return Chain mode: how long a send waits for capacity, in milliseconds;
+     * -1 when disabled.
+     */
+    long admissionTimeoutMillis() {
+        return chainSettings.admissionTimeoutMillis();
     }
 
     public synchronized ZMTPChannelSource createMessageSender(
