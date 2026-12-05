@@ -23,9 +23,12 @@ package esa.mo.mal.transport.zmtp;
 import esa.mo.mal.impl.transport.chain.Chain;
 import esa.mo.mal.impl.transport.chain.ChainBuilder;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
+import esa.mo.mal.transport.gen.GENMessage;
+import esa.mo.mal.transport.gen.PacketToString;
+import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
 import esa.mo.mal.transport.gen.sending.ChainChannel;
 import esa.mo.mal.transport.gen.sending.ChainChannelSender;
-import esa.mo.mal.transport.gen.sending.EncodeStage;
+import esa.mo.mal.transport.gen.sending.CodecStage;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import java.nio.ByteBuffer;
@@ -83,10 +86,14 @@ final class ZMTPChainChannels implements InboundSink {
         this.transport = transport;
         this.driver = driver;
         this.settings = settings;
-        // The delivery target decodes and hands the message to the transport's
-        // executor; it never blocks or runs consumer code, so it runs on the
-        // receiving thread, as the channel destination did.
-        this.inbound = ChainBuilder.overLink(driver.inboundLink(), driver.capabilities())
+        // The codec stage decodes each frame and the delivery target hands the
+        // message to the transport's executor; neither blocks or runs consumer
+        // code, so they run on the receiving thread, as the channel destination
+        // did. With ordering on, the ordering stage restores each flow's order
+        // between the two.
+        this.inbound = settings.applyTo(ChainBuilder.overLink(driver.inboundLink(),
+                driver.capabilities()))
+                .stage(new CodecStage(this::decode))
                 .directDelivery()
                 .deliveringTo(this::deliver)
                 .build();
@@ -129,14 +136,28 @@ final class ZMTPChainChannels implements InboundSink {
     }
 
     /**
-     * A frame delivered by the inbound chain: decoded and handed to the generic
-     * reception path exactly as the channel destination did.
+     * A message decoded by the inbound chain: handed to the generic reception
+     * path as the channel destination did.
      */
     private void deliver(final Exchange exchange) {
         final ByteBuffer bytes = exchange.bytes();
         final byte[] packet = new byte[bytes.remaining()];
         bytes.duplicate().get(packet);
-        transport.channelDataReceived(null, packet);
+        transport.receive(null, new IncomingMessageHolder((GENMessage) exchange.body(),
+                new PacketToString(packet)));
+    }
+
+    /**
+     * Decodes a received frame as the channel destination did; a frame that
+     * cannot be decoded is logged and dropped.
+     */
+    private GENMessage decode(final byte[] packet, final Link source) {
+        try {
+            return transport.decodeMessage(packet);
+        } catch (MALException | RuntimeException ex) {
+            LOGGER.log(Level.SEVERE, "Error decoding a ZMTP message", ex);
+            return null;
+        }
     }
 
     /**
@@ -166,7 +187,7 @@ final class ZMTPChainChannels implements InboundSink {
         PeerChannel(final Link link) throws MALException {
             this.link = link;
             this.chain = settings.applyTo(ChainBuilder.overLink(link, driver.capabilities()))
-                    .stage(new EncodeStage())
+                    .stage(new CodecStage())
                     .deliveringTo(x -> {
                         // DEALER links are send-only here: nothing arrives on them.
                     })
@@ -191,14 +212,14 @@ final class ZMTPChainChannels implements InboundSink {
         }
 
         /**
-         * Sends a message that the chain encodes, in its {@link EncodeStage},
+         * Sends a message that the chain encodes, in its {@link CodecStage},
          * after the stages above encoding have run.
          */
         @Override
         public CompletableFuture<Void> send(final MALMessage message,
-                final EncodeStage.Encoding encoding) throws MALException {
+                final CodecStage.Encoding encoding) throws MALException {
             final Exchange exchange = chain.outbound(message.getHeader(), null);
-            exchange.setAttr(EncodeStage.ENCODING, encoding);
+            exchange.setAttr(CodecStage.ENCODING, encoding);
             return chain.send(exchange, transport.admissionTimeoutMillis());
         }
 

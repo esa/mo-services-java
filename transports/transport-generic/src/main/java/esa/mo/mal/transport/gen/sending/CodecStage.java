@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.gen.sending;
 
+import esa.mo.mal.transport.gen.GENMessage;
 import java.nio.ByteBuffer;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.chain.Attr;
@@ -27,19 +28,31 @@ import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.ConcurrencyClass;
 import org.ccsds.moims.mo.mal.transport.chain.Downlink;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
+import org.ccsds.moims.mo.mal.transport.chain.Link;
+import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
 import org.ccsds.moims.mo.mal.transport.chain.Stage;
 import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 
 /**
- * The stage that encodes an outgoing MAL message into the transport's bytes,
- * with the transport's own encoder, so that the stages above it (such as
- * ordering) work on the message before it is encoded. The encoder is attached
- * to each exchange under {@link #ENCODING}; the message stays the exchange's
- * body, for a link that also needs it (for example HTTP). An exchange that
- * already has its bytes passes through unchanged, and so does every inbound
- * exchange: received bytes are decoded by the transport, after the chain.
+ * The stage that turns MAL messages into the transport's bytes and back, with
+ * the transport's own encoder and decoder, so that the stages above it (such
+ * as ordering) work on messages rather than bytes.
+ *
+ * <p>
+ * <b>Down:</b> the encoder is attached to each outgoing exchange under
+ * {@link #ENCODING}; the message may also be the exchange's body, for a link
+ * that needs it (for example HTTP). An exchange that already has its bytes
+ * passes through unchanged. Once a message is encoded, its order sequence
+ * (written by an ordering stage above) is removed from its header again, so
+ * that the sender's application does not see it.
+ *
+ * <p>
+ * <b>Up:</b> with a {@link Decoding}, each received frame is decoded into a
+ * message, which becomes the exchange's body, and its header the exchange's
+ * header. A frame the decoding rejects (returns null for) is dropped; the
+ * decoding reports it. Without a decoding, received exchanges pass through.
  */
-public final class EncodeStage implements Stage {
+public final class CodecStage implements Stage {
 
     /**
      * Encodes one message with the transport's encoder.
@@ -55,9 +68,40 @@ public final class EncodeStage implements Stage {
     }
 
     /**
+     * Decodes one received frame with the transport's decoder.
+     */
+    @FunctionalInterface
+    public interface Decoding {
+
+        /**
+         * @param frame The received bytes.
+         * @param source The link the frame arrived on.
+         * @return The message, or null to drop the frame (after reporting why).
+         */
+        GENMessage decode(byte[] frame, Link source);
+    }
+
+    /**
      * The key under which an outgoing exchange carries its encoding.
      */
     public static final Attr<Encoding> ENCODING = Attr.of("encoding");
+
+    private final Decoding decoding;
+
+    /**
+     * A codec stage that encodes outgoing messages and passes received frames
+     * through undecoded.
+     */
+    public CodecStage() {
+        this(null);
+    }
+
+    /**
+     * @param decoding Decodes received frames; null to pass them through.
+     */
+    public CodecStage(final Decoding decoding) {
+        this.decoding = decoding;
+    }
 
     @Override
     public ConcurrencyClass concurrency() {
@@ -80,6 +124,9 @@ public final class EncodeStage implements Stage {
         if (encoding != null && exchange.bytes() == null) {
             exchange.setBytes(ByteBuffer.wrap(encoding.encode()));
             exchange.setAttr(ENCODING, null);
+            // The order sequence is the chain's own, written for the bytes
+            // only: the sender's application does not see it in its message.
+            OrderSeq.remove(exchange.supplements());
         }
         if (exchange.bytes() == null) {
             throw new MALException("An outgoing message reached the link unencoded");
@@ -89,6 +136,17 @@ public final class EncodeStage implements Stage {
 
     @Override
     public void up(final Exchange exchange, final Uplink next) throws MALException {
+        if (decoding != null && exchange.body() == null && exchange.bytes() != null) {
+            final ByteBuffer bytes = exchange.bytes();
+            final byte[] frame = new byte[bytes.remaining()];
+            bytes.duplicate().get(frame);
+            final GENMessage message = decoding.decode(frame, exchange.link());
+            if (message == null) {
+                return; // dropped; the decoding reported it
+            }
+            exchange.setHeader(message.getHeader());
+            exchange.setBody(message);
+        }
         next.deliver(exchange);
     }
 }

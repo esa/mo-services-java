@@ -781,12 +781,16 @@ transport's HTTP server. The same SPI addition lets a future link map priority
 or other header fields to its own protocol (for example a DTN bundle's
 priority).
 
-**Encoding in the chain (implemented, outgoing).** In chain mode the generic
-transport no longer encodes before the chain: `Transport.sendMessage` hands
-the chain the message with the transport's own encoder
-(`ChainMessageSender.sendThroughChain`), and an `EncodeStage` at the bottom of
+**Encoding and decoding in the chain (implemented).** In chain mode the
+generic transport no longer encodes before the chain: `Transport.sendMessage`
+hands the chain the message with the transport's own encoder
+(`ChainMessageSender.sendThroughChain`), and a `CodecStage` at the bottom of
 every chain-mode chain (TCP/IP, RMI, ZMTP, HTTP) encodes it, after admission
-and after the stages that work on the message. The encoder is the transport's
+and after the stages that work on the message. On the way up the same stage
+decodes each received frame with the transport's decoder (TCP/IP, RMI, ZMTP;
+HTTP still receives through its HTTP server), so the stages above it see the
+message and its header; the threads are those that decoded before (the link's
+reader, or the RMI call), and the body is still decoded lazily. The encoder is the transport's
 `encodeMessage`, so the bytes are unchanged (a TCP test compares the wire with
 the encoder's output); the stages run on the sender's thread, as encoding did,
 so an encoding failure still reaches the sender. Admission precedes encoding,
@@ -794,16 +798,30 @@ which is why the egress byte limit is a high-water mark (see Egress).
 
 **Ordering on the real path (opt-in).** The chain setting `ordering`
 (for example `org.ccsds.moims.mo.mal.transport.tcpip.ordering=true`, default
-false) adds the `OrderingStage` above the encoder, so each outgoing message of
-a flow carries the next `orderSeq` supplement. Only the sending side is done:
-received messages are decoded by the transport after the chain, so the
-receiving `OrderingStage` cannot yet see the sequence and does not reorder.
-Over the current ordered links (TCP, RMI, ZMTP) messages of a flow already
-arrive in order. Restoring order at the receiver needs inbound decoding in the
-chain, the next step.
+false) adds the `OrderingStage` above the codec: each outgoing message of a
+flow carries the next `orderSeq` supplement, and each receiving chain puts a
+flow's messages back in sequence order before delivery. Both ends need the
+setting for order to be restored; a message without `orderSeq` passes
+through. The sequence is the chain's own: the sender's codec stage removes it
+from the message's header once encoded, and the receiving ordering stage once
+used, so applications see neither it nor any difference in their headers (the
+MAL conformance suite compares supplements exactly, and passes over TCP and
+ZMTP with ordering on at both ends). Each hop orders independently: a broker
+that forwards a message stamps its own sequence.
 
-**Next strangler steps:** decode inbound messages in the chain (which lets the
-receiving ordering stage reorder), then the `MALEndpoint` facade.
+A receiver cannot assume a flow starts at 0: the sender may restart (its
+sequence starts again) or the receiver may join mid-sequence. Over RMI and
+ZMTP every incoming message shares one receiving chain, so either would hold
+the flow for ever. The setting `reordertimeout` (default 1000 ms; zero or
+negative waits indefinitely) bounds that: a flow whose next expected message
+has not arrived within the timeout resumes from the lowest message held, the
+timer releasing held messages even if nothing else arrives. The same timeout
+skips a lost message. Over TCP each connection has its own chain at both ends,
+so a reconnect restarts both sides together. Tested over ZMTP with a sender
+restarted on the same address: without the timeout its messages are never
+delivered; with it they arrive after the timeout.
+
+**Next strangler step:** the `MALEndpoint` facade.
 
 Testing and validation
 ----------------------

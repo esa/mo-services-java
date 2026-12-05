@@ -43,7 +43,7 @@ public interface ChainChannel {
 
     /**
      * Sends a message that the chain encodes, with the given encoding, in its
-     * {@link EncodeStage} (below any stage that works on the message, such as
+     * {@link CodecStage} (below any stage that works on the message, such as
      * ordering). Blocks while the connection's egress is full (for at most the
      * transport's admission timeout); admission precedes encoding.
      *
@@ -52,7 +52,7 @@ public interface ChainChannel {
      * @return Completed once the frame is written, exceptionally if it was not.
      * @throws MALException If the message could not be admitted or encoded.
      */
-    CompletableFuture<Void> send(MALMessage message, EncodeStage.Encoding encoding)
+    CompletableFuture<Void> send(MALMessage message, CodecStage.Encoding encoding)
             throws MALException;
 
     /**

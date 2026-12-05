@@ -24,6 +24,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
@@ -49,17 +54,53 @@ import org.ccsds.moims.mo.mal.transport.chain.Uplink;
  * the stamping order on the way down matches send order.
  *
  * <p>
- * A gap that never fills (a lost message on an unreliable link) leaves its
- * successors buffered — ordered delivery over a lossy link therefore needs a
- * reliability stage below to fill the gap; over a reliable link there are no
- * gaps.
+ * A gap that never fills leaves its successors buffered. With a gap timeout
+ * (see {@link #OrderingStage(long)}), a flow whose next expected message has
+ * not arrived within the timeout resumes from the lowest message held, so the
+ * flow recovers when the sender or the receiver restarted (its sequence starts
+ * again at 0, or the receiver joins mid-sequence) or a message was lost; the
+ * timer releases the held messages even if nothing else arrives. Without a
+ * timeout the stage waits for every message (ordered delivery over a lossy link
+ * then needs a reliability stage below to fill the gap).
+ * <p>
+ * Messages are released under the receive lock, by the receiving thread or the
+ * timer, so their release order is the order they are handed on in.
  */
 public final class OrderingStage implements Stage {
+
+    private static final Logger LOGGER = Logger.getLogger(OrderingStage.class.getName());
 
     private final Object sendLock = new Object();
     private final Object recvLock = new Object();
     private final Map<Flow, Long> sendCounters = new HashMap<Flow, Long>();
     private final Map<Flow, ReorderBuffer> recvBuffers = new HashMap<Flow, ReorderBuffer>();
+    private final long gapTimeoutNanos;
+
+    /**
+     * The timer that releases held messages after the gap timeout: one daemon
+     * thread shared by every ordering stage.
+     */
+    private static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor(r -> {
+        final Thread thread = new Thread(r, "mal-ordering-gap-timer");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /**
+     * An ordering stage that waits for every message of a flow, however long.
+     */
+    public OrderingStage() {
+        this(0);
+    }
+
+    /**
+     * @param gapTimeoutMillis How long a flow waits for its next expected
+     * message before resuming from the lowest message held; zero or negative
+     * waits indefinitely.
+     */
+    public OrderingStage(final long gapTimeoutMillis) {
+        this.gapTimeoutNanos = (gapTimeoutMillis > 0) ? TimeUnit.MILLISECONDS.toNanos(gapTimeoutMillis) : 0;
+    }
 
     @Override
     public ConcurrencyClass concurrency() {
@@ -96,21 +137,61 @@ public final class OrderingStage implements Stage {
             next.deliver(exchange);
             return;
         }
+        // The sequence is the chain's own: the application does not see it.
+        OrderSeq.remove(exchange.supplements());
         final Flow flow = Flow.of(exchange.header());
-        // Collect the now-deliverable run under the lock, deliver outside it so a
-        // slow consumer does not hold up the other direction.
-        final List<Exchange> ready = new ArrayList<Exchange>();
         synchronized (recvLock) {
             ReorderBuffer buffer = recvBuffers.get(flow);
             if (buffer == null) {
                 buffer = new ReorderBuffer();
                 recvBuffers.put(flow, buffer);
             }
+            buffer.next = next;
             buffer.offer(seq.getValue(), exchange);
-            buffer.drainTo(ready);
+            release(flow, buffer, System.nanoTime());
+        }
+    }
+
+    /**
+     * Hands on the contiguous run that is ready, and arms the gap timer if
+     * messages remain held. Called with the receive lock held.
+     */
+    private void release(final Flow flow, final ReorderBuffer buffer, final long now)
+            throws MALException {
+        final List<Exchange> ready = new ArrayList<Exchange>();
+        buffer.drainTo(ready);
+        if (buffer.pending.isEmpty()) {
+            buffer.gapSince = -1;
+        } else if (!ready.isEmpty() || buffer.gapSince < 0) {
+            buffer.gapSince = now;
         }
         for (final Exchange e : ready) {
-            next.deliver(e);
+            buffer.next.deliver(e);
+        }
+        if (gapTimeoutNanos > 0 && buffer.gapSince >= 0 && !buffer.timerArmed) {
+            buffer.timerArmed = true;
+            TIMER.schedule(() -> onGapTimer(flow, buffer),
+                    buffer.gapSince + gapTimeoutNanos - now, TimeUnit.NANOSECONDS);
+        }
+    }
+
+    private void onGapTimer(final Flow flow, final ReorderBuffer buffer) {
+        synchronized (recvLock) {
+            buffer.timerArmed = false;
+            if (recvBuffers.get(flow) != buffer || buffer.gapSince < 0) {
+                return;
+            }
+            final long now = System.nanoTime();
+            try {
+                if (now - buffer.gapSince >= gapTimeoutNanos) {
+                    // The gap did not fill in time: resume from the lowest held.
+                    buffer.skipToLowestHeld();
+                    buffer.gapSince = now;
+                }
+                release(flow, buffer, now);
+            } catch (MALException | RuntimeException ex) {
+                LOGGER.log(Level.WARNING, "Could not release held messages of a flow", ex);
+            }
         }
     }
 
@@ -123,6 +204,31 @@ public final class OrderingStage implements Stage {
 
         private final Map<Integer, Exchange> pending = new HashMap<Integer, Exchange>();
         private int nextExpected = 0;
+        /**
+         * When the current gap began (System.nanoTime), or -1 if none.
+         */
+        private long gapSince = -1;
+        private boolean timerArmed;
+        private Uplink next;
+
+        /**
+         * Moves the expected sequence to the held message nearest after it,
+         * modulo 2^16.
+         */
+        void skipToLowestHeld() {
+            int best = -1;
+            int bestDistance = Integer.MAX_VALUE;
+            for (final Integer seq : pending.keySet()) {
+                final int distance = (seq.intValue() - nextExpected) & 0xFFFF;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = seq.intValue();
+                }
+            }
+            if (best >= 0) {
+                nextExpected = best;
+            }
+        }
 
         void offer(final int seq, final Exchange exchange) {
             pending.put(Integer.valueOf(seq), exchange);

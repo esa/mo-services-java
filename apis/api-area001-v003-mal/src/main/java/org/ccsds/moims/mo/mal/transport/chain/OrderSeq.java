@@ -106,6 +106,25 @@ public final class OrderSeq {
     }
 
     /**
+     * Removes the ordering sequence from the supplements, if present; no other
+     * entry is disturbed. The receiving ordering stage removes it once used, so
+     * that ordering is invisible to the application.
+     *
+     * @param supplements The header supplements, or null.
+     */
+    public static void remove(final NamedValueList supplements) {
+        if (supplements == null) {
+            return;
+        }
+        for (int i = supplements.size() - 1; i >= 0; i--) {
+            final NamedValue entry = supplements.get(i);
+            if (entry != null && KEY.equals(entry.getName())) {
+                supplements.remove(i);
+            }
+        }
+    }
+
+    /**
      * Wraps a monotonically increasing counter into the 16-bit sequence space.
      *
      * @param counter A non-negative monotonic counter.

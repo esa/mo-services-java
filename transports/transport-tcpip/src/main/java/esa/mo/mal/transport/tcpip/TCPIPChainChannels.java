@@ -28,7 +28,7 @@ import esa.mo.mal.transport.gen.ReceptionHandler;
 import esa.mo.mal.transport.gen.receivers.IncomingMessageHolder;
 import esa.mo.mal.transport.gen.sending.ChainChannel;
 import esa.mo.mal.transport.gen.sending.ChainChannelSender;
-import esa.mo.mal.transport.gen.sending.EncodeStage;
+import esa.mo.mal.transport.gen.sending.CodecStage;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import java.net.ServerSocket;
@@ -198,12 +198,13 @@ final class TCPIPChainChannels implements InboundSink {
             // connection as the data transceiver computed it.
             this.localRoot = transport.localRootFor(link.localHostAddress());
             try {
-                // The delivery target decodes and hands the message to the
-                // transport's own executor; it never blocks or runs consumer
-                // code, so it can run on the link's reader thread, as the
-                // message poller did.
+                // The codec stage decodes each frame (the header; the body is
+                // decoded lazily) and the delivery target hands the message to
+                // the transport's own executor; neither blocks or runs consumer
+                // code, so they run on the link's reader thread, as the message
+                // poller did.
                 this.chain = settings.applyTo(ChainBuilder.overLink(link, driver.capabilities()))
-                        .stage(new EncodeStage())
+                        .stage(new CodecStage(this::decode))
                         .directDelivery()
                         .deliveringTo(this::deliver)
                         .build();
@@ -227,33 +228,39 @@ final class TCPIPChainChannels implements InboundSink {
         }
 
         /**
-         * Sends a message that the chain encodes, in its {@link EncodeStage},
+         * Sends a message that the chain encodes, in its {@link CodecStage},
          * after the stages above encoding have run.
          */
         @Override
         public CompletableFuture<Void> send(final MALMessage message,
-                final EncodeStage.Encoding encoding) throws MALException {
+                final CodecStage.Encoding encoding) throws MALException {
             final Exchange exchange = chain.outbound(message.getHeader(), null);
-            exchange.setAttr(EncodeStage.ENCODING, encoding);
+            exchange.setAttr(CodecStage.ENCODING, encoding);
             return chain.send(exchange, transport.admissionTimeoutMillis());
         }
 
         /**
-         * A frame delivered by the chain: decoded exactly as the transport always
-         * has, then handed to the generic reception path.
+         * Decodes a received frame exactly as the transport always has. A frame
+         * that cannot be decoded is reported as a communication error, which
+         * closes the connection, as before.
          */
-        private void deliver(final Exchange exchange) {
-            final ByteBuffer bytes = exchange.bytes();
-            final byte[] packet = new byte[bytes.remaining()];
-            bytes.duplicate().get(packet);
+        private GENMessage decode(final byte[] packet, final Link source) {
             try {
-                final GENMessage message = transport.decodeMessage(new TCPIPPacketInfoHolder(packet,
+                return transport.decodeMessage(new TCPIPPacketInfoHolder(packet,
                         link.remote(), localRoot));
-                transport.receive(this, new IncomingMessageHolder(message, null));
             } catch (MALException | RuntimeException ex) {
                 LOGGER.log(Level.WARNING, "Error decoding a message from " + link.remote(), ex);
                 transport.communicationError(null, this);
+                return null;
             }
+        }
+
+        /**
+         * A message decoded by the chain (and, with ordering on, put back in
+         * its flow's order): handed to the generic reception path.
+         */
+        private void deliver(final Exchange exchange) {
+            transport.receive(this, new IncomingMessageHolder((GENMessage) exchange.body(), null));
         }
 
         /**

@@ -172,7 +172,10 @@ public class TCPIPChainEncodingTest {
                 in.startMessageDelivery();
                 final MALEndpoint out = sender.createEndpoint("sender", null, null);
                 for (int i = 0; i < MESSAGES; i++) {
-                    out.sendMessage(ping(out, in.getURI(), i));
+                    final MALMessage sent = ping(out, in.getURI(), i);
+                    out.sendMessage(sent);
+                    assertNull("the sender's own message does not show the sequence",
+                            OrderSeq.read(sent.getHeader().getSupplements()));
                 }
                 for (int i = 0; i < MESSAGES; i++) {
                     final MALMessage msg = received.poll(10, TimeUnit.SECONDS);

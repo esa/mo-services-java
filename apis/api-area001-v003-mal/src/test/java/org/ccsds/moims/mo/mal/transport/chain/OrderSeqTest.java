@@ -20,10 +20,12 @@
  */
 package org.ccsds.moims.mo.mal.transport.chain;
 
+import org.ccsds.moims.mo.mal.structures.Identifier;
 import org.ccsds.moims.mo.mal.structures.NamedValue;
 import org.ccsds.moims.mo.mal.structures.NamedValueList;
 import org.ccsds.moims.mo.mal.structures.UOctet;
 import org.ccsds.moims.mo.mal.structures.UShort;
+import org.ccsds.moims.mo.mal.structures.Union;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -59,6 +61,22 @@ public class OrderSeqTest {
         OrderSeq.write(supplements, new UShort(2));
         assertEquals(1, supplements.size());
         assertEquals(new UShort(2), OrderSeq.read(supplements));
+    }
+
+    @Test
+    public void removeLeavesTheOtherEntries() {
+        final NamedValueList supplements = new NamedValueList();
+        supplements.add(new NamedValue(new Identifier("before"), new Union("b")));
+        OrderSeq.write(supplements, new UShort(7));
+        supplements.add(new NamedValue(new Identifier("after"), new Union("a")));
+        OrderSeq.remove(supplements);
+        assertNull(OrderSeq.read(supplements));
+        assertEquals(2, supplements.size());
+        assertEquals(new Identifier("before"), supplements.get(0).getName());
+        assertEquals(new Identifier("after"), supplements.get(1).getName());
+        OrderSeq.remove(supplements); // absent: nothing changes
+        OrderSeq.remove(null);
+        assertEquals(2, supplements.size());
     }
 
     @Test

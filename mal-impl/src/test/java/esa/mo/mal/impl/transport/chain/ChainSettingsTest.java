@@ -115,6 +115,21 @@ public class ChainSettingsTest {
         }
     }
 
+    @Test
+    public void theReorderTimeoutDefaultsAndCanBeDisabled() throws Exception {
+        assertEquals(ChainSettings.DEFAULT_REORDER_TIMEOUT_MILLIS,
+                ChainSettings.parse(null, PREFIX).reorderTimeoutMillis());
+        assertEquals(1000, ChainSettings.DEFAULT_REORDER_TIMEOUT_MILLIS);
+        assertEquals(250, parse("reordertimeout", "250").reorderTimeoutMillis());
+        assertEquals(-1, parse("reordertimeout", "0").reorderTimeoutMillis());
+        try {
+            parse("reordertimeout", "soon");
+            fail("an invalid value is rejected");
+        } catch (MALException expected) {
+            assertTrue(expected.getMessage().contains(PREFIX + "reordertimeout"));
+        }
+    }
+
     /**
      * With ordering on, the chain stamps each outgoing message of a flow with
      * the next order sequence; with it off, nothing is added.

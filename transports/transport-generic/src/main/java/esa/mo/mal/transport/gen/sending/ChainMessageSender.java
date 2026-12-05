@@ -53,7 +53,7 @@ import org.ccsds.moims.mo.mal.MALException;
  * <p>
  * The transport sends a message with {@link #sendThroughChain}, which hands
  * the chain the message and the transport's encoder, so that the chain's
- * stages work on the message before its {@link EncodeStage} encodes it.
+ * stages work on the message before its {@link CodecStage} encodes it.
  */
 public final class ChainMessageSender extends ConcurrentMessageSender {
 
@@ -127,8 +127,11 @@ public final class ChainMessageSender extends ConcurrentMessageSender {
      * Sends a message through the open chain channel, which encodes it with
      * the given encoder after the chain's stages above encoding have run. The
      * stages run on the calling thread (the transports' chains have no worker
-     * pool), so the encoding, and any failure of it, happens before this
-     * returns, as when the transport encoded first.
+     * pool), so the encoding, and any failure of it, normally happens before
+     * this returns, as when the transport encoded first. The exception: behind
+     * a serial stage (ordering), a message that reaches the stage's sequence
+     * gate while an earlier one is still passing is carried on by that earlier
+     * sender's thread; a failure to encode it then fails only its write.
      *
      * @param message The message to send.
      * @param encode The transport's encoding of the message into a holder.
@@ -171,9 +174,15 @@ public final class ChainMessageSender extends ConcurrentMessageSender {
             failed.setResult(Boolean.FALSE);
             return failed;
         }
+        if (encodeFailure.get() != null) {
+            // Encoded on this thread but failed; a stage behind a sequence gate
+            // (such as ordering) reports it only through the write outcome.
+            throw encodeFailure.get();
+        }
         OutgoingMessageHolder holder = encoded.get();
         if (holder == null) {
-            // Encoded off this thread: report the outcome on a holder of our own.
+            // Encoded off this thread (another sender's thread released it from
+            // a sequence gate): report the outcome on a holder of our own.
             holder = resultHolder(message);
         }
         track(current, written, holder);

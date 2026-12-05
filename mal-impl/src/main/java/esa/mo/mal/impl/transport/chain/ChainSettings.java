@@ -48,6 +48,10 @@ import org.ccsds.moims.mo.mal.MALException;
  * {@link OrderingStage}), so that a receiver can restore each flow's order;
  * the messages then differ on the wire from the released code's</td>
  * <td>false</td></tr>
+ * <tr><td>{@value #REORDER_TIMEOUT}</td><td>with ordering on, milliseconds a
+ * received flow waits for its next expected message before resuming from the
+ * lowest message held (recovers from a restart of either end, or a lost
+ * message); zero or negative waits indefinitely</td><td>1000</td></tr>
  * </table>
  */
 public final class ChainSettings {
@@ -57,6 +61,12 @@ public final class ChainSettings {
     public static final String EGRESS_BYTES = "egressbytes";
     public static final String ADMISSION_TIMEOUT = "admissiontimeout";
     public static final String ORDERING = "ordering";
+    public static final String REORDER_TIMEOUT = "reordertimeout";
+
+    /**
+     * The default reorder timeout in milliseconds.
+     */
+    public static final long DEFAULT_REORDER_TIMEOUT_MILLIS = 1000;
 
     /**
      * The default admission timeout in milliseconds.
@@ -68,14 +78,17 @@ public final class ChainSettings {
     private final long bytesPerClass;
     private final long admissionTimeoutMillis;
     private final boolean ordering;
+    private final long reorderTimeoutMillis;
 
     private ChainSettings(final boolean enabled, final int framesPerClass, final long bytesPerClass,
-            final long admissionTimeoutMillis, final boolean ordering) {
+            final long admissionTimeoutMillis, final boolean ordering,
+            final long reorderTimeoutMillis) {
         this.enabled = enabled;
         this.framesPerClass = framesPerClass;
         this.bytesPerClass = bytesPerClass;
         this.admissionTimeoutMillis = admissionTimeoutMillis;
         this.ordering = ordering;
+        this.reorderTimeoutMillis = reorderTimeoutMillis;
     }
 
     /**
@@ -99,7 +112,9 @@ public final class ChainSettings {
         final long timeout = timeout(properties, prefix + ADMISSION_TIMEOUT,
                 DEFAULT_ADMISSION_TIMEOUT_MILLIS);
         final boolean ordering = bool(properties, prefix + ORDERING, false);
-        return new ChainSettings(enabled, (int) frames, bytes, timeout, ordering);
+        final long reorder = timeout(properties, prefix + REORDER_TIMEOUT,
+                DEFAULT_REORDER_TIMEOUT_MILLIS);
+        return new ChainSettings(enabled, (int) frames, bytes, timeout, ordering, reorder);
     }
 
     /**
@@ -134,6 +149,14 @@ public final class ChainSettings {
     }
 
     /**
+     * @return The reorder timeout in milliseconds; -1 when disabled (wait for
+     * every message).
+     */
+    public long reorderTimeoutMillis() {
+        return reorderTimeoutMillis;
+    }
+
+    /**
      * Applies the egress limits to a chain being built, and adds the ordering
      * stage if ordering is on. A transport adds its encoding stage after this,
      * so that ordering works on the message before it is encoded.
@@ -143,7 +166,7 @@ public final class ChainSettings {
      */
     public ChainBuilder applyTo(final ChainBuilder builder) {
         final ChainBuilder limited = builder.egressCapacity(framesPerClass).egressBytes(bytesPerClass);
-        return ordering ? limited.stage(new OrderingStage()) : limited;
+        return ordering ? limited.stage(new OrderingStage(reorderTimeoutMillis)) : limited;
     }
 
     /**
@@ -153,7 +176,8 @@ public final class ChainSettings {
         return "egress " + framesPerClass + " frames and " + bytesPerClass
                 + " bytes per priority class, admission timeout "
                 + ((admissionTimeoutMillis > 0) ? admissionTimeoutMillis + " ms" : "disabled")
-                + ", ordering " + (ordering ? "on" : "off");
+                + ", ordering " + (ordering ? "on, reorder timeout "
+                        + ((reorderTimeoutMillis > 0) ? reorderTimeoutMillis + " ms" : "disabled") : "off");
     }
 
     private static Object value(final Map<?, ?> properties, final String name) {

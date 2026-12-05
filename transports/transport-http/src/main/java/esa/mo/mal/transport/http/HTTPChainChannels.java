@@ -25,7 +25,7 @@ import esa.mo.mal.impl.transport.chain.ChainBuilder;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
 import esa.mo.mal.transport.gen.sending.ChainChannel;
 import esa.mo.mal.transport.gen.sending.ChainChannelSender;
-import esa.mo.mal.transport.gen.sending.EncodeStage;
+import esa.mo.mal.transport.gen.sending.CodecStage;
 import esa.mo.mal.transport.gen.sending.MessageSender;
 import esa.mo.mal.transport.gen.sending.OutgoingMessageHolder;
 import java.io.IOException;
@@ -173,7 +173,7 @@ final class HTTPChainChannels {
         PeerChannel(final Link link) throws MALException {
             this.link = link;
             this.chain = settings.applyTo(ChainBuilder.overLink(link, CAPABILITIES))
-                    .stage(new EncodeStage())
+                    .stage(new CodecStage())
                     .deliveringTo(x -> {
                         // Outgoing only: replies arrive through the HTTP server.
                     })
@@ -199,15 +199,15 @@ final class HTTPChainChannels {
         }
 
         /**
-         * Sends a message that the chain encodes, in its {@link EncodeStage},
+         * Sends a message that the chain encodes, in its {@link CodecStage},
          * after the stages above encoding have run.
          */
         @Override
         public CompletableFuture<Void> send(final MALMessage message,
-                final EncodeStage.Encoding encoding) throws MALException {
+                final CodecStage.Encoding encoding) throws MALException {
             // The message travels as the exchange's body, for the HTTP link.
             final Exchange exchange = chain.outbound(message.getHeader(), message);
-            exchange.setAttr(EncodeStage.ENCODING, encoding);
+            exchange.setAttr(CodecStage.ENCODING, encoding);
             return chain.send(exchange, transport.admissionTimeoutMillis());
         }
 

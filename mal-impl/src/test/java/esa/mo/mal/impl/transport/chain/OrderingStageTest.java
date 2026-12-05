@@ -22,10 +22,13 @@ package esa.mo.mal.impl.transport.chain;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.Identifier;
+import org.ccsds.moims.mo.mal.structures.NamedValue;
 import org.ccsds.moims.mo.mal.structures.NamedValueList;
 import org.ccsds.moims.mo.mal.structures.UShort;
+import org.ccsds.moims.mo.mal.structures.Union;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.Downlink;
@@ -33,6 +36,7 @@ import org.ccsds.moims.mo.mal.transport.chain.Exchange;
 import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
 import org.ccsds.moims.mo.mal.transport.chain.Uplink;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import org.junit.Test;
 
 /**
@@ -134,6 +138,23 @@ public class OrderingStageTest {
     }
 
     /**
+     * The sequence is the chain's own: a delivered message no longer carries
+     * it, and its other supplements are untouched.
+     */
+    @Test
+    public void deliveredMessagesDoNotCarryTheSequence() throws MALException {
+        final OrderingStage stage = new OrderingStage();
+        final List<Exchange> delivered = new ArrayList<Exchange>();
+        final Exchange e = received("a", "b", 4, 1, 1, 0, "m0");
+        e.supplements().add(0, new NamedValue(new Identifier("kept"), new Union("k")));
+        stage.up(e, delivered::add);
+        assertEquals(1, delivered.size());
+        assertNull(OrderSeq.read(delivered.get(0).supplements()));
+        assertEquals(1, delivered.get(0).supplements().size());
+        assertEquals(new Identifier("kept"), delivered.get(0).supplements().get(0).getName());
+    }
+
+    /**
      * A message with no orderSeq (ordering not enabled) passes straight through.
      */
     @Test
@@ -148,6 +169,87 @@ public class OrderingStageTest {
         };
         stage.up(exchange(header("a", "b", 4, 1, 1), "x"), sink);
         assertEquals("[x]", delivered.toString());
+    }
+
+    private static final long GAP_TIMEOUT_MILLIS = 100;
+
+    private static Uplink collector(final List<Object> into) {
+        return e -> into.add(e.body());
+    }
+
+    private static void awaitDelivered(final List<Object> delivered, final String expected)
+            throws InterruptedException {
+        final long deadline = System.currentTimeMillis() + 5000;
+        while (!expected.equals(delivered.toString()) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        assertEquals(expected, delivered.toString());
+    }
+
+    /**
+     * A sender that restarts begins its sequence again at 0: the receiver,
+     * expecting the next number, resumes from the lowest held message once
+     * the gap timeout passes, and the flow continues in order.
+     */
+    @Test(timeout = 10000)
+    public void aSenderRestartResumesAfterTheGapTimeout() throws Exception {
+        final OrderingStage stage = new OrderingStage(GAP_TIMEOUT_MILLIS);
+        final List<Object> delivered = new CopyOnWriteArrayList<Object>();
+        final Uplink sink = collector(delivered);
+        for (int i = 0; i < 3; i++) {
+            stage.up(received("a", "b", 4, 1, 1, i, "m" + i), sink);
+        }
+        stage.up(received("a", "b", 4, 1, 1, 0, "r0"), sink);  // restarted sender
+        stage.up(received("a", "b", 4, 1, 1, 1, "r1"), sink);
+        assertEquals("[m0, m1, m2]", delivered.toString());     // held: 3 expected
+        awaitDelivered(delivered, "[m0, m1, m2, r0, r1]");       // released by the timer
+        stage.up(received("a", "b", 4, 1, 1, 2, "r2"), sink);
+        assertEquals("[m0, m1, m2, r0, r1, r2]", delivered.toString());
+    }
+
+    /**
+     * A receiver that starts while the sender is mid-sequence resumes from the
+     * first message it holds once the gap timeout passes.
+     */
+    @Test(timeout = 10000)
+    public void aReceiverJoiningMidSequenceResumesAfterTheGapTimeout() throws Exception {
+        final OrderingStage stage = new OrderingStage(GAP_TIMEOUT_MILLIS);
+        final List<Object> delivered = new CopyOnWriteArrayList<Object>();
+        final Uplink sink = collector(delivered);
+        stage.up(received("a", "b", 4, 1, 1, 58, "m58"), sink);
+        stage.up(received("a", "b", 4, 1, 1, 57, "m57"), sink);
+        assertEquals("[]", delivered.toString());
+        awaitDelivered(delivered, "[m57, m58]");
+        stage.up(received("a", "b", 4, 1, 1, 59, "m59"), sink);
+        assertEquals("[m57, m58, m59]", delivered.toString());
+    }
+
+    /**
+     * After a lost message the flow resumes after the timeout, in order, and a
+     * second gap is timed from when the first one closed.
+     */
+    @Test(timeout = 10000)
+    public void aLostMessageIsSkippedAfterTheGapTimeout() throws Exception {
+        final OrderingStage stage = new OrderingStage(GAP_TIMEOUT_MILLIS);
+        final List<Object> delivered = new CopyOnWriteArrayList<Object>();
+        final Uplink sink = collector(delivered);
+        stage.up(received("a", "b", 4, 1, 1, 0, "m0"), sink);
+        stage.up(received("a", "b", 4, 1, 1, 3, "m3"), sink);   // 1 lost
+        stage.up(received("a", "b", 4, 1, 1, 2, "m2"), sink);
+        stage.up(received("a", "b", 4, 1, 1, 5, "m5"), sink);   // 4 lost
+        awaitDelivered(delivered, "[m0, m2, m3, m5]");
+    }
+
+    /**
+     * Without a timeout a gap holds its successors indefinitely.
+     */
+    @Test(timeout = 10000)
+    public void withoutATimeoutAGapHolds() throws Exception {
+        final OrderingStage stage = new OrderingStage();
+        final List<Object> delivered = new CopyOnWriteArrayList<Object>();
+        stage.up(received("a", "b", 4, 1, 1, 1, "m1"), collector(delivered));
+        Thread.sleep(3 * GAP_TIMEOUT_MILLIS);
+        assertEquals("[]", delivered.toString());
     }
 
     private static Exchange received(final String from, final String to, final int area,
