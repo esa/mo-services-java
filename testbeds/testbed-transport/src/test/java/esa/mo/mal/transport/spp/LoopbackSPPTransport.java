@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.spp;
 
+import esa.mo.mal.impl.transport.ChainTransport;
 import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,7 +28,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.Identifier;
+import org.ccsds.moims.mo.mal.structures.NamedValueList;
 import org.ccsds.moims.mo.mal.structures.URI;
+import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.chain.Capability;
 import org.ccsds.moims.mo.mal.transport.chain.CapabilitySet;
 import org.ccsds.moims.mo.mal.transport.chain.InboundSink;
@@ -39,7 +42,7 @@ import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
  * of the destination APID, through a hook that may drop, reorder or
  * duplicate them. URIs are {@code malspp:<qualifier>/<apid>/<subId>}.
  */
-final class LoopbackSPPTransport extends SPPBaseTransport {
+final class LoopbackSPPTransport implements SPPLinkLayer {
 
     private static final Map<Integer, LoopbackSPPTransport> BY_APID = new ConcurrentHashMap<>();
 
@@ -49,26 +52,36 @@ final class LoopbackSPPTransport extends SPPBaseTransport {
     private final Link inboundLink;
     private volatile Consumer<byte[]> link = LoopbackSPPTransport::deliverToDestination;
     private volatile InboundSink sink;
+    private final ChainTransport transport;
 
     LoopbackSPPTransport(final SPPConfiguration configuration, final int qualifier,
             final int apid, final Map<String, String> properties) throws MALException {
-        super(configuration, new SPPURIRepresentationSimple(), new SPPSourceSequenceCounterSimple(),
-                "malspp", ":", '/', '@', false, null, properties);
         this.qualifier = qualifier;
         this.apid = apid;
         this.inboundLink = new PacketLink(new URI("loopback:" + apid));
+        this.transport = new ChainTransport("malspp",
+                new SPPBinding(configuration, new SPPURIRepresentationSimple(),
+                        new SPPSourceSequenceCounterSimple(), ":", '/', '@', false, properties, this),
+                properties);
     }
 
-    @Override
-    public void init() throws MALException {
-        super.init();
+    void init() throws MALException {
+        transport.init();
         BY_APID.put(apid, this);
     }
 
-    @Override
-    public void close() throws MALException {
+    void close() throws MALException {
         BY_APID.remove(apid, this);
-        super.close();
+        transport.close();
+    }
+
+    MALEndpoint createEndpoint(final String localName, final Map qosProperties,
+            final NamedValueList supplements) throws MALException {
+        return transport.createEndpoint(localName, qosProperties, supplements);
+    }
+
+    long resultTimeoutMillis() {
+        return ((SPPBinding) transport.getBinding()).resultTimeoutMillis();
     }
 
     /**
@@ -97,7 +110,7 @@ final class LoopbackSPPTransport extends SPPBaseTransport {
     }
 
     @Override
-    protected LinkDriver createLinkDriver() {
+    public LinkDriver createLinkDriver() {
         return new LinkDriver() {
             @Override
             public String protocol() {
@@ -127,26 +140,25 @@ final class LoopbackSPPTransport extends SPPBaseTransport {
     }
 
     @Override
-    protected int apidQualifierOf(final Link source) {
+    public int apidQualifierOf(final Link source, final int configured) {
         return qualifier;
     }
 
     @Override
-    protected String getLocalName(final String localName, final Map properties) {
-        // The base names an endpoint "<qualifier>/<apid>/<subId>"; the
+    public String routingName(final String standard) {
+        // The binding names an endpoint "<qualifier>/<apid>/<subId>"; the
         // qualifier is this transport's address, so the routing name is the rest.
-        final String full = super.getLocalName(localName, properties);
-        return full.substring(full.indexOf('/') + 1);
+        return standard.substring(standard.indexOf('/') + 1);
     }
 
     @Override
-    public String getRoutingPart(final String uriValue) {
+    public String routingPart(final String uriValue, final String standard) {
         final String afterProtocol = uriValue.substring(uriValue.indexOf(':') + 1);
         return afterProtocol.substring(afterProtocol.indexOf('/') + 1);
     }
 
     @Override
-    protected String createTransportAddress() throws MALException {
+    public String address() {
         return Integer.toString(qualifier);
     }
 
@@ -170,7 +182,7 @@ final class LoopbackSPPTransport extends SPPBaseTransport {
 
         @Override
         public void send(final ByteBuffer frame) throws MALException {
-            for (final ByteBuffer buffer : packets(frame)) {
+            for (final ByteBuffer buffer : SPPBinding.packets(frame)) {
                 final byte[] packet = new byte[buffer.remaining()];
                 buffer.duplicate().get(packet);
                 packetsSent.incrementAndGet();

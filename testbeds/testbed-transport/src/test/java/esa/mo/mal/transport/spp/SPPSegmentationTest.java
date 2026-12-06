@@ -127,7 +127,7 @@ public class SPPSegmentationTest {
 
     /**
      * Segments a message and splits the stream into packets by their length
-     * field, as a link driver does with {@link SPPBaseTransport#packets}.
+     * field, as a link driver does with {@link SPPBinding#packets}.
      */
     private static List<byte[]> segment(final byte[] hdrBuf, final byte[] body,
             final SPPSourceSequenceCounter counter) throws Exception {
@@ -136,7 +136,7 @@ public class SPPSegmentationTest {
             SPPMessage.writeSegments(hdrBuf, body, SEGMENT_SIZE - (hdrBuf.length - 6), counter, out);
         }
         final List<byte[]> packets = new ArrayList<>();
-        for (final ByteBuffer packet : SPPBaseTransport.packets(ByteBuffer.wrap(out.toByteArray()))) {
+        for (final ByteBuffer packet : SPPBinding.packets(ByteBuffer.wrap(out.toByteArray()))) {
             final byte[] bytes = new byte[packet.remaining()];
             packet.get(bytes);
             packets.add(bytes);
@@ -158,10 +158,10 @@ public class SPPSegmentationTest {
                     System.arraycopy(b, 0, joined, a.length, b.length);
                     return joined;
                 });
-        assertEquals(packets.size(), SPPBaseTransport.packets(ByteBuffer.wrap(stream)).size());
+        assertEquals(packets.size(), SPPBinding.packets(ByteBuffer.wrap(stream)).size());
         for (final int cut : new int[]{1, 3, stream.length - 2}) {
             try {
-                SPPBaseTransport.packets(ByteBuffer.wrap(stream, 0, stream.length - cut));
+                SPPBinding.packets(ByteBuffer.wrap(stream, 0, stream.length - cut));
                 fail("a frame cut by " + cut + " bytes must be rejected");
             } catch (MALException expected) {
                 assertTrue(expected.getMessage().startsWith("Truncated"));
@@ -410,28 +410,28 @@ public class SPPSegmentationTest {
     }
 
     private static long reassemblyTimeout(final Map<String, String> properties) throws MALException {
-        return SPPBaseTransport.millisProperty(properties, SPPBaseTransport.REASSEMBLY_TIMEOUT_PROPERTY,
-                SPPBaseTransport.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS);
+        return SPPBinding.millisProperty(properties, SPPBinding.REASSEMBLY_TIMEOUT_PROPERTY,
+                SPPBinding.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS);
     }
 
     @Test
     public void theReassemblyTimeoutDefaultsWhenNotSet() throws Exception {
-        assertEquals(SPPBaseTransport.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS,
-                SPPBaseTransport.millisProperty(null, SPPBaseTransport.REASSEMBLY_TIMEOUT_PROPERTY, SPPBaseTransport.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS));
+        assertEquals(SPPBinding.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS,
+                SPPBinding.millisProperty(null, SPPBinding.REASSEMBLY_TIMEOUT_PROPERTY, SPPBinding.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS));
         final Map<String, String> properties = new HashMap<>();
-        assertEquals(SPPBaseTransport.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS,
+        assertEquals(SPPBinding.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS,
                 reassemblyTimeout(properties));
-        properties.put(SPPBaseTransport.REASSEMBLY_TIMEOUT_PROPERTY, " ");
-        assertEquals(SPPBaseTransport.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS,
+        properties.put(SPPBinding.REASSEMBLY_TIMEOUT_PROPERTY, " ");
+        assertEquals(SPPBinding.DEFAULT_REASSEMBLY_TIMEOUT_MILLIS,
                 reassemblyTimeout(properties));
-        properties.put(SPPBaseTransport.REASSEMBLY_TIMEOUT_PROPERTY, "1500");
+        properties.put(SPPBinding.REASSEMBLY_TIMEOUT_PROPERTY, "1500");
         assertEquals(1500, reassemblyTimeout(properties));
-        properties.put(SPPBaseTransport.REASSEMBLY_TIMEOUT_PROPERTY, "soon");
+        properties.put(SPPBinding.REASSEMBLY_TIMEOUT_PROPERTY, "soon");
         try {
             reassemblyTimeout(properties);
             fail("an invalid value is rejected");
         } catch (MALException expected) {
-            assertTrue(expected.getMessage().contains(SPPBaseTransport.REASSEMBLY_TIMEOUT_PROPERTY));
+            assertTrue(expected.getMessage().contains(SPPBinding.REASSEMBLY_TIMEOUT_PROPERTY));
         }
     }
 }

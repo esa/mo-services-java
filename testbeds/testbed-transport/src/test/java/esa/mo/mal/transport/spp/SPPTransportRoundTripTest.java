@@ -126,8 +126,8 @@ public class SPPTransportRoundTripTest {
     private LoopbackSPPTransport transport(final int apid, final Map<String, String> extra)
             throws MALException {
         final Map<String, String> properties = new HashMap<>(extra);
-        properties.put(SPPBaseTransport.APID_QUALIFIER_PROPERTY, Integer.toString(QUALIFIER));
-        properties.put(SPPBaseTransport.APID_PROPERTY, Integer.toString(apid));
+        properties.put(SPPBinding.APID_QUALIFIER_PROPERTY, Integer.toString(QUALIFIER));
+        properties.put(SPPBinding.APID_PROPERTY, Integer.toString(apid));
         final SPPConfiguration configuration = new SPPConfiguration(true, SEGMENT_SIZE,
                 true, true, false, true, false, false, false, true);
         final LoopbackSPPTransport transport = new LoopbackSPPTransport(configuration,
@@ -270,10 +270,10 @@ public class SPPTransportRoundTripTest {
 
     @Test
     public void theResultTimeoutIsASettingWithADefault() throws Exception {
-        assertEquals(SPPBaseTransport.DEFAULT_RESULT_TIMEOUT_MILLIS,
+        assertEquals(SPPBinding.DEFAULT_RESULT_TIMEOUT_MILLIS,
                 transport(103, Collections.emptyMap()).resultTimeoutMillis());
         final Map<String, String> set = new HashMap<>();
-        set.put(SPPBaseTransport.RESULT_TIMEOUT_PROPERTY, "2500");
+        set.put(SPPBinding.RESULT_TIMEOUT_PROPERTY, "2500");
         assertEquals(2500, transport(104, set).resultTimeoutMillis());
     }
 

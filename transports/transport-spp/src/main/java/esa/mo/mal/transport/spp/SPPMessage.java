@@ -23,7 +23,7 @@ package esa.mo.mal.transport.spp;
 import esa.mo.mal.encoder.binary.fixed.FixedBinaryElementOutputStream;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.LOGGER;
+import static esa.mo.mal.transport.spp.SPPBinding.LOGGER;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;

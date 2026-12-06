@@ -21,9 +21,11 @@
 package esa.mo.mal.transport.spp;
 
 import esa.mo.mal.impl.transport.ChainChannel;
-import esa.mo.mal.impl.transport.Endpoint;
+import esa.mo.mal.impl.transport.MessageFactory;
 import esa.mo.mal.impl.transport.PeerChannels;
-import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.TransportAddressing;
+import esa.mo.mal.impl.transport.TransportBinding;
+import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
@@ -39,26 +41,17 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALHelper;
-import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
 import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
-import org.ccsds.moims.mo.mal.structures.Blob;
-import org.ccsds.moims.mo.mal.structures.InteractionType;
-import org.ccsds.moims.mo.mal.structures.NamedValueList;
-import org.ccsds.moims.mo.mal.structures.QoSLevel;
-import org.ccsds.moims.mo.mal.structures.UInteger;
-import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
-import org.ccsds.moims.mo.mal.transport.MALTransportFactory;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
-import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
 
 /**
- * The MAL Space Packet binding over transport chains. A concrete transport
- * supplies the {@link LinkDriver} that carries the Space Packets
- * ({@link #createLinkDriver()}) and its addressing (the transport address and,
- * if it differs from the configured one, the APID qualifier of received
- * packets).
+ * The binding of the MAL to Space Packets. A concrete transport supplies an
+ * {@link SPPLinkLayer}: the link driver that carries the Space Packets and its
+ * addressing (the transport address and, where it differs from the
+ * binding's, the APID qualifier of received packets and the naming of
+ * endpoints).
  *
  * <p>
  * The link driver's contract: each frame sent on a link holds the Space
@@ -70,7 +63,7 @@ import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
  * The chain settings of {@link ChainSettings} apply under the prefix
  * {@value #CHAIN_PROPERTY_PREFIX}.
  */
-public abstract class SPPBaseTransport extends Transport {
+public final class SPPBinding implements TransportBinding {
 
     /**
      * Logger
@@ -116,17 +109,24 @@ public abstract class SPPBaseTransport extends Transport {
      */
     public static final String CHAIN_PROPERTY_PREFIX = "org.ccsds.moims.mo.malspp.";
 
-    protected final SPPConfiguration defaultConfiguration;
-    protected final SPPURIRepresentation uriRep;
-    protected final SPPSourceSequenceCounterSimple ssc;
-    protected final int defaultApidQualifier;
-    protected final int defaultApid;
-    protected final Map<QualifiedApid, SPPConfiguration> apidConfigurations = new HashMap<>();
-    protected final Map<QualifiedApid, Map<Long, SPPSegmentsHandler>> segmentHandlers = new HashMap<>();
+    private final SPPConfiguration defaultConfiguration;
+    private final SPPURIRepresentation uriRep;
+    private final SPPSourceSequenceCounterSimple ssc;
+    private final int defaultApidQualifier;
+    private final int defaultApid;
+    private final Map<QualifiedApid, SPPConfiguration> apidConfigurations = new HashMap<>();
+    private final Map<QualifiedApid, Map<Long, SPPSegmentsHandler>> segmentHandlers = new HashMap<>();
+    private final String protocolDelim;
+    private final char serviceDelim;
+    private final char routingDelim;
+    private final boolean supportsRouting;
+    private final SPPLinkLayer linkLayer;
     /**
-     * The stream factory used for encoding and decoding message headers.
+     * The stream factory configured for message headers, or null to use the
+     * transport's own.
      */
-    private final MALElementStreamFactory hdrStreamFactory;
+    private final MALElementStreamFactory configuredHeaderFactory;
+    private TransportContext context;
     private final AtomicInteger uniqueIdGenerator = new AtomicInteger(0);
     private final long reassemblyTimeoutNanos;
     private final long resultTimeoutMillis;
@@ -134,21 +134,29 @@ public abstract class SPPBaseTransport extends Transport {
     private PeerChannels chainChannels;
     private long lastExpirySweepNanos = System.nanoTime();
 
-    /*
-   * Constructor.
-   *
-   * @param protocol The protocol string.
-   * @param factory The factory that created us.
-   * @param properties The QoS properties.
-   * @throws MALException On error.
+    /**
+     * Constructor.
+     *
+     * @param configuration The SPP configuration.
+     * @param uriRep The URI representation.
+     * @param ssc The source sequence counter.
+     * @param protocolDelim The delimiter between the protocol and the address.
+     * @param serviceDelim The delimiter before the routing part.
+     * @param routingDelim The delimiter of a routed URI.
+     * @param supportsRouting True if the naming supports routing.
+     * @param properties The transport's properties.
+     * @param linkLayer The link layer of the concrete transport.
+     * @throws MALException If a property has an invalid value.
      */
-    public SPPBaseTransport(SPPConfiguration configuration, SPPURIRepresentation uriRep,
-            SPPSourceSequenceCounterSimple ssc, String protocol, String protocolDelim,
-            char serviceDelim, char routingDelim, boolean supportsRouting,
-            MALTransportFactory factory, Map properties) throws MALException {
-        super(protocol, protocolDelim, serviceDelim, routingDelim,
-                supportsRouting, properties);
-
+    public SPPBinding(final SPPConfiguration configuration, final SPPURIRepresentation uriRep,
+            final SPPSourceSequenceCounterSimple ssc, final String protocolDelim,
+            final char serviceDelim, final char routingDelim, final boolean supportsRouting,
+            final Map properties, final SPPLinkLayer linkLayer) throws MALException {
+        this.protocolDelim = protocolDelim;
+        this.serviceDelim = serviceDelim;
+        this.routingDelim = routingDelim;
+        this.supportsRouting = supportsRouting;
+        this.linkLayer = linkLayer;
         this.defaultConfiguration = configuration;
         this.uriRep = uriRep;
         this.ssc = ssc;
@@ -175,37 +183,59 @@ public abstract class SPPBaseTransport extends Transport {
                 DEFAULT_RESULT_TIMEOUT_MILLIS);
         this.chainSettings = ChainSettings.parse(properties, CHAIN_PROPERTY_PREFIX);
 
-        MALElementStreamFactory lsf = super.getStreamFactory();
-
+        MALElementStreamFactory lsf = null;
         try {
             lsf = MALElementStreamFactory.newFactory("malspp_header", properties);
         } catch (MALException ex) {
             // body and header should be the same encoder then
             LOGGER.info("No separate stream encoder configured for SPP header");
         }
-
-        hdrStreamFactory = lsf;
+        configuredHeaderFactory = lsf;
     }
 
     @Override
-    public void init() throws MALException {
-        super.init();
-        synchronized (this) {
-            chainChannels = new PeerChannels(this, createLinkDriver(), chainSettings,
-                    this::decodeReceived);
-            chainChannels.start();
-        }
-        LOGGER.log(Level.INFO, "SPP transport using transport chains ({0})", chainSettings.describe());
+    public String protocolDelimiter() {
+        return protocolDelim;
     }
 
-    /**
-     * Creates the link driver that carries this transport's Space Packets.
-     * Called once, by {@link #init()}.
-     *
-     * @return The driver, not yet receiving.
-     * @throws MALException If the driver cannot be created.
-     */
-    protected abstract LinkDriver createLinkDriver() throws MALException;
+    @Override
+    public char serviceDelimiter() {
+        return serviceDelim;
+    }
+
+    @Override
+    public char routingDelimiter() {
+        return routingDelim;
+    }
+
+    @Override
+    public boolean supportsRouting() {
+        return supportsRouting;
+    }
+
+    @Override
+    public void open(final TransportContext transportContext) throws MALException {
+        this.context = transportContext;
+        synchronized (this) {
+            chainChannels = new PeerChannels(transportContext, linkLayer.createLinkDriver(),
+                    chainSettings, this::decodeReceived);
+        }
+    }
+
+    @Override
+    public String address() throws MALException {
+        return linkLayer.address();
+    }
+
+    @Override
+    public void start() throws MALException {
+        final PeerChannels channels;
+        synchronized (this) {
+            channels = chainChannels;
+        }
+        channels.start();
+        LOGGER.log(Level.INFO, "SPP transport using transport chains ({0})", chainSettings.describe());
+    }
 
     @Override
     public void close() throws MALException {
@@ -217,11 +247,10 @@ public abstract class SPPBaseTransport extends Transport {
         if (channels != null) {
             channels.close();
         }
-        super.close();
     }
 
     @Override
-    protected ChainChannel openChannel(final MALMessageHeader msgHeader,
+    public ChainChannel connect(final MALMessageHeader msgHeader,
             final String remoteRootURI) throws MALException {
         final PeerChannels channels = chainChannels;
         if (channels == null) {
@@ -261,14 +290,15 @@ public abstract class SPPBaseTransport extends Transport {
     }
 
     /**
-     * Returns the APID qualifier of the packets received on a link. By default
-     * the configured qualifier ({@value #APID_QUALIFIER_PROPERTY}).
+     * Returns the APID qualifier of the packets received on a link: the link
+     * layer's, by default the configured qualifier
+     * ({@value #APID_QUALIFIER_PROPERTY}).
      *
      * @param source The link.
      * @return The qualifier.
      */
-    protected int apidQualifierOf(final Link source) {
-        return defaultApidQualifier;
+    private int apidQualifierOf(final Link source) {
+        return linkLayer.apidQualifierOf(source, defaultApidQualifier);
     }
 
     /**
@@ -300,38 +330,7 @@ public abstract class SPPBaseTransport extends Transport {
     }
 
     @Override
-    public MALBrokerBinding createBroker(final String localName,
-            final Blob authenticationId, final QoSLevel[] expectedQos,
-            final UInteger priorityLevelNumber, final Map defaultQoSProperties)
-            throws MALException {
-        // not support by SPP transport
-        return null;
-    }
-
-    @Override
-    public MALBrokerBinding createBroker(final MALEndpoint endpoint,
-            final Blob authenticationId, final QoSLevel[] qosLevels,
-            final UInteger priorities, final Map properties)
-            throws MALException {
-        // not support by SPP transport
-        return null;
-    }
-
-    @Override
-    public boolean isSupportedInteractionType(final InteractionType type) {
-        // Supports all IPs except Pub Sub
-        return InteractionType.PUBSUB.getValue() != type.getValue();
-    }
-
-    @Override
-    public boolean isSupportedQoSLevel(final QoSLevel qos) {
-        // The transport only supports BESTEFFORT in reality but
-        // this is only a test transport so we say it supports all
-        return true;
-    }
-
-    @Override
-    protected String getLocalName(String localName, final java.util.Map properties) {
+    public String localName(final String localName, final java.util.Map properties) {
         StringBuilder buf = new StringBuilder();
 
         int a = defaultApid;
@@ -358,7 +357,7 @@ public abstract class SPPBaseTransport extends Transport {
             buf.append(Math.abs((byte) getNextSubId(aq, a)));
         }
 
-        return buf.toString();
+        return linkLayer.routingName(buf.toString());
     }
 
     private int getNextSubId(long qualifier, int apid) {
@@ -366,18 +365,16 @@ public abstract class SPPBaseTransport extends Transport {
     }
 
     @Override
-    public String getRoutingPart(String uriValue) {
-        int iFirst = uriValue.indexOf(addressing.getProtocolDelim()) + 1;
-
-        return uriValue.substring(iFirst);
+    public String routingPart(final TransportAddressing addressing, final String uriValue) {
+        final int iFirst = uriValue.indexOf(protocolDelim) + 1;
+        return linkLayer.routingPart(uriValue, uriValue.substring(iFirst));
     }
 
     @Override
-    protected Endpoint internalCreateEndpoint(final String localName,
-            final String routingName, final Map properties, NamedValueList supplements) throws MALException {
-        return new SPPEndpoint(this, defaultConfiguration, defaultApidQualifier,
-                uriRep, ssc, localName, routingName,
-                addressing.getUriBase() + routingName, properties, supplements);
+    public MessageFactory messageFactory(final TransportContext transportContext,
+            final String localName, final String routingName, final Map properties) {
+        return new SPPMessageFactory(headerFactory(transportContext), defaultConfiguration,
+                defaultApidQualifier, uriRep, ssc, properties);
     }
 
     /**
@@ -386,13 +383,13 @@ public abstract class SPPBaseTransport extends Transport {
      * count.
      */
     @Override
-    protected byte[] encodeMessage(final String destinationRootURI,
+    public byte[] encode(final String destinationRootURI,
             final String destinationURI, final String targetURI,
             final TransportMessage msg) throws Exception {
         return msg.internalEncodeByteMessage();
     }
 
-    protected TransportMessage internalCreateMessage(final int apidQualifier, final int apid,
+    private TransportMessage internalCreateMessage(final int apidQualifier, final int apid,
             int sequenceFlags, final byte[] packet) throws MALException {
         if (sequenceFlags == 3) {
             SPPConfiguration configuration
@@ -401,9 +398,10 @@ public abstract class SPPBaseTransport extends Transport {
                 configuration = defaultConfiguration;
             }
 
+            final MALElementStreamFactory hdrStreamFactory = headerFactory(context);
             MALElementStreamFactory localBodyStreamFactory = hdrStreamFactory;
             if (!configuration.isFixedBody()) {
-                localBodyStreamFactory = getStreamFactory();
+                localBodyStreamFactory = context.getStreamFactory();
             }
 
             // need to decode in two stages, first message header
@@ -418,9 +416,10 @@ public abstract class SPPBaseTransport extends Transport {
                 LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(dummyMessage.getHeader(), localBodyStreamFactory, enc);
 
                 return new SPPMessage(hdrStreamFactory, configuration, null,
-                        (MALMessageHeader) dummyMessage.getHeader(), lazyBody, localBodyStreamFactory, qosProperties);
+                        (MALMessageHeader) dummyMessage.getHeader(), lazyBody, localBodyStreamFactory,
+                        context.getProperties());
             } catch (MALException ex) {
-                returnErrorMessage(dummyMessage.getHeader(),
+                context.returnError(dummyMessage.getHeader(),
                         MALHelper.INTERNAL_ERROR_NUMBER,
                         "The message body could not be decoded. The message will be discarded!");
 
@@ -503,13 +502,13 @@ public abstract class SPPBaseTransport extends Transport {
      * @return The offset of the packet's body part.
      * @throws MALException If the header cannot be decoded.
      */
-    protected int internalDecodeHeaderLength(final int apidQualifier, final int apid,
+    private int internalDecodeHeaderLength(final int apidQualifier, final int apid,
             final byte[] packet) throws MALException {
         SPPConfiguration configuration = apidConfigurations.get(new QualifiedApid(apidQualifier, apid));
         if (configuration == null) {
             configuration = defaultConfiguration;
         }
-        return SPPMessageHeader.encodedLength(hdrStreamFactory, configuration,
+        return SPPMessageHeader.encodedLength(headerFactory(context), configuration,
                 apidQualifier, uriRep, packet);
     }
 
@@ -537,16 +536,20 @@ public abstract class SPPBaseTransport extends Transport {
         }
     }
 
+    @Override
+    public long resultTimeoutMillis(final long deliveryTimeoutMillis) {
+        return resultTimeoutMillis;
+    }
+
     /**
      * @return The time a send waits for its packets to be written, in
      * milliseconds; zero or less waits without limit.
      */
-    @Override
-    protected long resultTimeoutMillis() {
+    long resultTimeoutMillis() {
         return resultTimeoutMillis;
     }
 
-    protected SPPMessage internalDecodeMessageHeader(final int apidQualifier,
+    private SPPMessage internalDecodeMessageHeader(final int apidQualifier,
             final int apid, final byte[] packet) throws MALException {
         SPPConfiguration configuration = apidConfigurations.get(new QualifiedApid(apidQualifier, apid));
         if (configuration == null) {
@@ -554,6 +557,7 @@ public abstract class SPPBaseTransport extends Transport {
         }
 
         // need to decode in two stages, first message header
+        final MALElementStreamFactory hdrStreamFactory = headerFactory(context);
         final ByteArrayInputStream bais = new ByteArrayInputStream(packet);
         final MALElementInputStream enc = hdrStreamFactory.createInputStream(bais);
 
@@ -562,11 +566,16 @@ public abstract class SPPBaseTransport extends Transport {
         LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, hdrStreamFactory, enc);
 
         return new SPPMessage(hdrStreamFactory, configuration, null,
-                (MALMessageHeader) header, lazyBody, hdrStreamFactory, qosProperties);
+                (MALMessageHeader) header, lazyBody, hdrStreamFactory, context.getProperties());
     }
 
-    protected MALElementStreamFactory getHeaderStreamFactory() {
-        return hdrStreamFactory;
+    /**
+     * @return The stream factory of message headers: the one configured for
+     * them, or the transport's own.
+     */
+    private MALElementStreamFactory headerFactory(final TransportContext transportContext) {
+        return (configuredHeaderFactory != null) ? configuredHeaderFactory
+                : transportContext.getStreamFactory();
     }
 
     public static class QualifiedApid {

@@ -20,7 +20,7 @@
  */
 package esa.mo.mal.transport.spp;
 
-import static esa.mo.mal.transport.spp.SPPBaseTransport.LOGGER;
+import static esa.mo.mal.transport.spp.SPPBinding.LOGGER;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HashMap;

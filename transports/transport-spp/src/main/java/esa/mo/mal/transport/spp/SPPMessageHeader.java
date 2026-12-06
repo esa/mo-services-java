@@ -24,7 +24,7 @@ import esa.mo.mal.encoder.binary.fixed.FixedBinaryDecoder;
 import esa.mo.mal.encoder.binary.fixed.FixedBinaryEncoder;
 import esa.mo.mal.encoder.binary.variable.VariableBinaryDecoder;
 import esa.mo.mal.encoder.binary.variable.VariableBinaryEncoder;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.LOGGER;
+import static esa.mo.mal.transport.spp.SPPBinding.LOGGER;
 import java.io.ByteArrayInputStream;
 import java.util.Date;
 import java.util.logging.Level;

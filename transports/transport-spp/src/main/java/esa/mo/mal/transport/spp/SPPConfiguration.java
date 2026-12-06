@@ -20,14 +20,14 @@
  */
 package esa.mo.mal.transport.spp;
 
-import static esa.mo.mal.transport.spp.SPPBaseTransport.AUTHENTICATION_ID_FLAG;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.DOMAIN_FLAG;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.ENCODE_BODY_FIXED;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.NETWORK_ZONE_FLAG;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.PRIORITY_FLAG;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.SEGMENT_MAX_SIZE_PROPERTY;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.SESSION_NAME_FLAG;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.TIMESTAMP_FLAG;
+import static esa.mo.mal.transport.spp.SPPBinding.AUTHENTICATION_ID_FLAG;
+import static esa.mo.mal.transport.spp.SPPBinding.DOMAIN_FLAG;
+import static esa.mo.mal.transport.spp.SPPBinding.ENCODE_BODY_FIXED;
+import static esa.mo.mal.transport.spp.SPPBinding.NETWORK_ZONE_FLAG;
+import static esa.mo.mal.transport.spp.SPPBinding.PRIORITY_FLAG;
+import static esa.mo.mal.transport.spp.SPPBinding.SEGMENT_MAX_SIZE_PROPERTY;
+import static esa.mo.mal.transport.spp.SPPBinding.SESSION_NAME_FLAG;
+import static esa.mo.mal.transport.spp.SPPBinding.TIMESTAMP_FLAG;
 import java.util.Map;
 
 /**

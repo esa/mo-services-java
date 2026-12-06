@@ -20,30 +20,28 @@
  */
 package esa.mo.mal.transport.spp;
 
-import esa.mo.mal.impl.transport.Endpoint;
-import esa.mo.mal.impl.transport.Transport;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.APID_QUALIFIER_PROPERTY;
-import static esa.mo.mal.transport.spp.SPPBaseTransport.IS_TC_PACKET_PROPERTY;
+import esa.mo.mal.impl.transport.MessageFactory;
+import esa.mo.mal.impl.transport.TransportMessage;
+import static esa.mo.mal.transport.spp.SPPBinding.APID_QUALIFIER_PROPERTY;
+import static esa.mo.mal.transport.spp.SPPBinding.IS_TC_PACKET_PROPERTY;
 import java.util.HashMap;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALInteractionException;
-import org.ccsds.moims.mo.mal.structures.Blob;
+import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
 import org.ccsds.moims.mo.mal.structures.Identifier;
 import org.ccsds.moims.mo.mal.structures.InteractionType;
-import org.ccsds.moims.mo.mal.structures.NamedValueList;
-import org.ccsds.moims.mo.mal.structures.Time;
-import org.ccsds.moims.mo.mal.structures.UOctet;
-import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.structures.UShort;
-import org.ccsds.moims.mo.mal.transport.MALMessage;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
 /**
- * The SPP transport {@link Endpoint} implementation.
+ * Creates the messages of one SPP endpoint: an SPP header, configured by the
+ * endpoint's properties (APID qualifier, packet type, segmentation) and each
+ * message's QoS properties, and a segment counter per interaction.
  */
-public class SPPEndpoint extends Endpoint {
+final class SPPMessageFactory implements MessageFactory {
 
+    private final MALElementStreamFactory hdrStreamFactory;
     private final SPPConfiguration configuration;
     private final int apidQualifier;
     private final Boolean forceTC;
@@ -51,151 +49,62 @@ public class SPPEndpoint extends Endpoint {
     private final SPPSourceSequenceCounter ssCounter;
     private final Map<SegmentIndex, SPPSegmentCounter> segmentCounterMap = new HashMap<>();
 
-    public SPPEndpoint(Transport transport,
-            SPPConfiguration configuration,
-            int apidQualifier,
-            SPPURIRepresentation uriRep,
-            SPPSourceSequenceCounter ssCounter,
-            String localName,
-            String routingName,
-            String uri,
-            final Map properties) {
-        this(transport, configuration, apidQualifier, uriRep, ssCounter, localName,
-                routingName, uri, properties, new NamedValueList());
-    }
-
     /**
-     * Constructor.
-     *
-     * @param transport The transport.
-     * @param configuration The default SPP configuration.
-     * @param apidQualifier The default APID qualifier.
+     * @param hdrStreamFactory The header stream factory of the transport.
+     * @param configuration The transport's SPP configuration.
+     * @param apidQualifier The transport's APID qualifier.
      * @param uriRep The URI representation.
      * @param ssCounter The source sequence counter.
-     * @param localName The local name of the endpoint.
-     * @param routingName The routing name of the endpoint.
-     * @param uri The URI of the endpoint.
-     * @param properties The endpoint properties.
-     * @param supplements The endpoint's supplements, added to every message it
-     * creates; may be null.
+     * @param properties The endpoint's properties.
      */
-    public SPPEndpoint(Transport transport,
-            SPPConfiguration configuration,
-            int apidQualifier,
-            SPPURIRepresentation uriRep,
-            SPPSourceSequenceCounter ssCounter,
-            String localName,
-            String routingName,
-            String uri,
-            final Map properties,
-            final NamedValueList supplements) {
-        super(transport, localName, routingName, uri, supplements);
-
+    SPPMessageFactory(final MALElementStreamFactory hdrStreamFactory,
+            final SPPConfiguration configuration, final int apidQualifier,
+            final SPPURIRepresentation uriRep, final SPPSourceSequenceCounter ssCounter,
+            final Map properties) {
+        this.hdrStreamFactory = hdrStreamFactory;
         this.configuration = new SPPConfiguration(configuration, properties);
-
         int aq = apidQualifier;
-        // decode configuration
+        Boolean tc = null;
         if (properties != null) {
-//      if (properties.containsKey("org.ccsds.moims.mo.malspp.apid"))
-//      {
-//        a = Integer.parseInt(properties.get("org.ccsds.moims.mo.malspp.apid").toString());
-//      }
             if (properties.containsKey(APID_QUALIFIER_PROPERTY)) {
                 aq = Integer.parseInt(properties.get(APID_QUALIFIER_PROPERTY).toString());
             }
-
             if (properties.containsKey(IS_TC_PACKET_PROPERTY)) {
-                forceTC = Boolean.parseBoolean(properties.get(IS_TC_PACKET_PROPERTY).toString());
-            } else {
-                forceTC = null;
+                tc = Boolean.parseBoolean(properties.get(IS_TC_PACKET_PROPERTY).toString());
             }
-        } else {
-            forceTC = null;
         }
-
         this.apidQualifier = aq;
+        this.forceTC = tc;
         this.uriRep = uriRep;
         this.ssCounter = ssCounter;
     }
 
     @Override
-    public MALMessage createMessage(final Blob authenticationId,
-            final URI uriTo,
-            final Time timestamp,
-            final InteractionType interactionType,
-            final UOctet interactionStage,
-            final Long transactionId,
-            final UShort serviceArea,
-            final UShort service,
-            final UShort operation,
-            final UOctet serviceVersion,
-            final Boolean isErrorMessage,
-            final NamedValueList supplements,
-            final Map qosProperties,
+    public MALMessageHeader header(final MALMessageHeader h, final Map qosProperties) {
+        return new SPPMessageHeader(hdrStreamFactory,
+                new SPPConfiguration(configuration, qosProperties),
+                forceTC, apidQualifier, uriRep, ssCounter,
+                h.getFrom(), h.getAuthenticationId(), h.getTo(), h.getTimestamp(),
+                h.getInteractionType(), h.getInteractionStage(), h.getTransactionId(),
+                h.getServiceArea(), h.getService(), h.getOperation(), h.getAreaVersion(),
+                h.getIsErrorMessage(), h.getSupplements());
+    }
+
+    @Override
+    public TransportMessage message(final MALMessageHeader header,
+            final MALElementStreamFactory encFactory, final Map qosProperties,
             final Object... body) throws MALException {
         try {
-            SPPMessageHeader hdr = (SPPMessageHeader) createMessageHeader(
-                    getURI(),
-                    authenticationId,
-                    uriTo,
-                    timestamp,
-                    interactionType,
-                    interactionStage,
-                    transactionId,
-                    serviceArea,
-                    service,
-                    operation,
-                    serviceVersion,
-                    isErrorMessage,
-                    supplements,
-                    qosProperties);
-
-            return new SPPMessage(((SPPBaseTransport) transport).getHeaderStreamFactory(),
-                    hdr.getConfiguration(),
-                    getMessageSegmentCounter(hdr),
-                    hdr, qosProperties, transport.getStreamFactory(), body);
+            return new SPPMessage(hdrStreamFactory,
+                    ((SPPMessageHeader) header).getConfiguration(),
+                    getMessageSegmentCounter(header),
+                    header, qosProperties, encFactory, body);
         } catch (MALInteractionException ex) {
             throw new MALException("Error creating message", ex);
         }
     }
 
-    @Override
-    public MALMessageHeader createMessageHeader(URI uriFrom,
-            Blob authenticationId,
-            URI uriTo,
-            Time timestamp,
-            InteractionType interactionType,
-            UOctet interactionStage,
-            Long transactionId,
-            UShort serviceArea,
-            UShort service,
-            UShort operation,
-            UOctet serviceVersion,
-            Boolean isErrorMessage,
-            NamedValueList supplements,
-            Map qosProperties) {
-        return new SPPMessageHeader(
-                ((SPPBaseTransport) transport).getHeaderStreamFactory(),
-                new SPPConfiguration(configuration, qosProperties),
-                forceTC, apidQualifier, uriRep, ssCounter,
-                new Identifier(getURI().getValue()),
-                authenticationId,
-                new Identifier(uriTo.getValue()),
-                timestamp,
-                interactionType,
-                interactionStage,
-                transactionId,
-                serviceArea,
-                service,
-                operation,
-                serviceVersion,
-                isErrorMessage,
-                // The endpoint's supplements plus the message's, as for the
-                // other transports.
-                messageSupplements(supplements));
-    }
-
-    private SPPSegmentCounter getMessageSegmentCounter(MALMessageHeader hdr) {
+    private synchronized SPPSegmentCounter getMessageSegmentCounter(MALMessageHeader hdr) {
         SegmentIndex idx = new SegmentIndex(hdr);
 
         SPPSegmentCounter cnt = segmentCounterMap.get(idx);
