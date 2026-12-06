@@ -676,15 +676,17 @@ Module layout
 -------------
 
 * **api-mal** — the new transport and stage **interfaces** (`LinkDriver`,
-  `Link`, `Stage`, `Exchange`, capability descriptor, encoding-selection
-  strategy, tap/observer).
+  `Link`, `Stage`, `Exchange`, capability descriptor). The encoding-selection
+  strategy and the tap/observer interface of this design are not built yet.
 * **mal-impl** — the **framework implementation**: the chain builder, the
   default stages and ordered egress (`esa.mo.mal.impl.transport.chain`), and the
-  MAL-facing side of every transport — endpoints, addressing, the channel to
-  each peer, dispatch and error replies (`esa.mo.mal.impl.transport`).
-* **transport-\*** — the concrete transports stay as **separate modules**, now
-  implementing the small interfaces and composed into the chain, depending on
-  api-mal/mal-impl instead of the deleted `transport-generic`.
+  one MAL transport, `ChainTransport`, with its parts — endpoints, addressing,
+  the channel to each peer, dispatch and error replies, and the channel
+  strategies `PeerChannels` and `DuplexChannels` (`esa.mo.mal.impl.transport`).
+* **transport-\*** — the concrete transports stay as **separate modules**, each
+  a `TransportBinding` (`TCPIPBinding`, `RMIBinding`, ...) with its link
+  driver, codec and message factory, depending on api-mal/mal-impl instead of
+  the deleted `transport-generic`.
 * **`transport-generic`** — deleted.
 
 Migration: replace the plumbing first
@@ -885,7 +887,9 @@ the `org.ccsds.moims.mo.mal.transport.gen.*` settings of the former generic
 layer.
 
 **The `MALEndpoint` facade.** The MAL-facing layer moved from
-`transport-generic` to `mal-impl` (`esa.mo.mal.impl.transport`): `Transport`
+`transport-generic` to `mal-impl` (`esa.mo.mal.impl.transport`), first as
+`Transport`, since replaced by `ChainTransport` and the bindings (see "One
+transport, assembled from parts"): `Transport`
 (endpoints, addressing, one channel per peer, dispatch per transaction, error
 replies), `Endpoint`, `TransportMessage` (formerly `GENMessage`) and the
 message bodies. A concrete transport supplies only the shape of its URIs, its
@@ -983,12 +987,67 @@ interval, which covers file systems that report no changes. An optional fixed
 address keeps a provider's URIs across restarts. The module's own text
 encoding (`esa.mo.mal.encoder.line`) no longer matched the encoding API and is
 removed; the string encoding (`encoding-string`) gives readable message files.
-The module is back in the build, with tests.
+The module is back in the build, with tests. Known limitation: a receiver
+starts reading its directory when its transport is initialised, before the
+application has created its endpoints and started their delivery, so a message
+waiting in the directory can be read in that interval and discarded (the
+endpoint reports "Discarding message"); the testbed's test of a message
+written before its receiver starts fails about once in ten runs because of it.
 
 **Testbeds.** The profiles that compared chain mode with the released path
 (`ESA_*_CHAIN`, `ESA_RMI_MIXED`) are removed: the standard profiles now run the
 chain. Compatibility with the released transports is tested between processes
 running the released and the current libraries.
+
+### One transport, assembled from parts (16.0)
+
+The MAL-facing layer described above was first kept as `Transport`, an
+abstract base class each transport extended, overriding its encoding, its
+address and the opening of a channel. In 16.0 it is replaced by one **final**
+MAL transport, `ChainTransport`, assembled from a **`TransportBinding`**: the
+part of a protocol that differs from one transport to another. A transport no
+longer extends anything; the core (sending and its errors, the channel kept per
+peer, dispatch of received messages, error replies) cannot be overridden.
+
+* **`ChainTransport`** implements `MALTransport` and owns the parts: the
+  endpoints (`EndpointRegistry`), the URI shape (`TransportAddressing`), the
+  encodings (`StreamFactories`), the channel kept per peer (`PeerTable`), the
+  dispatch of received messages per transaction (`InboundDispatcher`) and the
+  error replies (`ErrorReplyBuilder`). Brokers are the MAL layer's, as before.
+* **`TransportBinding`** — what a protocol supplies: its URI delimiters,
+  `open` (with the transport, as a `TransportContext`), its `address`, `start`,
+  `connect` (a `ChainChannel` to a peer), `encode`, `close`, and optionally its
+  routing (`route`), endpoint naming (`localName`, `routingPart`), result
+  timeout, supported interaction types and QoS levels, and a
+  **`MessageFactory`** per endpoint for protocols whose header carries more than
+  the MAL header (MAL/TCP, MAL/ZMTP, MAL/SPP).
+* **`TransportContext`** — what a binding and its parts are given: the
+  transport's properties, addressing and encodings, the entry point of received
+  messages (`receive`), error replies, and the reports of closed connections.
+* **Channel strategies** — `PeerChannels` for one-way links (one inbound chain;
+  one outgoing chain per peer) and `DuplexChannels` for duplex connections (one
+  chain per connection; replies over the connection a peer opened; a connection
+  closed when one of its frames cannot be decoded). HTTP keeps its own
+  (`HTTPChainChannels`), as it receives through an HTTP server and replies on
+  open HTTP responses.
+
+| Transport | Binding | Parts |
+|---|---|---|
+| TCP/IP | `TCPIPBinding` | `TCPIPLinkDriver` + `DuplexChannels`, `TCPIPMessageFactory` |
+| RMI | `RMIBinding` | `RMILinkDriver` + `PeerChannels` |
+| ZMTP | `ZMTPBinding` | `ZMTPLinkDriver` + `PeerChannels`, `ZMTPMessageFactory` |
+| SPP | `SPPBinding` | an `SPPLinkLayer` (link driver, address, APID qualifier), `SPPMessageFactory` |
+| file | `FileBinding` | `FileLinkDriver` + `PeerChannels` |
+| HTTP | `HTTPBinding` | `HTTPChainChannels`, HTTP server and client |
+
+The transport factories keep their names (`TCPIPTransportFactoryImpl` and the
+others) and return a `ChainTransport`, so configurations, and NMF, which names
+only the factories, are unchanged; every property keeps its name and default,
+and the wire is unchanged (the golden-bytes tests). A concrete SPP transport
+no longer extends the SPP transport: it supplies an `SPPLinkLayer`. The
+`Link` interface gains `isClosed()`, false by default. A new transport (for
+example over DTN) is a `LinkDriver`, a binding and, where its header needs one,
+a message factory.
 
 Testing and validation
 ----------------------
