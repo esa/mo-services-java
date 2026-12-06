@@ -66,7 +66,7 @@ public class HTTPXMLStreamListWriterTest {
     public void testAttributeList() throws Exception {
 
         AttributeList list = new AttributeList();
-        list.add(new Union(new Boolean(true)));
+        list.add(new Union(Boolean.valueOf(true)));
         list.add(new Identifier("Test"));
         list.add(new Union(Integer.MAX_VALUE));
 

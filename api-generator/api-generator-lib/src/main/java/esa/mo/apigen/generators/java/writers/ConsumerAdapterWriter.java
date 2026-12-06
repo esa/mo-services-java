@@ -440,9 +440,8 @@ public final class ConsumerAdapterWriter {
                         .append(") ").append(element).append(").get")
                         .append(field.getType().getName()).append("Value()");
             } else {
-                buf.append("(").append(JavaTypeName.of(model, field.getType()))
-                        .append(") body.getBodyElement(").append(index).append(", ")
-                        .append(JavaTypeName.expectedTypeOf(model, field.getType())).append(")");
+                buf.append(JavaTypeName.converted(model, field.getType(), "body.getBodyElement("
+                        + index + ", " + JavaTypeName.expectedTypeOf(model, field.getType()) + ")"));
             }
         }
         return buf.toString();

@@ -72,7 +72,8 @@ public class ZMTPMessage extends TransportMessage {
     public ZMTPMessage(final ZMTPHeaderStreamFactory hdrStreamFactory,
             MALMessageHeader header, Map qosProperties, MALElementStreamFactory encFactory,
             Object... body) throws MALInteractionException {
-        super(header, qosProperties, encFactory, body);
+        super(header, LazyMessageBody.createMessageBody(header, encFactory, body), encFactory,
+                qosProperties);
         this.hdrStreamFactory = hdrStreamFactory;
     }
 

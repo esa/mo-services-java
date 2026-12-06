@@ -419,12 +419,12 @@ public final class InsertedActivityDetails extends ActivityDetails {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        plan = (ObjectRef<Plan>) decoder.decodeElement(new ObjectRef<Plan>());
+        plan = ObjectRef.<Plan>cast(decoder.decodeElement(new ObjectRef<Plan>()));
         start = (Trigger) decoder.decodeNullableAbstractElement();
         end = (Trigger) decoder.decodeNullableAbstractElement();
-        activityDefinition = (ObjectRef<ActivityDefinition>) decoder.decodeElement(new ObjectRef<ActivityDefinition>());
+        activityDefinition = ObjectRef.<ActivityDefinition>cast(decoder.decodeElement(new ObjectRef<ActivityDefinition>()));
         argSpecs = (ArgSpecList) decoder.decodeNullableElement(new ArgSpecList());
-        user = (ObjectRef<PlanningUser>) decoder.decodeElement(new ObjectRef<PlanningUser>());
+        user = ObjectRef.<PlanningUser>cast(decoder.decodeElement(new ObjectRef<PlanningUser>()));
         constraints = (Constraint) decoder.decodeNullableAbstractElement();
         effects = (EffectList) decoder.decodeNullableElement(new EffectList());
         subPlan = decoder.decodeNullableIdentifier();

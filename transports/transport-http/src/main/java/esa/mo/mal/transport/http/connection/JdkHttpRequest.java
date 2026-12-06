@@ -23,8 +23,8 @@ package esa.mo.mal.transport.http.connection;
 import esa.mo.mal.transport.http.HTTPTransport;
 import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
 import esa.mo.mal.transport.http.api.IHttpRequest;
-import static esa.mo.mal.transport.http.api.IPostClient.EMPTY_STRING_PLACEHOLDER;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.UriHelper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsExchange;
@@ -82,7 +82,7 @@ public class JdkHttpRequest implements IHttpRequest {
         String headerValue = httpExchange.getRequestHeaders().getFirst(headerName);
         // A header carrying no value is left out by this transport, and older
         // versions of it sent a placeholder instead. Both mean an empty value.
-        if (headerValue == null || headerValue.equals(EMPTY_STRING_PLACEHOLDER)) {
+        if (MALHttpHeaders.carriesNoValue(headerValue)) {
             HTTPTransport.RLOGGER.log(Level.FINE, "Header not set: {0}", headerName);
             headerValue = "";
         }

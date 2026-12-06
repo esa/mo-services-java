@@ -49,8 +49,8 @@ import org.ccsds.moims.mo.mal.transport.*;
 public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
 
     private final List<MALBrokerBindingImpl> brokers = new LinkedList<>();
-    private final Map<String, Map<String, PublisherSource>> providers = new HashMap();
-    private final Map<String, Map<String, SubscriptionSource>> consumers = new HashMap();
+    private final Map<String, Map<String, PublisherSource>> providers = new HashMap<>();
+    private final Map<String, Map<String, SubscriptionSource>> consumers = new HashMap<>();
 
     /**
      * Constructor.
@@ -292,7 +292,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         Map<String, SubscriptionSource> subs = consumers.get(brokerKey);
 
         if (subs == null) {
-            subs = new HashMap();
+            subs = new HashMap<>();
             consumers.put(brokerKey, subs);
         }
 
@@ -317,7 +317,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         Map<String, PublisherSource> provider = providers.get(providerKey);
 
         if (provider == null) {
-            provider = new HashMap();
+            provider = new HashMap<>();
             providers.put(providerKey, provider);
         }
 

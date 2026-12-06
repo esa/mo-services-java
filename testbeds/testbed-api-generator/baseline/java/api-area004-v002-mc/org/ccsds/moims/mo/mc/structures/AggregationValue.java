@@ -168,7 +168,7 @@ public final class AggregationValue implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        aggregationRef = (ObjectRef<AggregationDefinition>) decoder.decodeElement(new ObjectRef<AggregationDefinition>());
+        aggregationRef = ObjectRef.<AggregationDefinition>cast(decoder.decodeElement(new ObjectRef<AggregationDefinition>()));
         timestamp = decoder.decodeTime();
         parameterValues = (ParameterValueDataList) decoder.decodeElement(new ParameterValueDataList());
         return this;

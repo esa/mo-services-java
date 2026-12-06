@@ -179,7 +179,7 @@ public final class AlertEvent implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        alertRef = (ObjectRef<AlertDefinition>) decoder.decodeElement(new ObjectRef<AlertDefinition>());
+        alertRef = ObjectRef.<AlertDefinition>cast(decoder.decodeElement(new ObjectRef<AlertDefinition>()));
         timestamp = decoder.decodeTime();
         argumentValues = (NullableAttributeList) decoder.decodeNullableElement(new NullableAttributeList());
         return this;

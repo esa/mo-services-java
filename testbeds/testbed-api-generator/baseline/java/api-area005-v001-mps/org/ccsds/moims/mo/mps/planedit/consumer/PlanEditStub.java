@@ -170,7 +170,7 @@ public class PlanEditStub {
         try {
             MALMessageBody body = consumer.request(PlanEditServiceInfo.INSERTACTIVITY_OP, activityDetails);
             Object body0 = (Object) body.getBodyElement(0, new ObjectRef<ActivityInstance>());
-            return (ObjectRef<ActivityInstance>) body0;
+            return ObjectRef.<ActivityInstance>cast(body0);
         } catch (MALInteractionException ex) {
             MOErrorException error = ex.getStandardError();
             if (error instanceof InvalidException) {
@@ -244,7 +244,7 @@ public class PlanEditStub {
         try {
             MALMessageBody body = consumer.request(PlanEditServiceInfo.INSERTEVENT_OP, eventDetails);
             Object body0 = (Object) body.getBodyElement(0, new ObjectRef<EventInstance>());
-            return (ObjectRef<EventInstance>) body0;
+            return ObjectRef.<EventInstance>cast(body0);
         } catch (MALInteractionException ex) {
             MOErrorException error = ex.getStandardError();
             if (error instanceof InvalidException) {

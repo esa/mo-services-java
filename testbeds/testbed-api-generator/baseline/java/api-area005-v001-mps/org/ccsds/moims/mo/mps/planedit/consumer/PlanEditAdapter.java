@@ -335,11 +335,11 @@ public abstract class PlanEditAdapter extends MALInteractionAdapter {
         switch (msgHeader.getOperation().getValue()) {
           case PlanEditServiceInfo._INSERTACTIVITY_OP_NUMBER:
             insertActivityResponseReceived(msgHeader,
-                (ObjectRef<ActivityInstance>) body.getBodyElement(0, new ObjectRef<ActivityInstance>()), qosProperties);
+                ObjectRef.<ActivityInstance>cast(body.getBodyElement(0, new ObjectRef<ActivityInstance>())), qosProperties);
             break;
           case PlanEditServiceInfo._INSERTEVENT_OP_NUMBER:
             insertEventResponseReceived(msgHeader,
-                (ObjectRef<EventInstance>) body.getBodyElement(0, new ObjectRef<EventInstance>()), qosProperties);
+                ObjectRef.<EventInstance>cast(body.getBodyElement(0, new ObjectRef<EventInstance>())), qosProperties);
             break;
           default:
             throw new MALException("Consumer adapter was not expecting operation number " + msgHeader.getOperation().getValue());

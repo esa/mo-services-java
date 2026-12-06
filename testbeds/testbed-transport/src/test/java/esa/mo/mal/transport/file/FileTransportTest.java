@@ -220,7 +220,7 @@ public class FileTransportTest {
                 try {
                     final UInteger value = (UInteger) msg.getBody().getBodyElement(1, null);
                     ep.sendMessage(ep.createMessage(new Blob(new byte[0]),
-                            msg.getHeader().getFromURI(), Time.now(), InteractionType.REQUEST,
+                            new URI(msg.getHeader().getFrom().getValue()), Time.now(), InteractionType.REQUEST,
                             MALRequestOperation.REQUEST_RESPONSE_STAGE,
                             msg.getHeader().getTransactionId(), new UShort(TestArea.AREA),
                             new UShort(TestArea.SERVICE), new UShort(TestArea.REQUEST),

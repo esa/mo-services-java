@@ -356,10 +356,10 @@ public final class PlanSummaryStatus implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        plan = (ObjectRef<Plan>) decoder.decodeElement(new ObjectRef<Plan>());
+        plan = ObjectRef.<Plan>cast(decoder.decodeElement(new ObjectRef<Plan>()));
         isPatchPlan = decoder.decodeBoolean();
-        precursorPlan = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
-        targetPlan = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
+        precursorPlan = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
+        targetPlan = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
         information = (PlanInformation) decoder.decodeElement(new PlanInformation());
         isAlternate = decoder.decodeBoolean();
         status = (PlanStatusEnum) decoder.decodeElement(PlanStatusEnum.DRAFT);

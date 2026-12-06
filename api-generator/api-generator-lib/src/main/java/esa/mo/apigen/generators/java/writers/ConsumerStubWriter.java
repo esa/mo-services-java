@@ -315,7 +315,7 @@ public final class ConsumerStubWriter {
             } else {
                 method.add("Object body" + i + " = (Object) body.getBodyElement(" + i + ", "
                         + JavaTypeName.expectedTypeOf(model, field.getType()) + ");");
-                answers.add("(" + JavaTypeName.of(model, field.getType()) + ") body" + i);
+                answers.add(JavaTypeName.converted(model, field.getType(), "body" + i));
             }
         }
         if (answers.size() == 1) {

@@ -408,7 +408,7 @@ public final class ProductMetadata implements Composite {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         productType = (ProductType) decoder.decodeElement(new ProductType());
-        productRef = (ObjectRef<Product>) decoder.decodeElement(new ObjectRef<Product>());
+        productRef = ObjectRef.<Product>cast(decoder.decodeElement(new ObjectRef<Product>()));
         creationDate = decoder.decodeTime();
         source = decoder.decodeNullableIdentifier();
         externalURI = decoder.decodeNullableURI();

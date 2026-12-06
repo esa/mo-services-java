@@ -132,7 +132,7 @@ public class TCPIPTransportExchangeTest {
             @Override
             public void onMessage(final MALEndpoint e, final MALMessage msg) {
                 try {
-                    e.sendMessage(e.createMessage(new Blob(), msg.getHeader().getFromURI(),
+                    e.sendMessage(e.createMessage(new Blob(), new URI(msg.getHeader().getFrom().getValue()),
                             new Time(System.currentTimeMillis()), InteractionType.REQUEST,
                             MALRequestOperation.REQUEST_RESPONSE_STAGE,
                             msg.getHeader().getTransactionId(), new UShort(TestArea.AREA),
@@ -187,7 +187,7 @@ public class TCPIPTransportExchangeTest {
                     try {
                         final UInteger value = (UInteger) msg.getBody().getBodyElement(1, null);
                         final MALMessage reply = ep.createMessage(new Blob(),
-                                msg.getHeader().getFromURI(), new Time(System.currentTimeMillis()),
+                                new URI(msg.getHeader().getFrom().getValue()), new Time(System.currentTimeMillis()),
                                 InteractionType.REQUEST, MALRequestOperation.REQUEST_RESPONSE_STAGE,
                                 msg.getHeader().getTransactionId(), new UShort(TestArea.AREA),
                                 new UShort(TestArea.SERVICE), new UShort(TestArea.REQUEST),

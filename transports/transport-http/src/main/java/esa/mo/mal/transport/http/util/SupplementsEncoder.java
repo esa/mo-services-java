@@ -288,7 +288,7 @@ public class SupplementsEncoder {
                         .collect(Collectors.toCollection(ArrayList::new));
                 return new ObjectRef<>(
                         new IdentifierList(domainList),
-                        new Long(values[1]),
+                        Long.valueOf(values[1]),
                         new Identifier(values[2]),
                         new UInteger(Long.parseLong(values[3])));
             default:

@@ -169,7 +169,7 @@ public final class PlanActivationStatus implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        plan = (ObjectRef<Plan>) decoder.decodeElement(new ObjectRef<Plan>());
+        plan = ObjectRef.<Plan>cast(decoder.decodeElement(new ObjectRef<Plan>()));
         status = (PlanStatusEnum) decoder.decodeElement(PlanStatusEnum.DRAFT);
         activationInfo = decoder.decodeString();
         return this;

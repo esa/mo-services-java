@@ -50,7 +50,7 @@ public class MALReceiver implements MALMessageListener {
     private final MALAccessControl securityManager;
     private final InteractionConsumerMap consumersMap;
     private final Map<String, MALBrokerBindingImpl> brokers;
-    private final Map<EndPointPair, Address> providerEndpointMap = new HashMap();
+    private final Map<EndPointPair, Address> providerEndpointMap = new HashMap<>();
     private final InteractionPubSubMap pubSubMap;
 
     /**

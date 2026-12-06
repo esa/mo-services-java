@@ -43,7 +43,7 @@ import org.ccsds.moims.mo.mal.structures.UShort;
  */
 public class HelperMisc {
 
-    private static final Set LOADED_PROPERTIES = new TreeSet();
+    private static final Set<String> LOADED_PROPERTIES = new TreeSet<>();
 
     public static final String TRANSPORT_PROPERTIES_FILE = "transport.properties";
     public static final String PROVIDER_PROPERTIES_FILE = "provider.properties";

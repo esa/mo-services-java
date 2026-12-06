@@ -326,7 +326,7 @@ public final class EventInstance extends MOObject {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        definition = (ObjectRef<EventDefinition>) decoder.decodeElement(new ObjectRef<EventDefinition>());
+        definition = ObjectRef.<EventDefinition>cast(decoder.decodeElement(new ObjectRef<EventDefinition>()));
         sourceEvent = decoder.decodeNullableIdentifier();
         events = (ObjectRefList) decoder.decodeNullableElement(new ObjectRefList());
         eventTime = decoder.decodeNullableFineTime();

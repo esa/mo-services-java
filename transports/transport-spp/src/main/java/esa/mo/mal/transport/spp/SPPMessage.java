@@ -88,7 +88,8 @@ public class SPPMessage extends TransportMessage {
             final SPPConfiguration configuration, final SPPSegmentCounter segmentCounter,
             MALMessageHeader header, Map qosProperties, MALElementStreamFactory encFactory,
             Object... body) throws MALInteractionException {
-        super(header, qosProperties, encFactory, body);
+        super(header, LazyMessageBody.createMessageBody(header, encFactory, body), encFactory,
+                qosProperties);
 
         this.hdrStreamFactory = hdrStreamFactory;
         this.configuration = configuration;

@@ -53,9 +53,9 @@ public class TransportThreadFactory implements ThreadFactory {
     private final String namePrefix;
 
     public TransportThreadFactory(String prefix) {
-        SecurityManager s = System.getSecurityManager();
-        group = (s != null) ? s.getThreadGroup()
-                : Thread.currentThread().getThreadGroup();
+        // The Security Manager, which could name another group, is deprecated
+        // for removal and disabled on current Java versions.
+        group = Thread.currentThread().getThreadGroup();
         namePrefix = prefix + "-thread-";
     }
 

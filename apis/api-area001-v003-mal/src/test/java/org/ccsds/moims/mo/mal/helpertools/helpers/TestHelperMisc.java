@@ -585,8 +585,10 @@ public class TestHelperMisc {
     @Test
     public void testLoadPropertiesFile() {
         System.setProperty("provider.properties", getClass().getClassLoader().getResource("testProp7.properties").getPath());
+        System.setProperty("transport.properties", getClass().getClassLoader().getResource("testTransport.properties").getPath());
         HelperMisc.loadPropertiesFile();
         Properties props = System.getProperties();
         assertEquals("nanosat-mo-test", props.get("helpertools.configurations.MOappName"));
+        assertEquals("loaded", props.get("helpertools.test.TransportProp"));
     }
 }

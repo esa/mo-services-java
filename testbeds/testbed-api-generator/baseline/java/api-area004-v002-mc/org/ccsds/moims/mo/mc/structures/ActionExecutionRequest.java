@@ -314,8 +314,8 @@ public final class ActionExecutionRequest implements Composite {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         requestId = decoder.decodeLong();
-        actionRef = (ObjectRef<ActionDefinition>) decoder.decodeElement(new ObjectRef<ActionDefinition>());
-        source = (ObjectRef<Element>) decoder.decodeNullableAbstractElement();
+        actionRef = ObjectRef.<ActionDefinition>cast(decoder.decodeElement(new ObjectRef<ActionDefinition>()));
+        source = ObjectRef.<Element>cast(decoder.decodeNullableAbstractElement());
         stageStartedRequired = decoder.decodeBoolean();
         stageProgressRequired = decoder.decodeBoolean();
         stageCompletedRequired = decoder.decodeBoolean();

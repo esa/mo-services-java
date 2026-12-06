@@ -210,8 +210,8 @@ public final class ActivitySuspensionStatus implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        activityInstance = (ObjectRef<ActivityInstance>) decoder.decodeElement(new ObjectRef<ActivityInstance>());
-        plan = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
+        activityInstance = ObjectRef.<ActivityInstance>cast(decoder.decodeElement(new ObjectRef<ActivityInstance>()));
+        plan = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
         status = (ActivityStatusEnum) decoder.decodeElement(ActivityStatusEnum.PLANNED);
         suspensionInfo = decoder.decodeNullableString();
         return this;

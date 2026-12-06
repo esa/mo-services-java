@@ -214,8 +214,8 @@ public final class InsertedEventDetails implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        plan = (ObjectRef<Plan>) decoder.decodeElement(new ObjectRef<Plan>());
-        eventDefinition = (ObjectRef<EventDefinition>) decoder.decodeElement(new ObjectRef<EventDefinition>());
+        plan = ObjectRef.<Plan>cast(decoder.decodeElement(new ObjectRef<Plan>()));
+        eventDefinition = ObjectRef.<EventDefinition>cast(decoder.decodeElement(new ObjectRef<EventDefinition>()));
         eventTime = decoder.decodeFineTime();
         arguments = (ArgumentList) decoder.decodeNullableElement(new ArgumentList());
         return this;

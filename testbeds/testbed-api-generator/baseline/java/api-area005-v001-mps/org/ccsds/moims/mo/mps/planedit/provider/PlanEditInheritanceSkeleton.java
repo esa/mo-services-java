@@ -86,50 +86,50 @@ public abstract class PlanEditInheritanceSkeleton implements MALInteractionHandl
         try {
         switch (opNumber) {
           case PlanEditServiceInfo._UPDATEPLANSTATUS_OP_NUMBER:
-            updatePlanStatus((ObjectRef<Plan>) body.getBodyElement(0, new ObjectRef<Plan>()),
+            updatePlanStatus(ObjectRef.<Plan>cast(body.getBodyElement(0, new ObjectRef<Plan>())),
                 (PlanStatusEnum) body.getBodyElement(1, PlanStatusEnum.DRAFT),
                 (body.getBodyElement(2, new Union(Boolean.FALSE)) == null) ? null : ((Union) body.getBodyElement(2, new Union(Boolean.FALSE))).getBooleanValue(),
                 interaction);
             interaction.sendAcknowledgement();
             break;
           case PlanEditServiceInfo._DELETEACTIVITY_OP_NUMBER:
-            deleteActivity((ObjectRef<Plan>) body.getBodyElement(0, new ObjectRef<Plan>()),
-                (ObjectRef<ActivityInstance>) body.getBodyElement(1, new ObjectRef<ActivityInstance>()),
+            deleteActivity(ObjectRef.<Plan>cast(body.getBodyElement(0, new ObjectRef<Plan>())),
+                ObjectRef.<ActivityInstance>cast(body.getBodyElement(1, new ObjectRef<ActivityInstance>())),
                 interaction);
             interaction.sendAcknowledgement();
             break;
           case PlanEditServiceInfo._DELETEEVENT_OP_NUMBER:
-            deleteEvent((ObjectRef<Plan>) body.getBodyElement(0, new ObjectRef<Plan>()),
-                (ObjectRef<EventInstance>) body.getBodyElement(1, new ObjectRef<EventInstance>()),
+            deleteEvent(ObjectRef.<Plan>cast(body.getBodyElement(0, new ObjectRef<Plan>())),
+                ObjectRef.<EventInstance>cast(body.getBodyElement(1, new ObjectRef<EventInstance>())),
                 interaction);
             interaction.sendAcknowledgement();
             break;
           case PlanEditServiceInfo._UPDATEACTIVITY_OP_NUMBER:
-            updateActivity((ObjectRef<Plan>) body.getBodyElement(0, new ObjectRef<Plan>()),
+            updateActivity(ObjectRef.<Plan>cast(body.getBodyElement(0, new ObjectRef<Plan>())),
                 (ActivityUpdate) body.getBodyElement(1, new ActivityUpdate()),
                 interaction);
             interaction.sendAcknowledgement();
             break;
           case PlanEditServiceInfo._UPDATEEVENT_OP_NUMBER:
-            updateEvent((ObjectRef<Plan>) body.getBodyElement(0, new ObjectRef<Plan>()),
+            updateEvent(ObjectRef.<Plan>cast(body.getBodyElement(0, new ObjectRef<Plan>())),
                 (EventUpdate) body.getBodyElement(1, new EventUpdate()),
                 interaction);
             interaction.sendAcknowledgement();
             break;
           case PlanEditServiceInfo._UPDATERESOURCEVALUE_OP_NUMBER:
-            updateResourceValue((ObjectRef<Plan>) body.getBodyElement(0, new ObjectRef<Plan>()),
+            updateResourceValue(ObjectRef.<Plan>cast(body.getBodyElement(0, new ObjectRef<Plan>())),
                 (ResourceUpdate) body.getBodyElement(1, new ResourceUpdate()),
                 interaction);
             interaction.sendAcknowledgement();
             break;
           case PlanEditServiceInfo._UPDATERESOURCEPROFILE_OP_NUMBER:
-            updateResourceProfile((ObjectRef<Plan>) body.getBodyElement(0, new ObjectRef<Plan>()),
+            updateResourceProfile(ObjectRef.<Plan>cast(body.getBodyElement(0, new ObjectRef<Plan>())),
                 (ResourceProfile) body.getBodyElement(1, new ResourceProfile()),
                 interaction);
             interaction.sendAcknowledgement();
             break;
           case PlanEditServiceInfo._APPLYTIMESHIFT_OP_NUMBER:
-            applyTimeShift((ObjectRef<Plan>) body.getBodyElement(0, new ObjectRef<Plan>()),
+            applyTimeShift(ObjectRef.<Plan>cast(body.getBodyElement(0, new ObjectRef<Plan>())),
                 (IdentifierList) body.getBodyElement(1, new IdentifierList()),
                 (TimeWindow) body.getBodyElement(2, new TimeWindow()),
                 (Duration) body.getBodyElement(3, new Duration()),

@@ -68,15 +68,9 @@ public class MALConsumerManagerImpl implements MALConsumerManager, MALCloseable 
                 localName,
                 uriTo,
                 brokerUri,
-                service,
                 authenticationId,
                 domain,
-                networkZone,
-                sessionType,
-                sessionName,
-                qosLevel,
                 qosProps,
-                priority,
                 supplements);
     }
 
@@ -102,15 +96,9 @@ public class MALConsumerManagerImpl implements MALConsumerManager, MALCloseable 
                 endPoint,
                 uriTo,
                 brokerUri,
-                service,
                 authenticationId,
                 domain,
-                networkZone,
-                sessionType,
-                sessionName,
-                qosLevel,
-                qosProps,
-                priority);
+                qosProps);
     }
 
     @Override

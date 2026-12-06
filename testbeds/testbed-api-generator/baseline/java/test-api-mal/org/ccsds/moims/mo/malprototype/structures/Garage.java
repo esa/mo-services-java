@@ -271,9 +271,9 @@ public final class Garage extends MOObject {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        courtesyCarAsPorsche = (ObjectRef<Porsche>) decoder.decodeNullableElement(new ObjectRef<Porsche>());
-        courtesyCarAsAuto = (ObjectRef<Auto>) decoder.decodeNullableElement(new ObjectRef<Auto>());
-        courtesyCarAsObject = (ObjectRef<Element>) decoder.decodeNullableElement(new ObjectRef<Element>());
+        courtesyCarAsPorsche = ObjectRef.<Porsche>cast(decoder.decodeNullableElement(new ObjectRef<Porsche>()));
+        courtesyCarAsAuto = ObjectRef.<Auto>cast(decoder.decodeNullableElement(new ObjectRef<Auto>()));
+        courtesyCarAsObject = ObjectRef.<Element>cast(decoder.decodeNullableElement(new ObjectRef<Element>()));
         carsAsPorsches = (ObjectRefList) decoder.decodeNullableElement(new ObjectRefList());
         carsAsAutos = (ObjectRefList) decoder.decodeNullableElement(new ObjectRefList());
         carsAsObjects = (ObjectRefList) decoder.decodeNullableElement(new ObjectRefList());

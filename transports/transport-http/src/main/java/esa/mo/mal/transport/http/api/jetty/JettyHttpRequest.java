@@ -21,8 +21,8 @@
 package esa.mo.mal.transport.http.api.jetty;
 
 import esa.mo.mal.transport.http.api.IHttpRequest;
-import static esa.mo.mal.transport.http.api.IPostClient.EMPTY_STRING_PLACEHOLDER;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import java.io.DataInputStream;
 import java.io.IOException;
 import javax.servlet.http.HttpServletRequest;
@@ -60,7 +60,7 @@ public class JettyHttpRequest implements IHttpRequest {
         String headerValue = request.getHeader(headerName);
         // A header carrying no value is left out by this transport, and older
         // versions of it sent a placeholder instead. Both mean an empty value.
-        if (headerValue == null || headerValue.equals(EMPTY_STRING_PLACEHOLDER)) {
+        if (MALHttpHeaders.carriesNoValue(headerValue)) {
             headerValue = "";
         }
         return headerValue;

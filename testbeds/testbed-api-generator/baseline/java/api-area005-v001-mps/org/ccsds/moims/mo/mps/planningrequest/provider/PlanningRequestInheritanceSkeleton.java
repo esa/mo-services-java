@@ -93,7 +93,7 @@ public abstract class PlanningRequestInheritanceSkeleton implements MALInteracti
         try {
         switch (opNumber) {
           case PlanningRequestServiceInfo._CANCELREQUEST_OP_NUMBER:
-            cancelRequest((ObjectRef<RequestInstance>) body.getBodyElement(0, new ObjectRef<RequestInstance>()),
+            cancelRequest(ObjectRef.<RequestInstance>cast(body.getBodyElement(0, new ObjectRef<RequestInstance>())),
                 interaction);
             interaction.sendAcknowledgement();
             break;
@@ -123,7 +123,7 @@ public abstract class PlanningRequestInheritanceSkeleton implements MALInteracti
                 interaction));
             break;
           case PlanningRequestServiceInfo._UPDATEREQUEST_OP_NUMBER:
-            interaction.sendResponse(updateRequest((ObjectRef<RequestInstance>) body.getBodyElement(0, new ObjectRef<RequestInstance>()),
+            interaction.sendResponse(updateRequest(ObjectRef.<RequestInstance>cast(body.getBodyElement(0, new ObjectRef<RequestInstance>())),
                 (PlanningRequestDetails) body.getBodyElement(1, new PlanningRequestDetails()),
                 interaction));
             break;

@@ -32,6 +32,7 @@ import org.ccsds.moims.mo.mal.structures.InteractionType;
 import org.ccsds.moims.mo.mal.structures.Time;
 import org.ccsds.moims.mo.mal.structures.UInteger;
 import org.ccsds.moims.mo.mal.structures.UOctet;
+import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.structures.Union;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
@@ -123,7 +124,7 @@ public class ErrorReplyBuilder {
             }
 
             final TransportMessage retMsg = (TransportMessage) sender.createMessage(srcHdr.getAuthenticationId(),
-                    srcHdr.getFromURI(),
+                    new URI(srcHdr.getFrom().getValue()),
                     Time.now(),
                     srcHdr.getInteractionType(),
                     new UOctet((short) (srcHdr.getInteractionStage().getValue() + 1)),

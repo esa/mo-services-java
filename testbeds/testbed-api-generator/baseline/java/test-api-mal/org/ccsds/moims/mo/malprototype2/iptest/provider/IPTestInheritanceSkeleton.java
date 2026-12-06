@@ -91,7 +91,7 @@ public abstract class IPTestInheritanceSkeleton implements MALInteractionHandler
         int opNumber = interaction.getOperation().getNumber().getValue();
         switch (opNumber) {
           case IPTestServiceInfo._TESTOBJECTREFSEND_OP_NUMBER:
-            testObjectRefSend((ObjectRef<Auto>) body.getBodyElement(0, new ObjectRef<Auto>()),
+            testObjectRefSend(ObjectRef.<Auto>cast(body.getBodyElement(0, new ObjectRef<Auto>())),
                 interaction);
             break;
           default:
@@ -126,7 +126,7 @@ public abstract class IPTestInheritanceSkeleton implements MALInteractionHandler
             interaction.sendAcknowledgement();
             break;
           case IPTestServiceInfo._TESTOBJECTREFSUBMIT_OP_NUMBER:
-            testObjectRefSubmit((ObjectRef<Auto>) body.getBodyElement(0, new ObjectRef<Auto>()),
+            testObjectRefSubmit(ObjectRef.<Auto>cast(body.getBodyElement(0, new ObjectRef<Auto>())),
                 interaction);
             interaction.sendAcknowledgement();
             break;

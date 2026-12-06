@@ -144,9 +144,9 @@ public class HTTPXMLStreamWriterTest {
 
     @Test
     public void testEncodeFloat() {
-        Float f1 = new Float(100.5);
-        Float f2 = new Float(0);
-        Float f3 = new Float(-10.5);
+        Float f1 = Float.valueOf(100.5f);
+        Float f2 = Float.valueOf(0);
+        Float f3 = Float.valueOf(-10.5f);
 
         try {
 
@@ -168,9 +168,9 @@ public class HTTPXMLStreamWriterTest {
 
     @Test
     public void testEncodeDouble() {
-        Double f1 = new Double(100.5);
-        Double f2 = new Double(0);
-        Double f3 = new Double(-10.5);
+        Double f1 = Double.valueOf(100.5);
+        Double f2 = Double.valueOf(0);
+        Double f3 = Double.valueOf(-10.5);
 
         try {
 

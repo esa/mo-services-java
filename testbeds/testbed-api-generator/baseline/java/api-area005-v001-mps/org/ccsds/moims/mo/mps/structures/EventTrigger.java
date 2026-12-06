@@ -144,7 +144,7 @@ public final class EventTrigger extends Trigger {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        triggerEvent = (ObjectRef<EventInstance>) decoder.decodeElement(new ObjectRef<EventInstance>());
+        triggerEvent = ObjectRef.<EventInstance>cast(decoder.decodeElement(new ObjectRef<EventInstance>()));
         timeOffset = decoder.decodeDuration();
         return this;
     }

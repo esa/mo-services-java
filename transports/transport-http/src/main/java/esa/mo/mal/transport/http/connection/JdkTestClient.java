@@ -23,6 +23,7 @@ package esa.mo.mal.transport.http.connection;
 import esa.mo.mal.transport.http.api.IPostClient;
 import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.SSLHelper;
 import esa.mo.mal.transport.http.util.UriHelper;
 import java.io.DataInputStream;
@@ -30,6 +31,8 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.Arrays;
 import javax.net.ssl.HttpsURLConnection;
@@ -54,21 +57,22 @@ public class JdkTestClient implements IPostClient {
         try {
             if (useHttps) {
                 remoteUrl = remoteUrl.replaceAll("http://", "https://");
-                URL url = new URL(remoteUrl);
+                URL url = new URI(remoteUrl).toURL();
                 HttpsURLConnection httpsConnection = (HttpsURLConnection) url.openConnection();
                 SSLContext sslContext = SSLHelper.createSSLContext(keystoreFilename, keystorePassword);
                 httpsConnection.setSSLSocketFactory(sslContext.getSocketFactory());
                 connection = httpsConnection;
             } else {
                 remoteUrl = remoteUrl.replaceAll("https://", "http://");
-                URL url = new URL(remoteUrl);
+                URL url = new URI(remoteUrl).toURL();
                 HttpURLConnection httpConnection = (HttpURLConnection) url.openConnection();
                 connection = httpConnection;
             }
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
-        } catch (MalformedURLException ex) {
-            throw new HttpApiImplException("JdkClient: MalformedURLException at initAndConnectClient()", ex);
+        } catch (MalformedURLException | URISyntaxException | IllegalArgumentException ex) {
+            throw new HttpApiImplException("JdkClient: invalid URL at initAndConnectClient(): "
+                    + remoteUrl, ex);
         } catch (IOException ex) {
             throw new HttpApiImplException("JdkClient: IOException at initAndConnectClient()", ex);
         }
@@ -129,7 +133,7 @@ public class JdkTestClient implements IPostClient {
         String headerValue = connection.getHeaderField(headerName);
         // A header carrying no value is left out by this transport, and older
         // versions of it sent a placeholder instead. Both mean an empty value.
-        if (headerValue == null || headerValue.equals(EMPTY_STRING_PLACEHOLDER)) {
+        if (MALHttpHeaders.carriesNoValue(headerValue)) {
             headerValue = "";
         }
         if (Arrays.asList(asciiHeaders).contains(headerName)) {

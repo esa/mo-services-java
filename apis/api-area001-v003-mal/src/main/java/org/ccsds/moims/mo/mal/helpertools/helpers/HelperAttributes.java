@@ -46,40 +46,40 @@ public class HelperAttributes {
             return new Blob();
         }
         if (attributeName.equals("Boolean")) {
-            return new Boolean(false);
+            return Boolean.FALSE;
         }
         if (attributeName.equals("Duration")) {
             return new Duration();
         }
         if (attributeName.equals("Float")) {
-            return new Float(0);
+            return Float.valueOf(0);
         }
         if (attributeName.equals("Double")) {
-            return new Double(0);
+            return Double.valueOf(0);
         }
         if (attributeName.equals("Identifier")) {
             return new Identifier();
         }
         if (attributeName.equals("Octet")) {
-            return new Byte((byte) 0);
+            return Byte.valueOf((byte) 0);
         }
         if (attributeName.equals("UOctet")) {
             return new UOctet();
         }
         if (attributeName.equals("Short")) {
-            return new Short((short) 0);
+            return Short.valueOf((short) 0);
         }
         if (attributeName.equals("UShort")) {
             return new UShort();
         }
         if (attributeName.equals("Integer")) {
-            return new Integer((int) 0);
+            return Integer.valueOf(0);
         }
         if (attributeName.equals("UInteger")) {
             return new UInteger();
         }
         if (attributeName.equals("Long")) {
-            return new Long(0);
+            return Long.valueOf(0);
         }
         if (attributeName.equals("ULong")) {
             return new ULong();

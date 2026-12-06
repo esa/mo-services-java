@@ -554,17 +554,17 @@ public final class PlanningRequestDetails implements Composite {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         userReference = decoder.decodeIdentifier();
-        definition = (ObjectRef<RequestDefinition>) decoder.decodeNullableElement(new ObjectRef<RequestDefinition>());
+        definition = ObjectRef.<RequestDefinition>cast(decoder.decodeNullableElement(new ObjectRef<RequestDefinition>()));
         planningPeriod = decoder.decodeIdentifier();
         validityTimes = (TimeWindowList) decoder.decodeNullableElement(new TimeWindowList());
         validityEvents = (EventWindowList) decoder.decodeNullableElement(new EventWindowList());
         timeSystem = decoder.decodeNullableIdentifier();
-        user = (ObjectRef<PlanningUser>) decoder.decodeElement(new ObjectRef<PlanningUser>());
+        user = ObjectRef.<PlanningUser>cast(decoder.decodeElement(new ObjectRef<PlanningUser>()));
         description = decoder.decodeString();
         arguments = (ArgumentList) decoder.decodeNullableElement(new ArgumentList());
         standingOrder = decoder.decodeBoolean();
         activities = (ActivityDetailsList) decoder.decodeNullableElement(new ActivityDetailsList());
-        inputPlanRef = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
+        inputPlanRef = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
         inputPlan = (Plan) decoder.decodeNullableElement(new Plan());
         comments = decoder.decodeNullableString();
         return this;

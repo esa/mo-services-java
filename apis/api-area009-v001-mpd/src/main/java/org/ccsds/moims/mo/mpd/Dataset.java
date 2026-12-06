@@ -34,8 +34,8 @@ import org.ccsds.moims.mo.mpd.structures.ProductMetadataList;
  */
 public abstract class Dataset implements ProductRetrievalBackend {
 
-    private final HashMap<ObjectRef, Blob> productBodies = new HashMap();
-    private final HashMap<ObjectRef, ProductMetadata> metadatas = new HashMap();
+    private final HashMap<ObjectRef, Blob> productBodies = new HashMap<>();
+    private final HashMap<ObjectRef, ProductMetadata> metadatas = new HashMap<>();
     private ProductMetadataList allMetadatas = null;
     private NewProductAddedListener listener = null;
 

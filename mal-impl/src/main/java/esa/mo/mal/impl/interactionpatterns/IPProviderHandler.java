@@ -38,7 +38,7 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
  */
 public abstract class IPProviderHandler implements MALInteraction {
 
-    private final Map qosProperties = new HashMap();
+    private final Map<String, Object> qosProperties = new HashMap<>();
     private final MALSender sender;
     private final Address address;
     private final MALMessage msg;

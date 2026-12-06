@@ -108,10 +108,10 @@ public abstract class MALTransportFactory {
 
         if (null != className) {
             try {
-                Class factoryClass;
+                Class<?> factoryClass;
 
                 if (FACTORIES.containsKey(className)) {
-                    factoryClass = (Class) FACTORIES.get(className);
+                    factoryClass = FACTORIES.get(className);
                 } else {
                     factoryClass = Class.forName(className);
                     registerFactoryClass(factoryClass);

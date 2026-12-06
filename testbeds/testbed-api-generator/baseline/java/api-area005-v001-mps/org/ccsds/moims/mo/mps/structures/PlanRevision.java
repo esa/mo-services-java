@@ -218,7 +218,7 @@ public final class PlanRevision implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        revisedPlan = (ObjectRef<Plan>) decoder.decodeElement(new ObjectRef<Plan>());
+        revisedPlan = ObjectRef.<Plan>cast(decoder.decodeElement(new ObjectRef<Plan>()));
         revisionStart = decoder.decodeTime();
         revisionEnd = decoder.decodeTime();
         itemRevisions = (ItemRevisionList) decoder.decodeNullableElement(new ItemRevisionList());

@@ -286,7 +286,7 @@ public final class SimpleActivityDetails extends ActivityDetails {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        activityDefinition = (ObjectRef<ActivityDefinition>) decoder.decodeElement(new ObjectRef<ActivityDefinition>());
+        activityDefinition = ObjectRef.<ActivityDefinition>cast(decoder.decodeElement(new ObjectRef<ActivityDefinition>()));
         argSpecs = (ArgSpecList) decoder.decodeNullableElement(new ArgSpecList());
         constraints = (Constraint) decoder.decodeNullableAbstractElement();
         effects = (EffectList) decoder.decodeNullableElement(new EffectList());

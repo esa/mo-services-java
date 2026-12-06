@@ -1348,7 +1348,7 @@ public abstract class DataTestAdapter extends MALInteractionAdapter {
             break;
           case DataTestServiceInfo._TESTDATAOBJECTREF_OP_NUMBER:
             testDataObjectRefResponseReceived(msgHeader,
-                (ObjectRef<Auto>) body.getBodyElement(0, new ObjectRef<Auto>()), qosProperties);
+                ObjectRef.<Auto>cast(body.getBodyElement(0, new ObjectRef<Auto>())), qosProperties);
             break;
           case DataTestServiceInfo._TESTINNERABSTRACTMULTIRETURN_OP_NUMBER:
             testInnerAbstractMultiReturnResponseReceived(msgHeader,
@@ -1378,11 +1378,11 @@ public abstract class DataTestAdapter extends MALInteractionAdapter {
             break;
           case DataTestServiceInfo._CREATEOBJECT_OP_NUMBER:
             createObjectResponseReceived(msgHeader,
-                (ObjectRef<Auto>) body.getBodyElement(0, new ObjectRef<Auto>()), qosProperties);
+                ObjectRef.<Auto>cast(body.getBodyElement(0, new ObjectRef<Auto>())), qosProperties);
             break;
           case DataTestServiceInfo._CREATEOBJECTFROMFIELDS_OP_NUMBER:
             createObjectFromFieldsResponseReceived(msgHeader,
-                (ObjectRef<Auto>) body.getBodyElement(0, new ObjectRef<Auto>()), qosProperties);
+                ObjectRef.<Auto>cast(body.getBodyElement(0, new ObjectRef<Auto>())), qosProperties);
             break;
           case DataTestServiceInfo._GETOBJECT_OP_NUMBER:
             getObjectResponseReceived(msgHeader,

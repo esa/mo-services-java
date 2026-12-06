@@ -21,7 +21,6 @@
 package esa.mo.mal.transport.http.connection;
 
 import esa.mo.mal.transport.http.api.IHttpResponse;
-import static esa.mo.mal.transport.http.api.IPostClient.EMPTY_STRING_PLACEHOLDER;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.UriHelper;
 import com.sun.net.httpserver.HttpExchange;

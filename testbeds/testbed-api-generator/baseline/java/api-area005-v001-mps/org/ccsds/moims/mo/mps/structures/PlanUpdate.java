@@ -259,7 +259,7 @@ public final class PlanUpdate implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        plan = (ObjectRef<Plan>) decoder.decodeElement(new ObjectRef<Plan>());
+        plan = ObjectRef.<Plan>cast(decoder.decodeElement(new ObjectRef<Plan>()));
         timestamp = decoder.decodeTime();
         isAlternate = decoder.decodeBoolean();
         status = (PlanStatusEnum) decoder.decodeElement(PlanStatusEnum.DRAFT);

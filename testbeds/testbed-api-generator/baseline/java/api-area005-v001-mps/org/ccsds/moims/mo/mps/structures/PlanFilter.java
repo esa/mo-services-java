@@ -249,8 +249,8 @@ public final class PlanFilter implements Composite {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         domain = (IdentifierList) decoder.decodeNullableElement(new IdentifierList());
-        planID = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
-        precursorPlan = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
+        planID = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
+        precursorPlan = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
         status = (PlanStatusEnum) decoder.decodeNullableElement(PlanStatusEnum.DRAFT);
         originator = decoder.decodeNullableIdentifier();
         validityPeriod = (TimeWindow) decoder.decodeNullableElement(new TimeWindow());

@@ -25,6 +25,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.MalformedURLException;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALDecoder;
@@ -131,7 +133,7 @@ public class Blob implements Attribute {
 
             try {
                 final byte[] b = new byte[T_BUFFER_SIZE];
-                urlValue = new URL(uvalue);
+                urlValue = url(uvalue);
                 final InputStream is = urlValue.openStream();
 
                 int read;
@@ -148,6 +150,25 @@ public class Blob implements Attribute {
         }
 
         return value;
+    }
+
+    /**
+     * Parses the URL of a URL based Blob, as a URI.
+     *
+     * @param spec The URL.
+     * @return The URL.
+     * @throws MalformedURLException If the URL is not a valid URI, or names a
+     * protocol without a handler.
+     */
+    private static URL url(final String spec) throws MalformedURLException {
+        try {
+            return new java.net.URI(spec).toURL();
+        } catch (URISyntaxException | IllegalArgumentException ex) {
+            final MalformedURLException malformed = new MalformedURLException(
+                    "Not a valid Blob URL: " + spec);
+            malformed.initCause(ex);
+            throw malformed;
+        }
     }
 
     /**
@@ -171,7 +192,7 @@ public class Blob implements Attribute {
     public InputStream getAsStream() throws MALException {
         if (isURLBased()) {
             try {
-                return new URL(uvalue).openStream();
+                return url(uvalue).openStream();
             } catch (IOException ex) {
                 throw new MALException("The Blob URL stream could not be opened: " + uvalue, ex);
             }
@@ -192,7 +213,7 @@ public class Blob implements Attribute {
     public long getLengthLong() throws MALException {
         if (isURLBased()) {
             try {
-                final URL url = new URL(uvalue);
+                final URL url = url(uvalue);
 
                 if ("file".equals(url.getProtocol())) {
                     return new File(url.toURI()).length();
@@ -203,7 +224,7 @@ public class Blob implements Attribute {
                     throw new MALException("The Blob URL length is unknown: " + uvalue);
                 }
                 return len;
-            } catch (IOException | java.net.URISyntaxException ex) {
+            } catch (IOException | URISyntaxException ex) {
                 throw new MALException("The Blob URL length could not be determined: " + uvalue, ex);
             }
         }

@@ -107,7 +107,7 @@ public class InteractionTimeout {
         }
 
         if (enabled) {
-            queue.add(new SimpleEntry(System.currentTimeMillis(), handler));
+            queue.add(new SimpleEntry<>(System.currentTimeMillis(), handler));
         }
     }
 

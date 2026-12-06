@@ -471,7 +471,7 @@ public class MALSender {
             MALEndpoint endpoint = msgAddress.getEndpoint();
             msg = endpoint.createMessage(
                     msgAddress.getAuthenticationId(),
-                    srcHdr.getFromURI(),
+                    new URI(srcHdr.getFrom().getValue()),
                     Time.now(),
                     operation.getInteractionType(),
                     rspnInteractionStage,
@@ -641,7 +641,7 @@ public class MALSender {
             final MALMessageHeader srcHdr, final UOctet rspnInteractionStage,
             final MOErrorException error) {
         MALMessage msg = null;
-        URI destination = srcHdr.getFromURI();
+        URI destination = new URI(srcHdr.getFrom().getValue());
 
         try {
             MALEndpoint endpoint = msgAddress.getEndpoint();

@@ -138,7 +138,7 @@ public final class ItemRevision implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        itemRef = (ObjectRef<Element>) decoder.decodeAbstractElement();
+        itemRef = ObjectRef.<Element>cast(decoder.decodeAbstractElement());
         revisionStatus = (RevisionStatusEnum) decoder.decodeElement(RevisionStatusEnum.NEW);
         return this;
     }

@@ -161,6 +161,9 @@ public class XMLReader {
         return returnable;
     }
 
+    // The list's element type is known at run time only: each element added is
+    // one decoded from an element the list created, or its Java mapping.
+    @SuppressWarnings("unchecked")
     private HomogeneousList extractNextListElements(HomogeneousList list) throws IllegalArgumentException {
         try {
             XMLStreamListReader listDecoder = xmlStreamReader.createListDecoder(list);

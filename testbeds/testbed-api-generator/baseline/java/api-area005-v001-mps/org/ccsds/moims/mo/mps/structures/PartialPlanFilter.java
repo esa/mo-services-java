@@ -274,7 +274,7 @@ public final class PartialPlanFilter implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        sourcePlan = (ObjectRef<Plan>) decoder.decodeElement(new ObjectRef<Plan>());
+        sourcePlan = ObjectRef.<Plan>cast(decoder.decodeElement(new ObjectRef<Plan>()));
         domain = (IdentifierList) decoder.decodeNullableElement(new IdentifierList());
         subPlan = decoder.decodeNullableIdentifier();
         tags = (StringList) decoder.decodeNullableElement(new StringList());

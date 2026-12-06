@@ -142,7 +142,7 @@ public final class PlanningRequestResponse implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        instance = (ObjectRef<RequestInstance>) decoder.decodeElement(new ObjectRef<RequestInstance>());
+        instance = ObjectRef.<RequestInstance>cast(decoder.decodeElement(new ObjectRef<RequestInstance>()));
         userReference = decoder.decodeIdentifier();
         return this;
     }

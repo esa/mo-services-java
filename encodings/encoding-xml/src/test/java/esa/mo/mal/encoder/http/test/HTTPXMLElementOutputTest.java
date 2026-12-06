@@ -150,7 +150,7 @@ public class HTTPXMLElementOutputTest {
         SubscriptionFilterList filterList = new SubscriptionFilterList();
         AttributeList values = new AttributeList();
         values.add(new Blob("TestValue".getBytes()));
-        values.add(new Union(new Boolean(true)));
+        values.add(new Union(Boolean.valueOf(true)));
         SubscriptionFilter filter = new SubscriptionFilter(new Identifier("TestFilter"), values);
         filterList.add(filter);
         Subscription subscription = new Subscription(new Identifier("Demo"), domain, selectedKeys, filterList);

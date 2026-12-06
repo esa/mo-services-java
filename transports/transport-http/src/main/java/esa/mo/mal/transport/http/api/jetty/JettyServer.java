@@ -45,7 +45,7 @@ public class JettyServer implements IHttpServer {
         if (useHttps) {
             server = new Server();
             SSLContext sslContext = SSLHelper.createSSLContext(keystoreFilename, keystorePassword);
-            SslContextFactory sslFactory = new SslContextFactory();
+            SslContextFactory.Server sslFactory = new SslContextFactory.Server();
             sslFactory.setSslContext(sslContext);
             ServerConnector serverConnector = new ServerConnector(server, sslFactory);
             serverConnector.setHost(serverSocket.getHostName());
@@ -60,7 +60,8 @@ public class JettyServer implements IHttpServer {
     public void addContextHandler(IContextHandler contextHandler) {
         ServletContextHandler servletContext = new ServletContextHandler(server, "/");
         servletContext.setAttribute("AbstractContextHandler", contextHandler);
-        servletContext.addServlet(JettyServlet.class, "/");
+        // The servlet answers asynchronously: a reply may be sent later.
+        servletContext.addServlet(JettyServlet.class, "/").setAsyncSupported(true);
     }
 
     @Override

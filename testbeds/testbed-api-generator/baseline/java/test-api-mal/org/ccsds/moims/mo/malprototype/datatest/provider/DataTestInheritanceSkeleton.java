@@ -108,7 +108,7 @@ public abstract class DataTestInheritanceSkeleton implements MALInteractionHandl
             interaction.sendAcknowledgement();
             break;
           case DataTestServiceInfo._DELETEOBJECT_OP_NUMBER:
-            deleteObject((ObjectRef<Auto>) body.getBodyElement(0, new ObjectRef<Auto>()),
+            deleteObject(ObjectRef.<Auto>cast(body.getBodyElement(0, new ObjectRef<Auto>())),
                 interaction);
             interaction.sendAcknowledgement();
             break;
@@ -284,7 +284,7 @@ public abstract class DataTestInheritanceSkeleton implements MALInteractionHandl
                 interaction));
             break;
           case DataTestServiceInfo._TESTDATAOBJECTREF_OP_NUMBER:
-            interaction.sendResponse(testDataObjectRef((ObjectRef<Auto>) body.getBodyElement(0, new ObjectRef<Auto>()),
+            interaction.sendResponse(testDataObjectRef(ObjectRef.<Auto>cast(body.getBodyElement(0, new ObjectRef<Auto>())),
                 interaction));
             break;
           case DataTestServiceInfo._TESTINNERABSTRACTMULTIRETURN_OP_NUMBER:
@@ -339,7 +339,7 @@ public abstract class DataTestInheritanceSkeleton implements MALInteractionHandl
                 interaction));
             break;
           case DataTestServiceInfo._GETOBJECT_OP_NUMBER:
-            interaction.sendResponse(getObject((ObjectRef<Auto>) body.getBodyElement(0, new ObjectRef<Auto>()),
+            interaction.sendResponse(getObject(ObjectRef.<Auto>cast(body.getBodyElement(0, new ObjectRef<Auto>())),
                 interaction));
             break;
           default:

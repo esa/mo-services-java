@@ -504,14 +504,12 @@ public class HTTPTransport extends Transport {
     protected IHttpServer createServer() throws HttpApiImplException {
         try {
             RLOGGER.log(Level.INFO, "Dynamicaly instantiating class with name: {0}", abstractServerImpl);
-            IHttpServer serverImpl = (IHttpServer) Class.forName(abstractServerImpl).newInstance();
+            IHttpServer serverImpl = (IHttpServer) Class.forName(abstractServerImpl)
+                    .getDeclaredConstructor().newInstance();
             return serverImpl;
-        } catch (ClassNotFoundException ex) {
-            throw new HttpApiImplException("HTTPTransport: ClassNotFoundException at createServer()", ex);
-        } catch (InstantiationException ex) {
-            throw new HttpApiImplException("HTTPTransport: InstantiationException at createServer()", ex);
-        } catch (IllegalAccessException ex) {
-            throw new HttpApiImplException("HTTPTransport: IllegalAccessException at createServer()", ex);
+        } catch (ReflectiveOperationException ex) {
+            throw new HttpApiImplException("HTTPTransport: " + ex.getClass().getSimpleName()
+                    + " at createServer()", ex);
         }
     }
 

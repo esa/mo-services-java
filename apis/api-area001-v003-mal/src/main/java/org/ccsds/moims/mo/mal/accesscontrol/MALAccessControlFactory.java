@@ -86,7 +86,7 @@ public abstract class MALAccessControlFactory {
         final String className = System.getProperty(FACTORY_PROP_NAME);
         try {
             if (null != className) {
-                Class factoryClass;
+                Class<?> factoryClass;
 
                 if (_FACTORY_MAP.containsKey(className)) {
                     factoryClass = _FACTORY_MAP.get(className);
@@ -95,13 +95,9 @@ public abstract class MALAccessControlFactory {
                     registerFactoryClass(factoryClass);
                 }
 
-                return (MALAccessControlFactory) factoryClass.newInstance();
+                return (MALAccessControlFactory) factoryClass.getDeclaredConstructor().newInstance();
             }
-        } catch (ClassNotFoundException exc) {
-            throw new MALException(exc.getLocalizedMessage(), exc);
-        } catch (InstantiationException exc) {
-            throw new MALException(exc.getLocalizedMessage(), exc);
-        } catch (IllegalAccessException exc) {
+        } catch (ReflectiveOperationException exc) {
             throw new MALException(exc.getLocalizedMessage(), exc);
         }
 

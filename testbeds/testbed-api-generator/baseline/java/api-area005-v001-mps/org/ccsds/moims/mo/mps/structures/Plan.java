@@ -442,8 +442,8 @@ public final class Plan extends MOObject {
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
         isPatchPlan = decoder.decodeBoolean();
-        precursorPlan = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
-        targetPlan = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
+        precursorPlan = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
+        targetPlan = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
         information = (PlanInformation) decoder.decodeElement(new PlanInformation());
         items = (PlannedItems) decoder.decodeElement(new PlannedItems());
         revisions = (PlanRevisionList) decoder.decodeNullableElement(new PlanRevisionList());

@@ -357,7 +357,7 @@ public final class RequestStatusUpdate implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        requestInstance = (ObjectRef<RequestInstance>) decoder.decodeElement(new ObjectRef<RequestInstance>());
+        requestInstance = ObjectRef.<RequestInstance>cast(decoder.decodeElement(new ObjectRef<RequestInstance>()));
         timestamp = decoder.decodeTime();
         status = (RequestStatusEnum) decoder.decodeElement(RequestStatusEnum.REQUESTED);
         outputPlanRefs = (ObjectRefList) decoder.decodeNullableElement(new ObjectRefList());

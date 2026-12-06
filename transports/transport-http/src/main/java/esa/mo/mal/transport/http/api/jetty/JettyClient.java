@@ -22,6 +22,7 @@ package esa.mo.mal.transport.http.api.jetty;
 
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.SSLHelper;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -49,7 +50,7 @@ public class JettyClient implements IPostClient {
             if (useHttps) {
                 remoteUrl = remoteUrl.replaceAll("http://", "https://");
                 SSLContext sslContext = SSLHelper.createSSLContext(keystoreFilename, keystorePassword);
-                SslContextFactory sslFactory = new SslContextFactory();
+                SslContextFactory.Client sslFactory = new SslContextFactory.Client();
                 sslFactory.setSslContext(sslContext);
                 client = new HttpClient(sslFactory);
             } else {
@@ -111,7 +112,7 @@ public class JettyClient implements IPostClient {
         String headerValue = response.getHeaders().get(headerName);
         // A header carrying no value is left out by this transport, and older
         // versions of it sent a placeholder instead. Both mean an empty value.
-        if (headerValue == null || headerValue.equals(EMPTY_STRING_PLACEHOLDER)) {
+        if (MALHttpHeaders.carriesNoValue(headerValue)) {
             headerValue = "";
         }
         return headerValue;

@@ -27,7 +27,26 @@ import esa.mo.mal.impl.transport.BodyEncoding;
  */
 public abstract class MALHttpHeaders {
 
+    /**
+     * The value that versions of this transport before 14.2 sent for a header
+     * carrying no value (the deprecated
+     * {@code IPostClient.EMPTY_STRING_PLACEHOLDER}).
+     */
+    private static final String LEGACY_EMPTY_VALUE = "<![CDATA[EmptyStringPlaceholder]]>";
+
     private MALHttpHeaders() {
+    }
+
+    /**
+     * Returns true if a received header carries no value: it is absent, or
+     * holds the placeholder that earlier versions of this transport sent
+     * instead of leaving it out.
+     *
+     * @param headerValue The value read for the header, possibly null.
+     * @return true if the header carries no value.
+     */
+    public static boolean carriesNoValue(final String headerValue) {
+        return headerValue == null || LEGACY_EMPTY_VALUE.equals(headerValue);
     }
 
     /**

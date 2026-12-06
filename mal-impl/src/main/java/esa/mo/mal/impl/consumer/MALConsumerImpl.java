@@ -47,40 +47,26 @@ public class MALConsumerImpl implements MALConsumer, MALCloseable {
     private MALTransmitErrorListener transmissionListener;
 
     /**
-     * Constructor. Deprecated because many of the fields are no longer used and
-     * will have to be removed from this method signature.
+     * Constructor.
      *
      * @param impl MAL Context implementation.
      * @param localName Local name.
      * @param uriTo Receiver URI.
      * @param brokerUri Broker URI.
-     * @param service MAL Service.
      * @param authenticationId Authentication ID.
-     * @param domain Domain.
-     * @param networkZone Network zone.
-     * @param sessionType Session type.
-     * @param sessionName Session name.
-     * @param qosLevel QoS level.
+     * @param domain Domain; must not be null.
      * @param qosProps QoS Properties.
-     * @param priority Priority.
      * @param supplements MAL Supplements.
      * @throws MALException on error.
      */
-    @Deprecated
     MALConsumerImpl(final MALContextImpl impl,
             final String localName,
             final URI uriTo,
             final URI brokerUri,
-            final ServiceInfo service,
             final Blob authenticationId,
             final IdentifierList domain,
-            final Identifier networkZone,
-            final SessionType sessionType,
-            final Identifier sessionName,
-            final QoSLevel qosLevel,
             final Map qosProps,
-            final UInteger priority,
-            NamedValueList supplements) throws MALException {
+            final NamedValueList supplements) throws MALException {
         if (domain == null) {
             throw new IllegalArgumentException("Domain argument must not be null");
         }
@@ -107,38 +93,24 @@ public class MALConsumerImpl implements MALConsumer, MALCloseable {
     }
 
     /**
-     * Constructor. Deprecated because many of the fields are no longer used and
-     * will have to be removed from this method signature.
+     * Constructor.
      *
      * @param impl MAL Context Implementation.
      * @param endPoint MAL Endpoint
      * @param uriTo Receiver URI.
      * @param brokerUri Broker URI.
-     * @param service MAL Service.
      * @param authenticationId Authentication ID
-     * @param domain Domain.
-     * @param networkZone Network zone.
-     * @param sessionType Session Type.
-     * @param sessionName Session Name.
-     * @param qosLevel QoS level.
+     * @param domain Domain; must not be null.
      * @param qosProps QoS properties.
-     * @param priority Priority.
      * @throws MALException on error
      */
-    @Deprecated
     MALConsumerImpl(final MALContextImpl impl,
             final MALEndpoint endPoint,
             final URI uriTo,
             final URI brokerUri,
-            final ServiceInfo service,
             final Blob authenticationId,
             final IdentifierList domain,
-            final Identifier networkZone,
-            final SessionType sessionType,
-            final Identifier sessionName,
-            final QoSLevel qosLevel,
-            final Map qosProps,
-            final UInteger priority) throws MALException {
+            final Map qosProps) throws MALException {
         if (domain == null) {
             throw new IllegalArgumentException("Domain argument must not be null");
         }

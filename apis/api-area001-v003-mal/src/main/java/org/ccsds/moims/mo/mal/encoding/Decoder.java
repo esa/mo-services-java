@@ -434,6 +434,9 @@ public abstract class Decoder implements MALDecoder {
     }
 
     @Override
+    // The list's element type is known at run time only: each element added is
+    // one the list created itself (createTypedElement), or its Java mapping.
+    @SuppressWarnings("unchecked")
     public HomogeneousList decodeHomogeneousList(HomogeneousList list) throws MALException {
         UInteger size = decodeUInteger();
         long decodedSize = size.getValue();

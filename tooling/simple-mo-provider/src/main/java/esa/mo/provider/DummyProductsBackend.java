@@ -56,7 +56,7 @@ public class DummyProductsBackend extends Dataset {
         Blob productBody = new Blob();
         ProductMetadata metadata = new ProductMetadata(type1, null, Time.now(), contentDate);
         Product product = new Product(productId, metadata, productBody);
-        ObjectRef<Product> ref = product.getObjectRef();
+        ObjectRef<Product> ref = ObjectRef.cast(product.getObjectRef());
         super.addNewProduct(ref, productBody, metadata);
     }
 

@@ -185,7 +185,7 @@ public final class ResourceUpdate extends PlanDetailUpdate {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        resource = (ObjectRef<Resource>) decoder.decodeElement(new ObjectRef<Resource>());
+        resource = ObjectRef.<Resource>cast(decoder.decodeElement(new ObjectRef<Resource>()));
         timestamp = decoder.decodeTime();
         value = (Attribute) decoder.decodeAttribute();
         return this;

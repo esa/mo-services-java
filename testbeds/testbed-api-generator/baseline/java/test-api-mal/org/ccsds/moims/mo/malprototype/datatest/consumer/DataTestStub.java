@@ -2184,7 +2184,7 @@ public class DataTestStub {
         try {
             MALMessageBody body = consumer.request(DataTestServiceInfo.TESTDATAOBJECTREF_OP, input1);
             Object body0 = (Object) body.getBodyElement(0, new ObjectRef<Auto>());
-            return (ObjectRef<Auto>) body0;
+            return ObjectRef.<Auto>cast(body0);
         } catch (MALInteractionException ex) {
             MOErrorException error = ex.getStandardError();
             if (error instanceof DataErrorException) {
@@ -2592,7 +2592,7 @@ public class DataTestStub {
         try {
             MALMessageBody body = consumer.request(DataTestServiceInfo.CREATEOBJECT_OP, input);
             Object body0 = (Object) body.getBodyElement(0, new ObjectRef<Auto>());
-            return (ObjectRef<Auto>) body0;
+            return ObjectRef.<Auto>cast(body0);
         } catch (MALInteractionException ex) {
             MOErrorException error = ex.getStandardError();
             if (error instanceof TestObjectExistsException) {
@@ -2668,7 +2668,7 @@ public class DataTestStub {
         try {
             MALMessageBody body = consumer.request(DataTestServiceInfo.CREATEOBJECTFROMFIELDS_OP, (autoType == null) ? null : new Union(autoType), key, (update == null) ? null : new Union(update), (engine == null) ? null : new Union(engine), (chassis == null) ? null : new Union(chassis), windows);
             Object body0 = (Object) body.getBodyElement(0, new ObjectRef<Auto>());
-            return (ObjectRef<Auto>) body0;
+            return ObjectRef.<Auto>cast(body0);
         } catch (MALInteractionException ex) {
             MOErrorException error = ex.getStandardError();
             if (error instanceof TestObjectExistsException) {

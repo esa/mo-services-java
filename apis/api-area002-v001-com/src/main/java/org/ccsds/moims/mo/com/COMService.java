@@ -31,10 +31,10 @@ import org.ccsds.moims.mo.mal.structures.Identifier;
 import org.ccsds.moims.mo.mal.structures.UShort;
 
 /**
- * This class is deprecated. It is only here for backward compatibility with the
- * old MAL.
+ * The service information of a COM service: a MAL service that also declares
+ * COM objects. The generated service information of every COM service extends
+ * it.
  */
-@Deprecated
 public abstract class COMService extends ServiceInfo {
 
     private final Map<Integer, COMObject> objectsByNumber = new HashMap<>();

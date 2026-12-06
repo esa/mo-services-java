@@ -269,18 +269,16 @@ public class TCPIPTransport extends Transport {
         if (properties != null) {
             loadHostAliases(properties);
 
-            if (properties.containsKey(PROPERTY_AUTOHOST)) {
-                if ("true".equals((String) properties.get(PROPERTY_AUTOHOST))) {
-                    // Get the local address...
-                    properties.put(PROPERTY_HOST, getDefaultHost());
-                    autohost = true;
-                }
+            // host / ip adress: the local address with autohost, which
+            // replaces any host property (without changing the caller's map)
+            String hostName = (String) properties.get(PROPERTY_HOST);
+            if ("true".equals(properties.get(PROPERTY_AUTOHOST))) {
+                hostName = getDefaultHost();
+                autohost = true;
             }
 
-            // host / ip adress
-            if (properties.containsKey(PROPERTY_HOST)) {
+            if (hostName != null) {
                 //this is a server
-                String hostName = (String) properties.get(PROPERTY_HOST);
                 try {
                     this.serverBindIp = InetAddress.getByName(hostName).getHostAddress();
                 } catch (UnknownHostException ex) {

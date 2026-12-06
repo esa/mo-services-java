@@ -142,7 +142,7 @@ public abstract class ResourceConstraint extends Constraint {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        resourceRef = (ObjectRef<Resource>) decoder.decodeElement(new ObjectRef<Resource>());
+        resourceRef = ObjectRef.<Resource>cast(decoder.decodeElement(new ObjectRef<Resource>()));
         comparator = (ExpressionOperatorEnum) decoder.decodeElement(ExpressionOperatorEnum.EQUAL);
         return this;
     }

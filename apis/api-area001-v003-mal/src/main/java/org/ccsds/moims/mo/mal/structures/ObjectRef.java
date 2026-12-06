@@ -107,6 +107,23 @@ public class ObjectRef<T extends Element> implements Attribute {
         return new TypeId(Attribute.OBJECTREF_SHORT_FORM);
     }
 
+    /**
+     * Returns a value as an object reference to objects of type T. An object
+     * reference holds no value of its type argument (only the domain, type,
+     * key and version of the object it refers to), so the conversion cannot
+     * fail on the type argument; generated code uses it instead of a cast,
+     * which would be unchecked.
+     *
+     * @param <T> The type of object referred to.
+     * @param value An object reference, or null.
+     * @return The value as an object reference to objects of type T.
+     * @throws ClassCastException If the value is not an object reference.
+     */
+    @SuppressWarnings("unchecked")
+    public static <T extends Element> ObjectRef<T> cast(final Object value) {
+        return (ObjectRef<T>) value;
+    }
+
     @Override
     public void encode(final MALEncoder encoder) throws MALException {
         encoder.encodeObjectRef(this);

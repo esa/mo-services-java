@@ -37,8 +37,8 @@ import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
  */
 public abstract class BaseBinaryStreamFactory extends MALElementStreamFactory {
 
-    protected final Class inputStreamImpl;
-    protected final Class outputStreamImpl;
+    protected final Class<?> inputStreamImpl;
+    protected final Class<?> outputStreamImpl;
     protected BinaryTimeHandler timeHandler;
 
     /**
@@ -83,7 +83,7 @@ public abstract class BaseBinaryStreamFactory extends MALElementStreamFactory {
         } catch (NoSuchMethodException ex) {
             throw new MALException(
                     "Error when creating output stream. Cannot find "
-                    + inputStreamImpl.getName() + "(OutputStream) constructor.",
+                    + outputStreamImpl.getName() + "(OutputStream) constructor.",
                     ex);
         } catch (Exception ex) {
             throw new MALException("Error when creating output stream.", ex);

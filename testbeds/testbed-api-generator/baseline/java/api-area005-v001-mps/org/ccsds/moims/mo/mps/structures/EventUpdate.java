@@ -294,7 +294,7 @@ public final class EventUpdate extends PlanDetailUpdate {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        eventInstance = (ObjectRef<EventInstance>) decoder.decodeElement(new ObjectRef<EventInstance>());
+        eventInstance = ObjectRef.<EventInstance>cast(decoder.decodeElement(new ObjectRef<EventInstance>()));
         timestamp = decoder.decodeTime();
         eventTime = decoder.decodeFineTime();
         arguments = (ArgumentList) decoder.decodeNullableElement(new ArgumentList());

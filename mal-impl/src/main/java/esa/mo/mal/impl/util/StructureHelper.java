@@ -36,7 +36,7 @@ import org.ccsds.moims.mo.mal.structures.IdentifierList;
  */
 public class StructureHelper {
 
-    private static final Set LOADED_PROPERTIES = new TreeSet();
+    private static final Set<String> LOADED_PROPERTIES = new TreeSet<>();
 
     /**
      * Loads in a property file and optionally searches for a contained property

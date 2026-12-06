@@ -88,7 +88,7 @@ public abstract class Effect implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        resourceRef = (ObjectRef<Resource>) decoder.decodeElement(new ObjectRef<Resource>());
+        resourceRef = ObjectRef.<Resource>cast(decoder.decodeElement(new ObjectRef<Resource>()));
         return this;
     }
 

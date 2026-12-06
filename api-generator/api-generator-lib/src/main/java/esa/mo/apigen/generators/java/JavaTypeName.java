@@ -59,6 +59,20 @@ public final class JavaTypeName {
     }
 
     /**
+     * @return the expression converted to the Java type for this type: a cast, or, for an
+     * object reference, a call to {@code ObjectRef.cast}, as its type argument is not held
+     * at run time and a cast to it would be unchecked.
+     */
+    public static String converted(MOModel model, TypeRef reference, String expression) {
+        TypeRef ref = (reference == null) ? null : reference.unwrapped();
+        if (ref != null && !ref.isList() && ref.isObjectRef()) {
+            return JavaNaming.MAL_STRUCTURES + "ObjectRef.<" + qualified(ref) + ">cast("
+                    + expression + ")";
+        }
+        return "(" + of(model, reference) + ") " + expression;
+    }
+
+    /**
      * @return the expression that creates an empty instance, for decoding.
      */
     public static String newInstance(MOModel model, TypeRef ref) {

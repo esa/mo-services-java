@@ -41,3 +41,9 @@ word/media          # the rasterised diagrams - see below - 2026-08-23
 # reference side by DocxGeneratorGoldenTest, so those two parts stay compared in full
 # rather than being given a budget - a document of 1.3 MB is too much to stop checking
 # over eight figures. - 2026-08-23
+#
+# A value converted to an object reference type, ObjectRef<T>, is converted with
+# ObjectRef.<T>cast(...) instead of a cast to ObjectRef<T>. The cast was unchecked, as the
+# type argument is not held at run time, and the compiler reported each of them (72 in
+# MC v002, MPS and MPD); ObjectRef holds no value of T, so the conversion cannot fail on
+# it. The Java baseline was re-captured (45 files); the docx part is unchanged. - 2026-12-06

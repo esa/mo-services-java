@@ -137,7 +137,7 @@ public final class DefListEntry implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        definitionID = (ObjectRef<Element>) decoder.decodeAbstractElement();
+        definitionID = ObjectRef.<Element>cast(decoder.decodeAbstractElement());
         description = decoder.decodeString();
         return this;
     }

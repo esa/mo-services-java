@@ -21,12 +21,11 @@
 package esa.mo.mal.transport.http.api.jetty;
 
 import esa.mo.mal.transport.http.api.IHttpResponse;
-import static esa.mo.mal.transport.http.api.IPostClient.EMPTY_STRING_PLACEHOLDER;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import javax.servlet.AsyncContext;
 import javax.servlet.http.HttpServletResponse;
-import org.eclipse.jetty.continuation.Continuation;
 
 /**
  * An implementation of the AbstractHttpResponse interface based on
@@ -35,19 +34,19 @@ import org.eclipse.jetty.continuation.Continuation;
 public class JettyHttpResponse implements IHttpResponse {
 
     protected final HttpServletResponse response;
-    protected final Continuation continuation;
+    protected final AsyncContext async;
 
     /**
      * Constructor.
      *
      * @param response the HttpServletResponse object for initialisation of the
      * final field
-     * @param continuation the Continuation object for initialisation of the
-     * final field
+     * @param async the asynchronous context that keeps the response open
+     * until it is sent
      */
-    public JettyHttpResponse(HttpServletResponse response, Continuation continuation) {
+    public JettyHttpResponse(HttpServletResponse response, AsyncContext async) {
         this.response = response;
-        this.continuation = continuation;
+        this.async = async;
     }
 
     @Override
@@ -86,7 +85,7 @@ public class JettyHttpResponse implements IHttpResponse {
     public void send() throws HttpApiImplException {
         try {
             response.flushBuffer();
-            continuation.complete();
+            async.complete();
         } catch (IOException ex) {
             throw new HttpApiImplException("JettyHttpResponse: IOException at send()", ex);
         }

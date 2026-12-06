@@ -569,9 +569,9 @@ public final class ActivityUpdate extends PlanDetailUpdate {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        activityInstance = (ObjectRef<ActivityInstance>) decoder.decodeElement(new ObjectRef<ActivityInstance>());
+        activityInstance = ObjectRef.<ActivityInstance>cast(decoder.decodeElement(new ObjectRef<ActivityInstance>()));
         timestamp = decoder.decodeNullableTime();
-        plan = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
+        plan = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
         arguments = (ArgumentList) decoder.decodeNullableElement(new ArgumentList());
         start = (Trigger) decoder.decodeNullableAbstractElement();
         end = (Trigger) decoder.decodeNullableAbstractElement();

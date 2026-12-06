@@ -121,7 +121,7 @@ public abstract class PlanExecutionControlInheritanceSkeleton implements MALInte
             interaction.sendAcknowledgement();
             break;
           case PlanExecutionControlServiceInfo._REVOKEPLAN_OP_NUMBER:
-            revokePlan((ObjectRef<Plan>) body.getBodyElement(0, new ObjectRef<Plan>()),
+            revokePlan(ObjectRef.<Plan>cast(body.getBodyElement(0, new ObjectRef<Plan>())),
                 interaction);
             interaction.sendAcknowledgement();
             break;

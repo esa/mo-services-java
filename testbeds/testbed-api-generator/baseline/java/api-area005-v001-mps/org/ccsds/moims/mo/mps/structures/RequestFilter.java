@@ -312,10 +312,10 @@ public final class RequestFilter implements Composite {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         domain = (IdentifierList) decoder.decodeNullableElement(new IdentifierList());
-        instanceID = (ObjectRef<RequestInstance>) decoder.decodeNullableElement(new ObjectRef<RequestInstance>());
+        instanceID = ObjectRef.<RequestInstance>cast(decoder.decodeNullableElement(new ObjectRef<RequestInstance>()));
         creationTime = (TimeWindow) decoder.decodeNullableElement(new TimeWindow());
-        definitionID = (ObjectRef<RequestDefinition>) decoder.decodeNullableElement(new ObjectRef<RequestDefinition>());
-        userID = (ObjectRef<PlanningUser>) decoder.decodeNullableElement(new ObjectRef<PlanningUser>());
+        definitionID = ObjectRef.<RequestDefinition>cast(decoder.decodeNullableElement(new ObjectRef<RequestDefinition>()));
+        userID = ObjectRef.<PlanningUser>cast(decoder.decodeNullableElement(new ObjectRef<PlanningUser>()));
         userReference = decoder.decodeNullableIdentifier();
         status = (RequestStatusEnum) decoder.decodeNullableElement(RequestStatusEnum.REQUESTED);
         outputPlanRefs = (ObjectRefList) decoder.decodeNullableElement(new ObjectRefList());

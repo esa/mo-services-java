@@ -323,9 +323,8 @@ public final class ProviderInheritanceSkeletonWriter {
                         .append(") ").append(element).append(").get")
                         .append(field.getType().getName()).append("Value()");
             } else {
-                buf.append("(").append(JavaTypeName.of(model, field.getType()))
-                        .append(") body.getBodyElement(").append(i).append(", ")
-                        .append(JavaTypeName.expectedTypeOf(model, field.getType())).append(")");
+                buf.append(JavaTypeName.converted(model, field.getType(), "body.getBodyElement("
+                        + i + ", " + JavaTypeName.expectedTypeOf(model, field.getType()) + ")"));
             }
         }
         return fields.isEmpty() ? "" : buf.append(ARGUMENT).toString();

@@ -23,12 +23,11 @@ package esa.mo.mal.transport.http.api.jetty;
 import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import java.io.IOException;
+import javax.servlet.AsyncContext;
 import javax.servlet.ServletException;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import org.eclipse.jetty.continuation.Continuation;
-import org.eclipse.jetty.continuation.ContinuationSupport;
 
 /**
  * An implementation of the javax.servlet.http.HttpServlet interface to be
@@ -40,13 +39,15 @@ public class JettyServlet extends HttpServlet {
     public void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
         IContextHandler contextHandler = (IContextHandler) getServletContext().getAttribute("AbstractContextHandler");
         try {
-            final Continuation continuation = ContinuationSupport.getContinuation(request);
-            continuation.suspend(response);
+            // The response stays open after this call returns, until the
+            // handler sends it (a reply may come later), with no time limit.
+            final AsyncContext async = request.startAsync(request, response);
+            async.setTimeout(0);
             // One handler per request: they carry state between the three calls
             // below, and requests are served concurrently.
             IContextHandler handler = contextHandler.forRequest();
             handler.processRequest(new JettyHttpRequest(request));
-            handler.processResponse(new JettyHttpResponse(response, continuation));
+            handler.processResponse(new JettyHttpResponse(response, async));
             handler.finishHandling();
         } catch (HttpApiImplException ex) {
             throw new IOException("JettyServlet: HttpApiImplException at doPost", ex);

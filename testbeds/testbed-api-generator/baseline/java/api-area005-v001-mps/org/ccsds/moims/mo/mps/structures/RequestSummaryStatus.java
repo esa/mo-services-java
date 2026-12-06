@@ -556,14 +556,14 @@ public final class RequestSummaryStatus implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        requestInstance = (ObjectRef<RequestInstance>) decoder.decodeElement(new ObjectRef<RequestInstance>());
+        requestInstance = ObjectRef.<RequestInstance>cast(decoder.decodeElement(new ObjectRef<RequestInstance>()));
         userReference = decoder.decodeNullableIdentifier();
         creationTime = decoder.decodeTime();
-        definition = (ObjectRef<RequestDefinition>) decoder.decodeNullableElement(new ObjectRef<RequestDefinition>());
+        definition = ObjectRef.<RequestDefinition>cast(decoder.decodeNullableElement(new ObjectRef<RequestDefinition>()));
         planningPeriod = decoder.decodeIdentifier();
         validityTimes = (TimeWindowList) decoder.decodeNullableElement(new TimeWindowList());
         validityEvents = (EventWindowList) decoder.decodeNullableElement(new EventWindowList());
-        user = (ObjectRef<PlanningUser>) decoder.decodeElement(new ObjectRef<PlanningUser>());
+        user = ObjectRef.<PlanningUser>cast(decoder.decodeElement(new ObjectRef<PlanningUser>()));
         description = decoder.decodeString();
         standingOrder = decoder.decodeBoolean();
         comments = decoder.decodeNullableString();

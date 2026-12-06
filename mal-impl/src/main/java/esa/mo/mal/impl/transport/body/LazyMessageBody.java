@@ -312,12 +312,16 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
         // create list of correct type
         long lsf = (-((sf) & 0xFFFFFFL)) & 0xFFFFFFL + (sf & 0xFFFFFFFFFF000000L);
         MALElementsRegistry fr = MALContextFactory.getElementsRegistry();
-        ElementList elementList;
+        final Element created;
         try {
-            elementList = (ElementList) fr.createElement(lsf);
+            created = fr.createElement(lsf);
         } catch (Exception ex) {
             throw new MALException("The ElementList could not be created!", ex);
         }
+        // The list's element type is known at run time only: each element added
+        // is decoded from an element of the list's own short form.
+        @SuppressWarnings("unchecked")
+        final ElementList<Object> elementList = (ElementList<Object>) created;
 
         for (MALEncodedElement ele : meel) {
             final ByteArrayInputStream lbais

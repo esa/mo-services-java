@@ -497,11 +497,11 @@ public final class PlanQuery implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        planID = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
+        planID = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
         hasPrecursor = decoder.decodeNullableBoolean();
         isPatchPlan = decoder.decodeNullableBoolean();
-        precursorPlan = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
-        targetPlan = (ObjectRef<Plan>) decoder.decodeNullableElement(new ObjectRef<Plan>());
+        precursorPlan = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
+        targetPlan = ObjectRef.<Plan>cast(decoder.decodeNullableElement(new ObjectRef<Plan>()));
         originator = decoder.decodeNullableIdentifier();
         productionTime = (TimeWindow) decoder.decodeNullableElement(new TimeWindow());
         validityPeriod = (TimeWindow) decoder.decodeNullableElement(new TimeWindow());

@@ -272,7 +272,7 @@ public abstract class Transport implements MALTransport {
     @Override
     public MALEndpoint createEndpoint(final String localName, final Map qosProperties,
             final NamedValueList supplements) throws MALException {
-        final Map localProperties = new HashMap();
+        final Map<Object, Object> localProperties = new HashMap<>();
 
         if (null != this.qosProperties) {
             localProperties.putAll(this.qosProperties);
@@ -414,7 +414,7 @@ public abstract class Transport implements MALTransport {
 
         // get the root URI, (e.g. maltcp://10.0.0.1:61616 )
         final String destinationURI = header.getTo().getValue();
-        final String remoteRootURI = addressing.getRootURI(header.getToURI());
+        final String remoteRootURI = addressing.getRootURI(new URI(header.getTo().getValue()));
 
         // first check if its actually a message to ourselves
         String endpointUriPart = getRoutingPart(destinationURI);
@@ -572,7 +572,7 @@ public abstract class Transport implements MALTransport {
      * to the message's sender, unless an open channel to it exists already.
      */
     private void registerIncoming(final ChainChannel source, final MALMessageHeader header) {
-        final String sourceRootURI = addressing.getRootURI(header.getFromURI());
+        final String sourceRootURI = addressing.getRootURI(new URI(header.getFrom().getValue()));
         source.setRemoteURI(sourceRootURI);
         channels.compute(sourceRootURI, (uri, current)
                 -> (current == null || current.isClosed()) ? source : current);
@@ -872,7 +872,7 @@ public abstract class Transport implements MALTransport {
      * @return The URI to route the message to.
      */
     protected URI rerouteMessage(TransportMessage message) {
-        return message.getHeader().getToURI();
+        return new URI(message.getHeader().getTo().getValue());
     }
 
     /**

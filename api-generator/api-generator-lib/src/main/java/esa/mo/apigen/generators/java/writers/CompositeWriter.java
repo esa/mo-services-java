@@ -302,14 +302,13 @@ public final class CompositeWriter {
             } else if (JavaTypeName.isAbstractElement(model, field.getType())) {
                 // An abstract element carries its own type on the wire, so nothing needs
                 // to be handed to the decoder.
-                String java = JavaTypeName.of(model, field.getType());
-                method.line(field.getName() + " = (" + java + ") decoder.decode"
-                        + nullable + "AbstractElement();");
+                method.line(field.getName() + " = " + JavaTypeName.converted(model,
+                        field.getType(), "decoder.decode" + nullable + "AbstractElement()")
+                        + ";");
             } else {
-                String java = JavaTypeName.of(model, field.getType());
-                method.line(field.getName() + " = (" + java + ") decoder.decode"
-                        + nullable + "Element("
-                        + JavaTypeName.newInstance(model, field.getType()) + ");");
+                method.line(field.getName() + " = " + JavaTypeName.converted(model,
+                        field.getType(), "decoder.decode" + nullable + "Element("
+                        + JavaTypeName.newInstance(model, field.getType()) + ")") + ";");
             }
         }
         method.line("return this;");

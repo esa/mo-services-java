@@ -214,7 +214,7 @@ public final class ParameterValue implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        paramRef = (ObjectRef<ParameterDefinition>) decoder.decodeElement(new ObjectRef<ParameterDefinition>());
+        paramRef = ObjectRef.<ParameterDefinition>cast(decoder.decodeElement(new ObjectRef<ParameterDefinition>()));
         timestamp = decoder.decodeTime();
         samplingTime = decoder.decodeNullableTime();
         value = (ParameterValueData) decoder.decodeElement(new ParameterValueData());

@@ -708,9 +708,9 @@ public final class ActivityInstance extends MOObject {
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
         super.decode(decoder);
-        definition = (ObjectRef<ActivityDefinition>) decoder.decodeElement(new ObjectRef<ActivityDefinition>());
-        source = (ObjectRef<Element>) decoder.decodeAbstractElement();
-        relatedEvent = (ObjectRef<EventInstance>) decoder.decodeNullableElement(new ObjectRef<EventInstance>());
+        definition = ObjectRef.<ActivityDefinition>cast(decoder.decodeElement(new ObjectRef<ActivityDefinition>()));
+        source = ObjectRef.<Element>cast(decoder.decodeAbstractElement());
+        relatedEvent = ObjectRef.<EventInstance>cast(decoder.decodeNullableElement(new ObjectRef<EventInstance>()));
         children = (ObjectRefList) decoder.decodeNullableElement(new ObjectRefList());
         comments = decoder.decodeNullableString();
         constraints = (Constraint) decoder.decodeNullableAbstractElement();

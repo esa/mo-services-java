@@ -137,7 +137,7 @@ public final class RelativeResourceProfile implements Composite {
 
     @Override
     public Element decode(MALDecoder decoder) throws MALException {
-        resource = (ObjectRef<Resource>) decoder.decodeElement(new ObjectRef<Resource>());
+        resource = ObjectRef.<Resource>cast(decoder.decodeElement(new ObjectRef<Resource>()));
         profileSegments = (RelativeProfileSegmentList) decoder.decodeElement(new RelativeProfileSegmentList());
         return this;
     }

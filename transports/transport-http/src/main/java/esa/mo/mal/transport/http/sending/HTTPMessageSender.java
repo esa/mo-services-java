@@ -103,13 +103,11 @@ public abstract class HTTPMessageSender {
      */
     public IPostClient createPostClient() throws HttpApiImplException {
         try {
-            return (IPostClient) Class.forName(abstractPostClientImpl).newInstance();
-        } catch (ClassNotFoundException ex) {
-            throw new HttpApiImplException("HTTPMessageSender: ClassNotFoundException at createPostClient()", ex);
-        } catch (InstantiationException ex) {
-            throw new HttpApiImplException("HTTPMessageSender: InstantiationException at createPostClient()", ex);
-        } catch (IllegalAccessException ex) {
-            throw new HttpApiImplException("HTTPMessageSender: IllegalAccessException at createPostClient()", ex);
+            return (IPostClient) Class.forName(abstractPostClientImpl)
+                    .getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException ex) {
+            throw new HttpApiImplException("HTTPMessageSender: " + ex.getClass().getSimpleName()
+                    + " at createPostClient()", ex);
         }
     }
 

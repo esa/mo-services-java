@@ -164,7 +164,7 @@ public class SPPTransportRoundTripTest {
             public void onMessage(final MALEndpoint ep, final MALMessage msg) {
                 try {
                     final Blob data = (Blob) msg.getBody().getBodyElement(0, null);
-                    ep.sendMessage(message(ep, msg.getHeader().getFromURI(),
+                    ep.sendMessage(message(ep, new URI(msg.getHeader().getFrom().getValue()),
                             MALRequestOperation.REQUEST_RESPONSE_STAGE,
                             msg.getHeader().getTransactionId(), new NamedValueList(),
                             data.getValue()));

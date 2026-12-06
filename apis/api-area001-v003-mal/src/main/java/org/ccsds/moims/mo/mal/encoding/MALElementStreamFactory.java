@@ -105,10 +105,10 @@ public abstract class MALElementStreamFactory {
     public static MALElementStreamFactory newFactoryForClass(final String className,
             final Map qosProperties) throws MALException {
         try {
-            Class factoryClass;
+            Class<?> factoryClass;
 
             if (FACTORIES.containsKey(className)) {
-                factoryClass = (Class) FACTORIES.get(className);
+                factoryClass = FACTORIES.get(className);
             } else {
                 factoryClass = Class.forName(className);
                 registerFactoryClass(factoryClass);
@@ -118,14 +118,11 @@ public abstract class MALElementStreamFactory {
                         className);
             }
 
-            MALElementStreamFactory factory = (MALElementStreamFactory) factoryClass.newInstance();
+            MALElementStreamFactory factory = (MALElementStreamFactory) factoryClass
+                    .getDeclaredConstructor().newInstance();
             factory.init(qosProperties);
             return factory;
-        } catch (ClassNotFoundException exc) {
-            throw new MALException(exc.getLocalizedMessage(), exc);
-        } catch (InstantiationException exc) {
-            throw new MALException(exc.getLocalizedMessage(), exc);
-        } catch (IllegalAccessException exc) {
+        } catch (ReflectiveOperationException exc) {
             throw new MALException(exc.getLocalizedMessage(), exc);
         }
     }

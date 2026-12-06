@@ -31,13 +31,11 @@ import static org.junit.Assert.*;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.junit.rules.ExpectedException;
 
 public class HTTPXMLStreamReaderTest {
 
     XMLTestHelper helper = new XMLTestHelper();
     InputStream xsd;
-    ExpectedException exception = ExpectedException.none();
 
     /**
      * @throws java.lang.Exception
@@ -135,9 +133,9 @@ public class HTTPXMLStreamReaderTest {
         InputStream bais = new ByteArrayInputStream(testXml.getBytes());
         MALDecoder reader = new XMLStreamReader(bais);
 
-        assertEquals(new Byte((byte) 0), reader.decodeOctet());
-        assertEquals(new Byte((byte) 42), reader.decodeOctet());
-        assertEquals(new Byte((byte) 127), reader.decodeOctet());
+        assertEquals(Byte.valueOf((byte) 0), reader.decodeOctet());
+        assertEquals(Byte.valueOf((byte) 42), reader.decodeOctet());
+        assertEquals(Byte.valueOf((byte) 127), reader.decodeOctet());
     }
 
     @Test
@@ -175,9 +173,9 @@ public class HTTPXMLStreamReaderTest {
         InputStream bais = new ByteArrayInputStream(testXml.getBytes());
         MALDecoder reader = new XMLStreamReader(bais);
 
-        assertEquals(new Short((short) 0), reader.decodeShort());
-        assertEquals(new Short((short) 1), reader.decodeShort());
-        assertEquals(new Short((short) 127), reader.decodeShort());
+        assertEquals(Short.valueOf((short) 0), reader.decodeShort());
+        assertEquals(Short.valueOf((short) 1), reader.decodeShort());
+        assertEquals(Short.valueOf((short) 127), reader.decodeShort());
     }
 
     @Test
@@ -214,9 +212,9 @@ public class HTTPXMLStreamReaderTest {
         InputStream bais = new ByteArrayInputStream(testXml.getBytes());
         MALDecoder reader = new XMLStreamReader(bais);
 
-        assertEquals(new Integer(0), reader.decodeInteger());
-        assertEquals(new Integer(1), reader.decodeInteger());
-        assertEquals(new Integer(-100), reader.decodeInteger());
+        assertEquals(Integer.valueOf(0), reader.decodeInteger());
+        assertEquals(Integer.valueOf(1), reader.decodeInteger());
+        assertEquals(Integer.valueOf(-100), reader.decodeInteger());
     }
 
     @Test
@@ -254,9 +252,9 @@ public class HTTPXMLStreamReaderTest {
         InputStream bais = new ByteArrayInputStream(testXml.getBytes());
         MALDecoder reader = new XMLStreamReader(bais);
 
-        assertEquals(new Long(0), reader.decodeLong());
-        assertEquals(new Long(1), reader.decodeLong());
-        assertEquals(new Long(-100), reader.decodeLong());
+        assertEquals(Long.valueOf(0), reader.decodeLong());
+        assertEquals(Long.valueOf(1), reader.decodeLong());
+        assertEquals(Long.valueOf(-100), reader.decodeLong());
     }
 
     @Test
@@ -585,8 +583,8 @@ public class HTTPXMLStreamReaderTest {
         MALDecoder reader = new XMLStreamReader(bais);
 
         assertNull(reader.decodeNullableDouble());
-        assertEquals(new Double(0), reader.decodeNullableDouble());
-        assertEquals(new Double(1.0), reader.decodeNullableDouble());
+        assertEquals(Double.valueOf(0), reader.decodeNullableDouble());
+        assertEquals(Double.valueOf(1.0), reader.decodeNullableDouble());
 
     }
 

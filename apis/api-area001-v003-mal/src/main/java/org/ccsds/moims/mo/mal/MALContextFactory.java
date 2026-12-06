@@ -190,21 +190,17 @@ public abstract class MALContextFactory {
     public static MALContextFactory newFactory() throws MALException {
         try {
             final String classname = System.getProperty(MAL_FACTORY_PROPERTY, MAL_DEFAULT_FACTORY);
-            Class malFactoryClass;
+            Class<?> malFactoryClass;
 
             if (MAL_MAP.containsKey(classname)) {
-                malFactoryClass = (Class) MAL_MAP.get(classname);
+                malFactoryClass = MAL_MAP.get(classname);
             } else {
                 malFactoryClass = Class.forName(classname);
                 registerFactoryClass(malFactoryClass);
             }
 
-            return (MALContextFactory) malFactoryClass.newInstance();
-        } catch (ClassNotFoundException e) {
-            throw new MALException(e.getLocalizedMessage(), e);
-        } catch (InstantiationException e) {
-            throw new MALException(e.getLocalizedMessage(), e);
-        } catch (IllegalAccessException e) {
+            return (MALContextFactory) malFactoryClass.getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException e) {
             throw new MALException(e.getLocalizedMessage(), e);
         }
     }
