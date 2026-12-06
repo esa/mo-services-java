@@ -72,7 +72,7 @@ import org.ccsds.moims.mo.mal.transport.MALTransport;
  * Messages of one transaction are dispatched in the order received; different
  * transactions are dispatched in parallel.
  */
-public abstract class Transport implements MALTransport {
+public abstract class Transport implements MALTransport, TransportContext {
 
     /**
      * System property to control whether in-process processing supported.
@@ -310,8 +310,19 @@ public abstract class Transport implements MALTransport {
      *
      * @return the stream factory
      */
+    @Override
     public MALElementStreamFactory getStreamFactory() {
         return streamFactory;
+    }
+
+    @Override
+    public Map getProperties() {
+        return qosProperties;
+    }
+
+    @Override
+    public TransportAddressing getAddressing() {
+        return addressing;
     }
 
     /**
@@ -359,7 +370,8 @@ public abstract class Transport implements MALTransport {
      * @throws MALException if the identifier names no known encoding, after a
      * BAD_ENCODING error has been returned to the sender.
      */
-    protected MALElementStreamFactory getStreamFactory(final MALMessageHeader header,
+    @Override
+    public MALElementStreamFactory getStreamFactory(final MALMessageHeader header,
             final int encodingId) throws MALException {
         if (bodyEncoding == null) {
             return streamFactory;
@@ -706,7 +718,7 @@ public abstract class Transport implements MALTransport {
             IncomingMessageDispatcher dispatcher = transactionQueues.get(transactionId);
 
             if (dispatcher == null) {
-                dispatcher = new IncomingMessageDispatcher(this, malMsg);
+                dispatcher = new IncomingMessageDispatcher(this::dispatchMessage, malMsg);
                 transactionQueues.put(transactionId, dispatcher);
                 dispatcherExecutor.submit(dispatcher);
             } else if (dispatcher.addMessage(malMsg)) {

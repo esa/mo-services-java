@@ -46,7 +46,7 @@ import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
  */
 public class ErrorReplyBuilder {
 
-    private final Transport transport;
+    private final TransportContext transport;
     private final EndpointRegistry endpoints;
     private final Map qosProperties;
 
@@ -58,7 +58,7 @@ public class ErrorReplyBuilder {
      * sender when the intended endpoint is not known.
      * @param qosProperties The QoS properties to send the error message with.
      */
-    public ErrorReplyBuilder(final Transport transport,
+    public ErrorReplyBuilder(final TransportContext transport,
             final EndpointRegistry endpoints, final Map qosProperties) {
         this.transport = transport;
         this.endpoints = endpoints;
@@ -107,7 +107,7 @@ public class ErrorReplyBuilder {
                     ? srcHdr.getInteractionStage().getValue() : 0;
 
             if (!isErrorExpected(interactionType, stage)) {
-                Transport.LOGGER.log(Level.WARNING, "An MO Error will not be returned because this "
+                ChainTransport.LOGGER.log(Level.WARNING, "An MO Error will not be returned because this "
                         + "combination of type/stage does not have an MO Error to "
                         + "be returned! For interaction type: {0} - and stage: {1}",
                         new Object[]{interactionType.toString(), stage});
@@ -117,7 +117,7 @@ public class ErrorReplyBuilder {
             Endpoint sender = (endpoint != null) ? endpoint : endpoints.any();
 
             if (sender == null) {
-                Transport.LOGGER.log(Level.WARNING, "(1) Unable to return error"
+                ChainTransport.LOGGER.log(Level.WARNING, "(1) Unable to return error"
                         + " number ({0}) as no endpoint supplied: {1}",
                         new Object[]{errorNumber, srcHdr});
                 return;
@@ -140,7 +140,7 @@ public class ErrorReplyBuilder {
 
             transport.sendMessage(retMsg);
         } catch (MALTransmitErrorException ex) {
-            Transport.LOGGER.log(Level.WARNING,
+            ChainTransport.LOGGER.log(Level.WARNING,
                     "Error occurred when attempting to return previous error!",
                     ex);
         }

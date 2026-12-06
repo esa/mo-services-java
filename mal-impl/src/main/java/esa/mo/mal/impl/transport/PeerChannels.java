@@ -59,7 +59,7 @@ public final class PeerChannels implements InboundSink {
 
     private static final Logger LOGGER = Logger.getLogger(PeerChannels.class.getName());
 
-    private final Transport transport;
+    private final TransportContext transport;
     private final LinkDriver driver;
     private final ChainSettings settings;
     private final Chain inbound;
@@ -75,7 +75,7 @@ public final class PeerChannels implements InboundSink {
      * a message.
      * @throws MALException If the inbound chain cannot be built.
      */
-    public PeerChannels(final Transport transport, final LinkDriver driver,
+    public PeerChannels(final TransportContext transport, final LinkDriver driver,
             final ChainSettings settings, final CodecStage.Decoding decoding) throws MALException {
         this.transport = transport;
         this.driver = driver;

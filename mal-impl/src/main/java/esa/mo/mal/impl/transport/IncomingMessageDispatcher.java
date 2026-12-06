@@ -22,6 +22,7 @@ package esa.mo.mal.impl.transport;
 
 import java.util.ArrayDeque;
 import java.util.Queue;
+import java.util.function.Consumer;
 
 /**
  * The Incoming Message Dispatcher. This Runnable task is responsible for
@@ -33,17 +34,18 @@ import java.util.Queue;
 public class IncomingMessageDispatcher implements Runnable {
 
     private final Queue<TransportMessage> malMsgs = new ArrayDeque<>();
-    private final Transport transport;
+    private final Consumer<TransportMessage> dispatch;
     private boolean finished = false;
 
     /**
-     * Constructor
+     * Constructor.
      *
-     * @param transport The transport to be used.
-     * @param malMsg The MAL message.
+     * @param dispatch Dispatches one message to its endpoint.
+     * @param malMsg The first message of the transaction.
      */
-    public IncomingMessageDispatcher(final Transport transport, final TransportMessage malMsg) {
-        this.transport = transport;
+    public IncomingMessageDispatcher(final Consumer<TransportMessage> dispatch,
+            final TransportMessage malMsg) {
+        this.dispatch = dispatch;
         malMsgs.add(malMsg);
     }
 
@@ -86,7 +88,7 @@ public class IncomingMessageDispatcher implements Runnable {
 
         while (msg != null) {
             // send message for further processing and routing
-            transport.dispatchMessage(msg);
+            dispatch.accept(msg);
 
             synchronized (this) {
                 msg = malMsgs.poll();

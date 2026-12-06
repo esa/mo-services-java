@@ -20,14 +20,12 @@
  */
 package esa.mo.mal.impl.transport;
 
-import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.InternalException;
 import org.ccsds.moims.mo.mal.MALException;
-import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
 import org.ccsds.moims.mo.mal.structures.*;
 import org.ccsds.moims.mo.mal.transport.*;
 
@@ -36,7 +34,8 @@ import org.ccsds.moims.mo.mal.transport.*;
  */
 public class Endpoint implements MALEndpoint {
 
-    protected final Transport transport;
+    protected final TransportContext transport;
+    private final MessageFactory messages;
     protected final String localName;
     protected final String routingName;
     protected final String localURI;
@@ -53,9 +52,26 @@ public class Endpoint implements MALEndpoint {
      * @param uri The URI string for this end point.
      * @param supplements Endpoint supplements.
      */
-    public Endpoint(final Transport transport, final String localName,
+    public Endpoint(final TransportContext transport, final String localName,
             final String routingName, final String uri, final NamedValueList supplements) {
+        this(transport, localName, routingName, uri, supplements, MessageFactory.STANDARD);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param transport Parent transport.
+     * @param localName Endpoint local MAL name.
+     * @param routingName Endpoint local routing name.
+     * @param uri The URI string for this end point.
+     * @param supplements Endpoint supplements.
+     * @param messages Creates the messages the endpoint sends.
+     */
+    public Endpoint(final TransportContext transport, final String localName,
+            final String routingName, final String uri, final NamedValueList supplements,
+            final MessageFactory messages) {
         this.transport = transport;
+        this.messages = messages;
         this.localName = localName;
         this.routingName = routingName;
         this.localURI = uri;
@@ -124,9 +140,8 @@ public class Endpoint implements MALEndpoint {
                 isErrorMessage,
                 supplements,
                 qosProperties);
-        MALElementStreamFactory encFactory = transport.getStreamFactory();
-        LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, body);
-        return new TransportMessage(header, lazyBody, encFactory, qosProperties);
+        return messages.message(messages.header(header, qosProperties),
+                transport.getStreamFactory(), qosProperties, body);
     }
 
     @Override
