@@ -22,7 +22,7 @@ package esa.mo.mal.transport.tcpip;
 
 import esa.mo.mal.encoder.tcpip.TCPIPFixedBinaryDecoder;
 import esa.mo.mal.encoder.tcpip.TCPIPFixedBinaryEncoder;
-import static esa.mo.mal.transport.tcpip.TCPIPTransport.RLOGGER;
+import static esa.mo.mal.transport.tcpip.TCPIPBinding.RLOGGER;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.MALDecoder;
 import org.ccsds.moims.mo.mal.MALEncoder;

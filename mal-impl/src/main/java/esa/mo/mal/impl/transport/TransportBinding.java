@@ -131,14 +131,15 @@ public interface TransportBinding {
     void close() throws MALException;
 
     /**
+     * @param context The transport the endpoint belongs to.
      * @param localName The endpoint's local name.
      * @param routingName The endpoint's routing name.
      * @param properties The endpoint's properties, the transport's merged with
      * its own.
      * @return The factory of the endpoint's messages.
      */
-    default MessageFactory messageFactory(final String localName, final String routingName,
-            final Map properties) {
+    default MessageFactory messageFactory(final TransportContext context, final String localName,
+            final String routingName, final Map properties) {
         return MessageFactory.STANDARD;
     }
 

@@ -74,4 +74,13 @@ public interface Link {
      * Closes this link, releasing its resources. Idempotent.
      */
     void close();
+
+    /**
+     * @return True once the link is closed, by either end. A link that cannot
+     * tell (for example one that connects per frame) returns false, the
+     * default.
+     */
+    default boolean isClosed() {
+        return false;
+    }
 }

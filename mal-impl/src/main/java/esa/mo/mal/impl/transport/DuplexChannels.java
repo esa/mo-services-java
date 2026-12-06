@@ -1,10 +1,10 @@
 /* ----------------------------------------------------------------------------
- * Copyright (C) 2014      European Space Agency
+ * Copyright (C) 2026      European Space Agency
  *                         European Space Operations Centre
  *                         Darmstadt
  *                         Germany
  * ----------------------------------------------------------------------------
- * System                : CCSDS MO TCP/IP Transport Framework
+ * System                : CCSDS MO MAL Java Implementation
  * ----------------------------------------------------------------------------
  * Licensed under the European Space Agency Public License, Version 2.0
  * You may not use this file except in compliance with the License.
@@ -18,15 +18,11 @@
  * limitations under the License.
  * ----------------------------------------------------------------------------
  */
-package esa.mo.mal.transport.tcpip;
+package esa.mo.mal.impl.transport;
 
-import esa.mo.mal.impl.transport.ChainChannel;
-import esa.mo.mal.impl.transport.CodecStage;
-import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.chain.Chain;
 import esa.mo.mal.impl.transport.chain.ChainBuilder;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
-import java.net.ServerSocket;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,6 +31,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
@@ -43,75 +40,92 @@ import org.ccsds.moims.mo.mal.transport.MALMessage;
 import org.ccsds.moims.mo.mal.transport.chain.Exchange;
 import org.ccsds.moims.mo.mal.transport.chain.InboundSink;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
+import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
 
 /**
- * The connections of a {@link TCPIPTransport}: one {@link Chain} per TCP
- * connection, outgoing or accepted, over a {@link TCPIPLinkDriver}.
+ * The channels of a transport whose links are duplex connections (for example
+ * TCP): one {@link Chain} per connection, outgoing or accepted, so that the
+ * replies to a peer that connected travel back over its connection. Each
+ * received message is handed to the transport with the channel it arrived on,
+ * which then becomes the channel to its sender.
  *
  * <p>
- * The transport keeps its MAL-facing behaviour (endpoints, addressing,
- * dispatch, error replies). Bytes are produced by the transport's
- * {@code encodeMessage} and parsed by its {@code decodeMessage}, in each
- * chain's {@link CodecStage}; the chains carry them through the bounded
- * priority egress.
- *
- * <p>
- * Each connection is a duplex {@link ChainChannel}: replies to a peer travel
- * back over the connection it arrived on, and a closed connection is reported
- * through {@code closeConnection}, which also lets a broker release the state
- * it holds for a lost peer.
+ * Each chain is the transport's {@link ChainSettings} (egress limits,
+ * ordering) above a {@link CodecStage}. A connection's frames are decoded with
+ * the decoder the binding gives for it; a frame that cannot be decoded closes
+ * the connection, as the stream can no longer be trusted. The codec stage and
+ * the delivery target neither block nor run consumer code, so a connection's
+ * chain runs on its reader thread.
  */
-final class TCPIPChainChannels implements InboundSink {
+public final class DuplexChannels implements InboundSink {
 
-    private static final Logger LOGGER = Logger.getLogger(TCPIPChainChannels.class.getName());
+    private static final Logger LOGGER = Logger.getLogger(DuplexChannels.class.getName());
 
-    private final TCPIPTransport transport;
-    private final TCPIPLinkDriver driver;
+    /**
+     * Decodes the frames received on one connection.
+     */
+    @FunctionalInterface
+    public interface Decoder {
+
+        /**
+         * @param frame A received frame.
+         * @return The message.
+         * @throws MALException If the frame cannot be decoded.
+         */
+        TransportMessage decode(byte[] frame) throws MALException;
+    }
+
+    private final TransportContext transport;
+    private final LinkDriver driver;
     private final ChainSettings settings;
+    private final Function<Link, Decoder> decoders;
     private final Map<Link, LinkChannel> byLink = new ConcurrentHashMap<Link, LinkChannel>();
     private final Map<String, LinkChannel> outgoing = new ConcurrentHashMap<String, LinkChannel>();
     private volatile boolean closed;
 
     /**
      * @param transport The transport whose channels these are.
-     * @param serverSocket The transport's bound server socket, or null for a
-     * pure client.
+     * @param driver The link driver.
      * @param settings The chain settings (egress limits, ordering).
+     * @param decoders Gives the decoder of each connection.
      */
-    TCPIPChainChannels(final TCPIPTransport transport, final ServerSocket serverSocket,
-            final ChainSettings settings) {
+    public DuplexChannels(final TransportContext transport, final LinkDriver driver,
+            final ChainSettings settings, final Function<Link, Decoder> decoders) {
         this.transport = transport;
-        this.driver = ((serverSocket != null) ? TCPIPLinkDriver.server(serverSocket)
-                : TCPIPLinkDriver.client()).withTcpNoDelay(transport.tcpNoDelay());
+        this.driver = driver;
         this.settings = settings;
+        this.decoders = decoders;
     }
 
     /**
-     * Registers for inbound frames and, for a server, starts accepting.
+     * Starts receiving from the driver (accepting connections, if it does).
+     *
+     * @throws MALException If the driver cannot start receiving.
      */
-    void start() throws MALException {
+    public void start() throws MALException {
         driver.listen(this);
     }
 
     /**
      * Returns the open channel to a peer, connecting if there is none.
      *
-     * @param remoteRootURI The peer's root URI as the MAL addresses it.
-     * @param host The host to connect to (aliases already resolved).
-     * @param port The port to connect to.
+     * @param remoteRootURI The peer's root URI.
+     * @param linkAddress The address the driver connects to.
+     * @return The channel.
+     * @throws MALException If the driver cannot connect, or the connection
+     * closed while opening.
      */
-    synchronized LinkChannel connect(final String remoteRootURI, final String host,
-            final int port) throws MALException {
+    public synchronized ChainChannel connect(final String remoteRootURI, final URI linkAddress)
+            throws MALException {
         final LinkChannel existing = outgoing.get(remoteRootURI);
         if (existing != null && !existing.isClosed()) {
             return existing;
         }
-        final Link link = driver.connect(new URI(TCPIPLinkDriver.SCHEME + host + ":" + port),
-                Collections.<String, Object>emptyMap());
-        final LinkChannel channel = channelFor((TCPIPLink) link);
+        final Link link = driver.connect(linkAddress, Collections.<String, Object>emptyMap());
+        final LinkChannel channel = channelFor(link);
         channel.setRemoteURI(remoteRootURI);
         outgoing.put(remoteRootURI, channel);
-        if (((TCPIPLink) link).isClosed()) {
+        if (link.isClosed()) {
             // The connection died before its channel was registered, so its
             // close was not seen: report it now rather than hand out a dead
             // channel that the transport would keep for this peer.
@@ -127,7 +141,7 @@ final class TCPIPChainChannels implements InboundSink {
             return;
         }
         try {
-            channelFor((TCPIPLink) link).chain.inbound(link, frame);
+            channelFor(link).chain.inbound(link, frame);
         } catch (MALException | RuntimeException ex) {
             LOGGER.log(Level.WARNING, "Could not process a frame from " + link.remote(), ex);
         }
@@ -143,15 +157,15 @@ final class TCPIPChainChannels implements InboundSink {
     }
 
     /**
-     * Closes every connection and stops accepting.
+     * Stops receiving and closes every channel.
      */
-    void close() {
+    public void close() {
         closed = true;
         final List<LinkChannel> all = new ArrayList<LinkChannel>(byLink.values());
         try {
             driver.close();
         } catch (MALException ex) {
-            LOGGER.log(Level.WARNING, "Error closing the TCP link driver", ex);
+            LOGGER.log(Level.WARNING, "Error closing the link driver", ex);
         }
         for (final LinkChannel channel : all) {
             channel.close();
@@ -163,36 +177,29 @@ final class TCPIPChainChannels implements InboundSink {
     /**
      * @return The number of open connections (for diagnostics and tests).
      */
-    int connectionCount() {
+    public int connectionCount() {
         return byLink.size();
     }
 
-    private LinkChannel channelFor(final TCPIPLink link) {
-        return byLink.computeIfAbsent(link, l -> new LinkChannel(link));
+    private LinkChannel channelFor(final Link link) {
+        return byLink.computeIfAbsent(link, LinkChannel::new);
     }
 
     /**
-     * One TCP connection: its chain, and its face towards the generic
-     * transport.
+     * The chain over one connection.
      */
-    final class LinkChannel implements ChainChannel {
+    private final class LinkChannel implements ChainChannel {
 
-        private final TCPIPLink link;
+        private final Link link;
         private final Chain chain;
+        private final Decoder decoder;
         private final AtomicBoolean closedFlag = new AtomicBoolean(false);
-        private final URI localRoot;
         private volatile String remoteURI;
 
-        LinkChannel(final TCPIPLink link) {
+        LinkChannel(final Link link) {
             this.link = link;
-            // The decode default for an omitted destination, fixed per
-            // connection.
-            this.localRoot = transport.localRootFor(link.localHostAddress());
+            this.decoder = decoders.apply(link);
             try {
-                // The codec stage decodes each frame (the header; the body is
-                // decoded lazily) and the delivery target hands the message to
-                // the transport's own executor; neither blocks or runs consumer
-                // code, so they run on the link's reader thread.
                 this.chain = settings.applyTo(ChainBuilder.overLink(link, driver.capabilities()))
                         .stage(new CodecStage(this::decode))
                         .directDelivery()
@@ -203,27 +210,17 @@ final class TCPIPChainChannels implements InboundSink {
             }
         }
 
-        /**
-         * Sends a message that the chain encodes, in its {@link CodecStage},
-         * after the stages above encoding have run.
-         */
         @Override
         public CompletableFuture<Void> send(final MALMessage message,
                 final CodecStage.Encoding encoding) throws MALException {
             final Exchange exchange = chain.outbound(message.getHeader(), null);
             exchange.setAttr(CodecStage.ENCODING, encoding);
-            return chain.send(exchange, transport.admissionTimeoutMillis());
+            return chain.send(exchange, settings.admissionTimeoutMillis());
         }
 
-        /**
-         * Decodes a received frame exactly as the transport always has. A frame
-         * that cannot be decoded is reported as a communication error, which
-         * closes the connection, as before.
-         */
-        private TransportMessage decode(final byte[] packet, final Link source) {
+        private TransportMessage decode(final byte[] frame, final Link source) {
             try {
-                return transport.decodeMessage(new TCPIPPacketInfoHolder(packet,
-                        link.remote(), localRoot));
+                return decoder.decode(frame);
             } catch (MALException | RuntimeException ex) {
                 LOGGER.log(Level.WARNING, "Error decoding a message from " + link.remote(), ex);
                 transport.communicationError(null, this);
@@ -231,19 +228,10 @@ final class TCPIPChainChannels implements InboundSink {
             }
         }
 
-        /**
-         * A message decoded by the chain (and, with ordering on, put back in
-         * its flow's order): handed to the generic reception path.
-         */
         private void deliver(final Exchange exchange) {
             transport.receive(this, (TransportMessage) exchange.body());
         }
 
-        /**
-         * The connection closed (either side, or failed): tell the transport,
-         * so it drops the channel and notifies the endpoints that the peer is
-         * gone.
-         */
         void linkClosed() {
             if (closed) {
                 close();

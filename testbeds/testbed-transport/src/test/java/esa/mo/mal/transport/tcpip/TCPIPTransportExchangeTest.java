@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.tcpip;
 
+import esa.mo.mal.impl.transport.ChainTransport;
 import java.net.ServerSocket;
 import java.util.HashMap;
 import java.util.List;
@@ -54,7 +55,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * Real MAL endpoints over two real {@link TCPIPTransport}s in one JVM.
+ * Real MAL endpoints over two real TCP/IP transports in one JVM.
  * Compatibility with the released transport is tested separately, between
  * processes running the released and the current libraries.
  *
@@ -94,8 +95,8 @@ public class TCPIPTransportExchangeTest {
     @Test(timeout = 60000)
     public void consumerReconnectsAfterProviderRestart() throws Exception {
         final int port = freePort();
-        final TCPIPTransport consumer = transport(-1);
-        TCPIPTransport provider = transport(port);
+        final ChainTransport consumer = transport(-1);
+        ChainTransport provider = transport(port);
         try {
             final CountDownLatch[] reply = {new CountDownLatch(1)};
             final MALEndpoint consumerEp = consumer.createEndpoint("consumer", null, null);
@@ -112,7 +113,7 @@ public class TCPIPTransportExchangeTest {
             assertTrue("first reply", reply[0].await(20, TimeUnit.SECONDS));
 
             provider.close();
-            waitUntil(() -> consumer.chainConnectionCount() == 0);
+            waitUntil(() -> ((TCPIPBinding) consumer.getBinding()).chainConnectionCount() == 0);
 
             provider = transport(port);
             providerUri = echoProvider(provider).getURI();
@@ -126,7 +127,7 @@ public class TCPIPTransportExchangeTest {
         }
     }
 
-    private MALEndpoint echoProvider(final TCPIPTransport provider) throws MALException {
+    private MALEndpoint echoProvider(final ChainTransport provider) throws MALException {
         final MALEndpoint ep = provider.createEndpoint("provider", null, null);
         ep.setMessageListener(new Listener() {
             @Override
@@ -174,8 +175,8 @@ public class TCPIPTransportExchangeTest {
     }
 
     private void exchange() throws Exception {
-        final TCPIPTransport provider = transport(freePort());
-        final TCPIPTransport consumer = transport(-1);
+        final ChainTransport provider = transport(freePort());
+        final ChainTransport consumer = transport(-1);
         final ExecutorService senders = Executors.newFixedThreadPool(THREADS);
         try {
             final List<String> lost = new CopyOnWriteArrayList<String>();
@@ -248,8 +249,8 @@ public class TCPIPTransportExchangeTest {
             }
             assertEquals("no transmit or internal errors", "[]", errors.toString());
             // Requests and replies shared one connection.
-            assertEquals("consumer connections", 1, consumer.chainConnectionCount());
-            assertEquals("provider connections", 1, provider.chainConnectionCount());
+            assertEquals("consumer connections", 1, ((TCPIPBinding) consumer.getBinding()).chainConnectionCount());
+            assertEquals("provider connections", 1, ((TCPIPBinding) provider.getBinding()).chainConnectionCount());
 
             // Closing the consumer must reach the provider's endpoint as a lost
             // connection, naming the consumer's root URI.
@@ -269,13 +270,14 @@ public class TCPIPTransportExchangeTest {
         }
     }
 
-    private static TCPIPTransport transport(final int serverPort) throws MALException {
+    private static ChainTransport transport(final int serverPort) throws MALException {
         final Map<String, String> props = new HashMap<String, String>();
         if (serverPort > 0) {
             props.put("org.ccsds.moims.mo.mal.transport.tcpip.host", "127.0.0.1");
             props.put("org.ccsds.moims.mo.mal.transport.tcpip.port", Integer.toString(serverPort));
         }
-        final TCPIPTransport transport = new TCPIPTransport("maltcp", '/', true, props);
+        final ChainTransport transport = new ChainTransport("maltcp",
+                new TCPIPBinding('/', true, props), props);
         transport.init();
         return transport;
     }

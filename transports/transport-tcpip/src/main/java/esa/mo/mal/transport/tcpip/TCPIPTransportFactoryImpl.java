@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.tcpip;
 
+import esa.mo.mal.impl.transport.ChainTransport;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.MALTransport;
@@ -30,7 +31,7 @@ import org.ccsds.moims.mo.mal.transport.MALTransportFactory;
  */
 public class TCPIPTransportFactoryImpl extends MALTransportFactory {
 
-    private TCPIPTransport transport = null;
+    private ChainTransport transport = null;
 
     /**
      * Service delimiter
@@ -49,7 +50,8 @@ public class TCPIPTransportFactoryImpl extends MALTransportFactory {
     @Override
     public synchronized MALTransport createTransport(final Map properties) throws MALException {
         if (transport == null) {
-            transport = new TCPIPTransport(getProtocol(), SERVICE_DELIMITER, true, properties);
+            transport = new ChainTransport(getProtocol(),
+                    new TCPIPBinding(SERVICE_DELIMITER, true, properties), properties);
             transport.init();
         }
 

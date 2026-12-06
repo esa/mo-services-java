@@ -421,11 +421,11 @@ public final class ZMTPBinding implements TransportBinding {
     }
 
     @Override
-    public MessageFactory messageFactory(final String localName, final String routingName,
-            final Map properties) {
+    public MessageFactory messageFactory(final TransportContext transportContext,
+            final String localName, final String routingName, final Map properties) {
         return new ZMTPMessageFactory(hdrStreamFactory,
                 new ZMTPConfiguration(defaultConfiguration, properties),
-                context.getBodyEncoding().getId());
+                transportContext.getBodyEncoding().getId());
     }
 
     /**

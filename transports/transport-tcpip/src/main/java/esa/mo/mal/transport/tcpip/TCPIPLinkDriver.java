@@ -127,7 +127,7 @@ public final class TCPIPLinkDriver implements LinkDriver {
 
     /**
      * @param bound A server socket that is already bound (for example by the
-     * existing TCPIPTransport's configuration); the driver accepts on it and
+     * existing TCPIPBinding's configuration); the driver accepts on it and
      * closes it when closed.
      * @return A driver that accepts connections on that socket and can also open
      * them.

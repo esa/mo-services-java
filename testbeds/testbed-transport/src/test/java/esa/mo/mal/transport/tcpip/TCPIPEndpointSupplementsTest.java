@@ -20,7 +20,9 @@
  */
 package esa.mo.mal.transport.tcpip;
 
+import esa.mo.mal.impl.transport.ChainTransport;
 import java.util.HashMap;
+import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALRequestOperation;
 import org.ccsds.moims.mo.mal.structures.Blob;
@@ -63,8 +65,9 @@ public class TCPIPEndpointSupplementsTest {
 
     @Test
     public void messagesGetTheirOwnMergedSupplements() throws Exception {
-        final TCPIPTransport transport = new TCPIPTransport("maltcp", '/', true,
-                new HashMap<String, String>());
+        final Map<String, String> properties = new HashMap<String, String>();
+        final ChainTransport transport = new ChainTransport("maltcp",
+                new TCPIPBinding('/', true, properties), properties);
         try {
             final NamedValueList endpointSupplements = new NamedValueList();
             endpointSupplements.add(new NamedValue(SHARED, new Identifier("fromEndpoint")));

@@ -160,7 +160,8 @@ final class TCPIPLink implements Link {
         }
     }
 
-    boolean isClosed() {
+    @Override
+    public boolean isClosed() {
         return closed.get();
     }
 

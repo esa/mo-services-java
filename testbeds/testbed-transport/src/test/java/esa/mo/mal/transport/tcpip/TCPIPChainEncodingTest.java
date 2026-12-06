@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.tcpip;
 
+import esa.mo.mal.impl.transport.ChainTransport;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -73,7 +74,7 @@ public class TCPIPChainEncodingTest {
         System.setProperty(ENCODING_PROPERTY, FIXED_BINARY);
     }
 
-    private static TCPIPTransport transport(final int serverPort, final boolean ordering)
+    private static ChainTransport transport(final int serverPort, final boolean ordering)
             throws MALException {
         final Map<String, String> props = new HashMap<>();
         if (serverPort > 0) {
@@ -81,9 +82,10 @@ public class TCPIPChainEncodingTest {
             props.put("org.ccsds.moims.mo.mal.transport.tcpip.port", Integer.toString(serverPort));
         }
         if (ordering) {
-            props.put(TCPIPTransport.PROPERTY_ORDERING, "true");
+            props.put(TCPIPBinding.PROPERTY_ORDERING, "true");
         }
-        final TCPIPTransport transport = new TCPIPTransport("maltcp", '/', true, props);
+        final ChainTransport transport = new ChainTransport("maltcp",
+                new TCPIPBinding('/', true, props), props);
         transport.init();
         return transport;
     }
@@ -100,7 +102,7 @@ public class TCPIPChainEncodingTest {
     public void theWireCarriesTheEncodersBytes() throws Exception {
         try (ServerSocket server = new ServerSocket(0)) {
             final URI to = new URI("maltcp://127.0.0.1:" + server.getLocalPort() + "/peer");
-            final TCPIPTransport sender = transport(-1, false);
+            final ChainTransport sender = transport(-1, false);
             try {
                 final MALEndpoint ep = sender.createEndpoint("sender", null, null);
                 final List<MALMessage> sent = new ArrayList<>();
@@ -112,7 +114,8 @@ public class TCPIPChainEncodingTest {
                 final String root = "maltcp://127.0.0.1:" + server.getLocalPort();
                 final ByteArrayOutputStream expected = new ByteArrayOutputStream();
                 for (final MALMessage msg : sent) {
-                    expected.write(sender.encodeMessage(root, to.getValue(), root, (TransportMessage) msg));
+                    final TCPIPBinding binding = (TCPIPBinding) sender.getBinding();
+                    expected.write(binding.encode(root, to.getValue(), root, (TransportMessage) msg));
                 }
                 try (Socket peer = server.accept()) {
                     peer.setSoTimeout(10000);
@@ -139,8 +142,8 @@ public class TCPIPChainEncodingTest {
             try (ServerSocket probe = new ServerSocket(0)) {
                 port = probe.getLocalPort();
             }
-            final TCPIPTransport receiver = transport(port, false);
-            final TCPIPTransport sender = transport(-1, ordering);
+            final ChainTransport receiver = transport(port, false);
+            final ChainTransport sender = transport(-1, ordering);
             try {
                 final BlockingQueue<MALMessage> received = new LinkedBlockingQueue<>();
                 final MALEndpoint in = receiver.createEndpoint("receiver", null, null);

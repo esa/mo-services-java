@@ -23,7 +23,7 @@ package esa.mo.mal.transport.tcpip;
 import esa.mo.mal.encoder.tcpip.TCPIPFixedBinaryEncoder;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
-import static esa.mo.mal.transport.tcpip.TCPIPTransport.RLOGGER;
+import static esa.mo.mal.transport.tcpip.TCPIPBinding.RLOGGER;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;

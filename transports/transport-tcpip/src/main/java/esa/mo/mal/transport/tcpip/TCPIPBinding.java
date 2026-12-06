@@ -22,9 +22,12 @@ package esa.mo.mal.transport.tcpip;
 
 import esa.mo.mal.encoder.tcpip.TCPIPFixedBinaryDecoder;
 import esa.mo.mal.impl.transport.ChainChannel;
-import esa.mo.mal.impl.transport.Endpoint;
+import esa.mo.mal.impl.transport.ChainTransport;
+import esa.mo.mal.impl.transport.DuplexChannels;
+import esa.mo.mal.impl.transport.MessageFactory;
 import esa.mo.mal.impl.transport.PacketToString;
-import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.TransportBinding;
+import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
@@ -50,22 +53,16 @@ import org.ccsds.moims.mo.mal.DeliveryFailedException;
 import org.ccsds.moims.mo.mal.DestinationTransientException;
 import org.ccsds.moims.mo.mal.DestinationUnknownException;
 import org.ccsds.moims.mo.mal.MALException;
-import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
 import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
-import org.ccsds.moims.mo.mal.structures.Blob;
 import org.ccsds.moims.mo.mal.structures.Identifier;
-import org.ccsds.moims.mo.mal.structures.InteractionType;
-import org.ccsds.moims.mo.mal.structures.NamedValueList;
-import org.ccsds.moims.mo.mal.structures.QoSLevel;
-import org.ccsds.moims.mo.mal.structures.UInteger;
 import org.ccsds.moims.mo.mal.structures.URI;
-import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
+import org.ccsds.moims.mo.mal.transport.chain.Link;
 
 /**
- * The TCPIP MAL Transport implementation.
+ * The binding of the MAL to TCP/IP.
  *
  * The following properties configure the transport:
  *
@@ -85,7 +82,7 @@ import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
  * will re-use that communication channel to send back data to the client.
  *
  * Each connection, outgoing or accepted, is carried by a transport chain (see
- * {@link TCPIPChainChannels}), which on the first message reception associates
+ * {@link DuplexChannels}), which on the first message reception associates
  * the remote URI with the connection. This has the consequence that if the
  * server wants to either use a service, or reply to the remote URI, it will use
  * one of these already allocated communication resources.
@@ -105,7 +102,7 @@ import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
  * (uses bidirectional TCP/IP communication).
  *
  */
-public class TCPIPTransport extends Transport {
+public final class TCPIPBinding implements TransportBinding {
 
     /**
      * Logger
@@ -227,10 +224,13 @@ public class TCPIPTransport extends Transport {
     private final String clientHost;
 
     private boolean autohost = false;
+    private final char serviceDelim;
+    private final boolean supportsRouting;
     private final ChainSettings chainSettings;
     private final long resultTimeoutMillis;
     private final boolean tcpNoDelay;
-    private TCPIPChainChannels chainChannels;
+    private TransportContext context;
+    private DuplexChannels chainChannels;
     private ServerSocket serverSocket;
 
     private static boolean aliasesLoaded = false;
@@ -243,7 +243,6 @@ public class TCPIPTransport extends Transport {
     /**
      * Constructor. Configures host/port and debug settings.
      *
-     * @param protocol The protocol string.
      * @param serviceDelim The delimiter to use for separating the URL
      * @param supportsRouting True if routing is supported by the naming
      * convention
@@ -251,17 +250,17 @@ public class TCPIPTransport extends Transport {
      * @throws MALException On error.
      */
     @SuppressWarnings("rawtypes")
-    public TCPIPTransport(final String protocol, final char serviceDelim,
-            final boolean supportsRouting, final java.util.Map properties) throws MALException {
-        super(protocol, serviceDelim, supportsRouting, properties);
-
-        RLOGGER.fine("TCPIPTransport (constructor)");
+    public TCPIPBinding(final char serviceDelim, final boolean supportsRouting,
+            final java.util.Map properties) throws MALException {
+        this.serviceDelim = serviceDelim;
+        this.supportsRouting = supportsRouting;
+        RLOGGER.fine("TCPIPBinding (constructor)");
 
         this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
         this.resultTimeoutMillis = timeoutProperty(properties, PROPERTY_RESULT_TIMEOUT,
                 DEFAULT_RESULT_TIMEOUT_MILLIS);
         this.tcpNoDelay = booleanProperty(properties, PROPERTY_TCP_NO_DELAY, false);
-        RLOGGER.info("TCPIPTransport using transport chains (" + chainSettings.describe()
+        RLOGGER.info("TCP/IP transport using transport chains (" + chainSettings.describe()
                 + ", result timeout " + describe(resultTimeoutMillis)
                 + ", TCP_NODELAY " + tcpNoDelay + ")");
 
@@ -320,10 +319,10 @@ public class TCPIPTransport extends Transport {
                         throw new MALException("Cannot parse server port "
                                 + "number from properties file to Integer", ex);
                     } catch (UnknownHostException ex) {
-                        Logger.getLogger(TCPIPTransport.class.getName()).log(
+                        Logger.getLogger(TCPIPBinding.class.getName()).log(
                                 Level.SEVERE, "Something went wrong...", ex);
                     } catch (IOException ex) {
-                        Logger.getLogger(TCPIPTransport.class.getName()).log(
+                        Logger.getLogger(TCPIPBinding.class.getName()).log(
                                 Level.SEVERE, "Something went wrong...", ex);
                     }
                 } else {
@@ -344,7 +343,7 @@ public class TCPIPTransport extends Transport {
                         }
                         this.serverPort = portNumber;
                     } catch (UnknownHostException ex) {
-                        Logger.getLogger(TCPIPTransport.class.getName()).log(
+                        Logger.getLogger(TCPIPBinding.class.getName()).log(
                                 Level.SEVERE, "Something went wrong...", ex);
                     }
                 }
@@ -466,81 +465,49 @@ public class TCPIPTransport extends Transport {
      * not be initialised.
      */
     @Override
-    public void init() throws MALException {
-        super.init();
-        RLOGGER.fine("TCPIPTransport.init()");
+    public char serviceDelimiter() {
+        return serviceDelim;
+    }
 
+    @Override
+    public boolean supportsRouting() {
+        return supportsRouting;
+    }
+
+    @Override
+    public void open(final TransportContext transportContext) {
+        this.context = transportContext;
         // One chain per connection over a TCP link driver, accepting on the
         // already-bound server socket if this is a server.
+        final TCPIPLinkDriver driver = ((serverBindIp != null) ? TCPIPLinkDriver.server(serverSocket)
+                : TCPIPLinkDriver.client()).withTcpNoDelay(tcpNoDelay);
         synchronized (this) {
-            chainChannels = new TCPIPChainChannels(this,
-                    (serverBindIp != null) ? serverSocket : null, chainSettings);
-            chainChannels.start();
+            chainChannels = new DuplexChannels(transportContext, driver, chainSettings,
+                    this::decoderFor);
         }
     }
 
     @Override
-    public MALBrokerBinding createBroker(final String localName,
-            final Blob authenticationId, final QoSLevel[] expectedQos,
-            final UInteger priorityLevelNumber, final Map defaultQoSProperties)
-            throws MALException {
-        RLOGGER.fine("TCPIPTransport.createBroker()");
-        // not support by TCPIP transport
-        return null;
-    }
-
-    @Override
-    public MALBrokerBinding createBroker(final MALEndpoint endpoint,
-            final Blob authenticationId, final QoSLevel[] qosLevels,
-            final UInteger priorities, final Map properties)
-            throws MALException {
-        RLOGGER.info("TCPIPTransport.createBroker() 2");
-        // not support by TCPIP transport
-        return null;
+    public void start() throws MALException {
+        RLOGGER.fine("TCPIPBinding.start()");
+        final DuplexChannels channels;
+        synchronized (this) {
+            channels = chainChannels;
+        }
+        channels.start();
     }
 
     /**
-     * The MAL TCPIP binding supports SEND, SUBMIT, REQUEST, INVOKE and
-     * PROGRESS. PUBSUB is not supported. A MAL implementation layer has to
-     * support PUBSUB itself.
-     *
-     * @param type The interaction Type.
-     * @return true if the provided interaction pattern is supported, false
-     * otherwise.
+     * Closes every connection and stops accepting.
      */
     @Override
-    public boolean isSupportedInteractionType(final InteractionType type) {
-        return InteractionType.PUBSUB.getValue() != type.getValue();
-    }
-
-    /**
-     * The MAL TCPIP binding supports all QoS levels.
-     *
-     * @param qos The qos level.
-     * @return true if the provided qos is supported, false otherwise.
-     */
-    @Override
-    public boolean isSupportedQoSLevel(final QoSLevel qos) {
-        return true;
-    }
-
-    /**
-     * Closes every connection and stops accepting, then closes the transport
-     * itself.
-     *
-     * @throws org.ccsds.moims.mo.mal.MALException if could not be closed.
-     */
-    @Override
-    public void close() throws MALException {
-        RLOGGER.info("Closing TCPIPTransport...");
-
+    public void close() {
+        RLOGGER.info("Closing the TCP/IP transport...");
         synchronized (this) {
             if (chainChannels != null) {
                 chainChannels.close();
             }
         }
-
-        super.close();
     }
 
     /**
@@ -554,41 +521,41 @@ public class TCPIPTransport extends Transport {
      * @throws Exception if an error.
      */
     @Override
-    protected byte[] encodeMessage(final String destinationRootURI, final String destinationURI,
+    public byte[] encode(final String destinationRootURI, final String destinationURI,
             final String targetURI, final TransportMessage msg) throws Exception {
         try {
             // try to encode the TCPIP Message
             final ByteArrayOutputStream lowLevelOutputStream = new ByteArrayOutputStream();
-            ((TCPIPMessage) msg).encodeMessage(getStreamFactory(), lowLevelOutputStream);
+            ((TCPIPMessage) msg).encodeMessage(context.getStreamFactory(), lowLevelOutputStream);
             byte[] data = lowLevelOutputStream.toByteArray();
-
             // message is encoded!
-            LOGGER.log(Level.FINE, "GEN Sending data to {0} : {1}",
+            ChainTransport.LOGGER.log(Level.FINE, "GEN Sending data to {0} : {1}",
                     new Object[]{targetURI, new PacketToString(data)});
             return data;
         } catch (MALException ex) {
-            LOGGER.log(Level.SEVERE, "GEN could not encode message!", ex);
+            ChainTransport.LOGGER.log(Level.SEVERE, "GEN could not encode message!", ex);
             throw new MALTransmitErrorException(msg.getHeader(),
                     new BadEncodingException(null), null);
         }
     }
 
     @Override
-    protected long resultTimeoutMillis() {
+    public long resultTimeoutMillis(final long deliveryTimeoutMillis) {
         return resultTimeoutMillis;
     }
 
     /**
-     * Create an endpoint. This endpoint has an url assigned, which is made of
-     * the base url plus the service identifier.
+     * @return How long a send waits for its frame to be written, in
+     * milliseconds; -1 when disabled.
      */
+    long resultTimeoutMillis() {
+        return resultTimeoutMillis;
+    }
+
     @Override
-    protected Endpoint internalCreateEndpoint(final String localName,
-            final String routingName, final Map properties, NamedValueList supplements) throws MALException {
-        RLOGGER.log(Level.FINE, "TCPIPTransport.internalCreateEndpoint() with uri: {0}",
-                addressing.getUriBase());
-        return new TCPIPEndpoint(this, localName, routingName,
-                addressing.getUriBase() + routingName, supplements);
+    public MessageFactory messageFactory(final TransportContext transportContext,
+            final String localName, final String routingName, final Map properties) {
+        return new TCPIPMessageFactory(transportContext);
     }
 
     /**
@@ -605,7 +572,7 @@ public class TCPIPTransport extends Transport {
      * @throws org.ccsds.moims.mo.mal.MALException if something went wrong.
      */
     @Override
-    protected String createTransportAddress() throws MALException {
+    public String address() {
         String addr;
         if (serverHost == null) {
             addr = clientHost + PORT_DELIMITER + clientPort;
@@ -638,7 +605,7 @@ public class TCPIPTransport extends Transport {
      * decoded.
      */
     public TransportMessage decodeMessage(TCPIPPacketInfoHolder packetInfo) throws MALException {
-        String serviceDelimStr = Character.toString(addressing.getServiceDelim());
+        String serviceDelimStr = Character.toString(serviceDelim);
         String from = packetInfo.getUriFrom().getValue();
         if (!from.endsWith(serviceDelimStr)) {
             from += serviceDelimStr;
@@ -663,12 +630,13 @@ public class TCPIPTransport extends Transport {
             System.arraycopy(packetData, decodedHeaderBytes, bodyPacketData, 0, bodySize);
 
             // Decode the body in the encoding the header names
-            MALElementStreamFactory encFactory = getStreamFactory(header, header.getEncodingId());
+            MALElementStreamFactory encFactory = context.getStreamFactory(header,
+                    header.getEncodingId());
             final ByteArrayInputStream bais = new ByteArrayInputStream(bodyPacketData);
             final MALElementInputStream enc = encFactory.createInputStream(bais);
 
             LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
-            return new TCPIPMessage(header, lazyBody, encFactory, qosProperties);
+            return new TCPIPMessage(header, lazyBody, encFactory, context.getProperties());
         } catch (Exception ex) {
             RLOGGER.log(Level.WARNING, "The header is: " + header.toString(), ex);
             throw ex; // Rethrow the exception upwards!
@@ -680,31 +648,33 @@ public class TCPIPTransport extends Transport {
      * the transmit errors the transport has always reported.
      */
     @Override
-    protected ChainChannel openChannel(final MALMessageHeader msgHeader,
+    public ChainChannel connect(final MALMessageHeader msgHeader,
             final String remoteRootURI) throws MALException, MALTransmitErrorException {
         final ConnectionTuple target;
         try {
             target = getConnectionParts(remoteRootURI);
         } catch (NumberFormatException nfe) {
-            LOGGER.log(Level.WARNING, "Have no means to communicate with client URI: {0}", remoteRootURI);
+            ChainTransport.LOGGER.log(Level.WARNING,
+                    "Have no means to communicate with client URI: {0}", remoteRootURI);
             throw new MALException("Have no means to communicate with client URI: " + remoteRootURI);
         }
         try {
-            return chainChannels.connect(remoteRootURI, target.host, target.port);
+            return chainChannels.connect(remoteRootURI,
+                    new URI(TCPIPLinkDriver.SCHEME + target.host + ":" + target.port));
         } catch (MALException ex) {
             final Throwable cause = ex.getCause();
             if (cause instanceof UnknownHostException) {
-                LOGGER.log(Level.WARNING, "TCPIP could not find host: {0}", remoteRootURI);
+                ChainTransport.LOGGER.log(Level.WARNING, "TCPIP could not find host: {0}", remoteRootURI);
                 throw new MALTransmitErrorException(msgHeader,
                         new DestinationUnknownException(null), null);
             }
             if (cause instanceof java.net.ConnectException) {
-                LOGGER.log(Level.WARNING, "TCPIP could not reach: {0}", remoteRootURI);
+                ChainTransport.LOGGER.log(Level.WARNING, "TCPIP could not reach: {0}", remoteRootURI);
                 throw new MALTransmitErrorException(msgHeader,
                         new DestinationTransientException(null), null);
             }
-            LOGGER.log(Level.WARNING, "TCPIP could not connect to: " + remoteRootURI, ex);
-            communicationError(remoteRootURI, null);
+            ChainTransport.LOGGER.log(Level.WARNING, "TCPIP could not connect to: " + remoteRootURI, ex);
+            context.communicationError(remoteRootURI, null);
             throw new MALTransmitErrorException(msgHeader, new DeliveryFailedException(null), null);
         }
     }
@@ -726,6 +696,17 @@ public class TCPIPTransport extends Transport {
      */
     synchronized int chainConnectionCount() {
         return (chainChannels != null) ? chainChannels.connectionCount() : 0;
+    }
+
+    /**
+     * The decoder of the frames received on a connection: an address omitted
+     * from a header is taken from the connection, the sender being its peer and
+     * the receiver its local end.
+     */
+    private DuplexChannels.Decoder decoderFor(final Link link) {
+        final TCPIPLink tcp = (TCPIPLink) link;
+        final URI localRoot = localRootFor(tcp.localHostAddress());
+        return frame -> decodeMessage(new TCPIPPacketInfoHolder(frame, link.remote(), localRoot));
     }
 
     /**
@@ -762,7 +743,7 @@ public class TCPIPTransport extends Transport {
                 }
             }
         } catch (SocketException ex) {
-            Logger.getLogger(TCPIPTransport.class.getName()).log(Level.SEVERE,
+            Logger.getLogger(TCPIPBinding.class.getName()).log(Level.SEVERE,
                     "Something went wrong...", ex);
         }
 
@@ -776,7 +757,7 @@ public class TCPIPTransport extends Transport {
      * @return The service delimiter.
      */
     public char getServiceDelim() {
-        return addressing.getServiceDelim();
+        return serviceDelim;
     }
 
     /**
@@ -789,17 +770,18 @@ public class TCPIPTransport extends Transport {
     private ConnectionTuple getConnectionParts(String addr) throws MALException {
 
         // decode address
+        final String protocol = context.getAddressing().getProtocol();
         String targetAddress = addr.replaceAll(
-                addressing.getProtocol() + addressing.getProtocolDelim(), "");
-        targetAddress = targetAddress.replaceAll(addressing.getProtocol(), "");
+                protocol + context.getAddressing().getProtocolDelim(), "");
+        targetAddress = targetAddress.replaceAll(protocol, "");
 
         // remove service URI part, i.e. the part after the service delimiter
-        int serviceIdx = targetAddress.indexOf(addressing.getServiceDelim());
+        int serviceIdx = targetAddress.indexOf(serviceDelim);
         if (serviceIdx >= 0) {
             targetAddress = targetAddress.substring(0, serviceIdx);
         }
         targetAddress = targetAddress.replaceAll(
-                Character.toString(addressing.getServiceDelim()), "");
+                Character.toString(serviceDelim), "");
 
         if (!targetAddress.contains(":")) {
             // malformed URI
@@ -845,7 +827,7 @@ public class TCPIPTransport extends Transport {
     }
 
     @Override
-    protected URI rerouteMessage(TransportMessage message) {
+    public URI route(final TransportMessage message) {
         String uri = message.getHeader().getTo().getValue();
 
         if (aliasToIp.isEmpty()) {

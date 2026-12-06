@@ -195,7 +195,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
                     new Object[]{localName, routingName});
             endpoint = new Endpoint(this, localName, routingName,
                     addressing.getUriBase() + routingName, supplements,
-                    binding.messageFactory(localName, routingName, localProperties));
+                    binding.messageFactory(this, localName, routingName, localProperties));
             endpoints.add(localName, routingName, endpoint);
         }
         return endpoint;

@@ -56,17 +56,17 @@ public class TCPIPNoDelaySettingTest {
     @Test
     public void thePropertyDefaultsToOff() throws Exception {
         final Map<String, String> props = new HashMap<>();
-        assertFalse(TCPIPTransport.booleanProperty(null, TCPIPTransport.PROPERTY_TCP_NO_DELAY, false));
-        assertFalse(TCPIPTransport.booleanProperty(props, TCPIPTransport.PROPERTY_TCP_NO_DELAY, false));
-        props.put(TCPIPTransport.PROPERTY_TCP_NO_DELAY, " ");
-        assertFalse(TCPIPTransport.booleanProperty(props, TCPIPTransport.PROPERTY_TCP_NO_DELAY, false));
-        props.put(TCPIPTransport.PROPERTY_TCP_NO_DELAY, "TRUE");
-        assertTrue(TCPIPTransport.booleanProperty(props, TCPIPTransport.PROPERTY_TCP_NO_DELAY, false));
-        props.put(TCPIPTransport.PROPERTY_TCP_NO_DELAY, "false");
-        assertFalse(TCPIPTransport.booleanProperty(props, TCPIPTransport.PROPERTY_TCP_NO_DELAY, false));
-        props.put(TCPIPTransport.PROPERTY_TCP_NO_DELAY, "yes");
+        assertFalse(TCPIPBinding.booleanProperty(null, TCPIPBinding.PROPERTY_TCP_NO_DELAY, false));
+        assertFalse(TCPIPBinding.booleanProperty(props, TCPIPBinding.PROPERTY_TCP_NO_DELAY, false));
+        props.put(TCPIPBinding.PROPERTY_TCP_NO_DELAY, " ");
+        assertFalse(TCPIPBinding.booleanProperty(props, TCPIPBinding.PROPERTY_TCP_NO_DELAY, false));
+        props.put(TCPIPBinding.PROPERTY_TCP_NO_DELAY, "TRUE");
+        assertTrue(TCPIPBinding.booleanProperty(props, TCPIPBinding.PROPERTY_TCP_NO_DELAY, false));
+        props.put(TCPIPBinding.PROPERTY_TCP_NO_DELAY, "false");
+        assertFalse(TCPIPBinding.booleanProperty(props, TCPIPBinding.PROPERTY_TCP_NO_DELAY, false));
+        props.put(TCPIPBinding.PROPERTY_TCP_NO_DELAY, "yes");
         try {
-            TCPIPTransport.booleanProperty(props, TCPIPTransport.PROPERTY_TCP_NO_DELAY, false);
+            TCPIPBinding.booleanProperty(props, TCPIPBinding.PROPERTY_TCP_NO_DELAY, false);
             fail("an invalid value is rejected");
         } catch (MALException expected) {
             assertTrue(expected.getMessage().contains("tcpnodelay"));
@@ -76,9 +76,9 @@ public class TCPIPNoDelaySettingTest {
     @Test
     public void theTransportReadsTheProperty() throws Exception {
         final Map<String, String> props = new HashMap<>();
-        assertFalse(new TCPIPTransport("maltcp", '/', true, props).tcpNoDelay());
-        props.put(TCPIPTransport.PROPERTY_TCP_NO_DELAY, "true");
-        assertTrue(new TCPIPTransport("maltcp", '/', true, props).tcpNoDelay());
+        assertFalse(new TCPIPBinding('/', true, props).tcpNoDelay());
+        props.put(TCPIPBinding.PROPERTY_TCP_NO_DELAY, "true");
+        assertTrue(new TCPIPBinding('/', true, props).tcpNoDelay());
     }
 
     @Test(timeout = 30000)

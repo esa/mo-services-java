@@ -49,15 +49,15 @@ public class TCPIPTimeoutSettingsTest {
     @Test
     public void resultTimeoutPropertyIsParsed() throws Exception {
         assertEquals("the transport's long-standing default", 10000,
-                transport(TCPIPTransport.PROPERTY_RESULT_TIMEOUT, null).resultTimeoutMillis());
-        assertEquals(2500, transport(TCPIPTransport.PROPERTY_RESULT_TIMEOUT, "2500")
+                transport(TCPIPBinding.PROPERTY_RESULT_TIMEOUT, null).resultTimeoutMillis());
+        assertEquals(2500, transport(TCPIPBinding.PROPERTY_RESULT_TIMEOUT, "2500")
                 .resultTimeoutMillis());
-        assertEquals("zero disables", -1, transport(TCPIPTransport.PROPERTY_RESULT_TIMEOUT, "0")
+        assertEquals("zero disables", -1, transport(TCPIPBinding.PROPERTY_RESULT_TIMEOUT, "0")
                 .resultTimeoutMillis());
-        assertEquals("negative disables", -1, transport(TCPIPTransport.PROPERTY_RESULT_TIMEOUT, "-5")
+        assertEquals("negative disables", -1, transport(TCPIPBinding.PROPERTY_RESULT_TIMEOUT, "-5")
                 .resultTimeoutMillis());
         try {
-            transport(TCPIPTransport.PROPERTY_RESULT_TIMEOUT, "soon");
+            transport(TCPIPBinding.PROPERTY_RESULT_TIMEOUT, "soon");
             fail("a non-numeric timeout must be rejected");
         } catch (MALException expected) {
             assertTrue(expected.getMessage().contains("resulttimeout"));
@@ -66,28 +66,28 @@ public class TCPIPTimeoutSettingsTest {
 
     @Test
     public void timeoutPropertiesAreParsed() throws Exception {
-        assertEquals(10000, transport(TCPIPTransport.PROPERTY_ADMISSION_TIMEOUT, null)
+        assertEquals(10000, transport(TCPIPBinding.PROPERTY_ADMISSION_TIMEOUT, null)
                 .admissionTimeoutMillis());
-        assertEquals(2500, transport(TCPIPTransport.PROPERTY_ADMISSION_TIMEOUT, "2500")
+        assertEquals(2500, transport(TCPIPBinding.PROPERTY_ADMISSION_TIMEOUT, "2500")
                 .admissionTimeoutMillis());
-        assertEquals("zero disables", -1, transport(TCPIPTransport.PROPERTY_ADMISSION_TIMEOUT, "0")
+        assertEquals("zero disables", -1, transport(TCPIPBinding.PROPERTY_ADMISSION_TIMEOUT, "0")
                 .admissionTimeoutMillis());
-        assertEquals("negative disables", -1, transport(TCPIPTransport.PROPERTY_ADMISSION_TIMEOUT, "-5")
+        assertEquals("negative disables", -1, transport(TCPIPBinding.PROPERTY_ADMISSION_TIMEOUT, "-5")
                 .admissionTimeoutMillis());
         try {
-            transport(TCPIPTransport.PROPERTY_ADMISSION_TIMEOUT, "soon");
+            transport(TCPIPBinding.PROPERTY_ADMISSION_TIMEOUT, "soon");
             fail("a non-numeric timeout must be rejected");
         } catch (MALException expected) {
             assertTrue(expected.getMessage().contains("admissiontimeout"));
         }
     }
 
-    private static TCPIPTransport transport(final String property, final String value)
+    private static TCPIPBinding transport(final String property, final String value)
             throws MALException {
         final Map<String, String> props = new HashMap<String, String>();
         if (value != null) {
             props.put(property, value);
         }
-        return new TCPIPTransport("maltcp", '/', true, props);
+        return new TCPIPBinding('/', true, props);
     }
 }

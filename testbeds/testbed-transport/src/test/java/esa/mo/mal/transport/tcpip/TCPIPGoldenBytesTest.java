@@ -21,6 +21,10 @@
 package esa.mo.mal.transport.tcpip;
 
 import esa.mo.mal.impl.transport.BodyEncoding;
+import esa.mo.mal.impl.transport.ChainChannel;
+import esa.mo.mal.impl.transport.ChainTransport;
+import esa.mo.mal.impl.transport.TransportAddressing;
+import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import java.io.ByteArrayOutputStream;
@@ -50,6 +54,7 @@ import org.ccsds.moims.mo.mal.structures.UInteger;
 import org.ccsds.moims.mo.mal.structures.UOctet;
 import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
+import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
 import org.ccsds.moims.mo.mal.transport.chain.Priority;
 import static org.junit.Assert.assertArrayEquals;
@@ -171,7 +176,7 @@ public class TCPIPGoldenBytesTest {
     }
 
     /**
-     * The binding's encoding of a message, which the released TCPIPTransport
+     * The binding's encoding of a message, which the released TCP/IP transport
      * wrote to the socket verbatim.
      */
     private static byte[] existingTransportBytes(final TCPIPMessage message) throws MALException {
@@ -194,8 +199,9 @@ public class TCPIPGoldenBytesTest {
             done.countDown();
         });
         final String to = "maltcp://127.0.0.1:" + capture.localPort() + "/provider";
-        final TCPIPTransport sender = new TCPIPTransport("maltcp", '/', true,
-                new HashMap<String, String>());
+        final Map<String, String> senderProperties = new HashMap<String, String>();
+        final ChainTransport sender = new ChainTransport("maltcp",
+                new TCPIPBinding('/', true, senderProperties), senderProperties);
         sender.init();
         try {
             // One at a time: the "supplements" case is HIGH priority and would
@@ -239,15 +245,18 @@ public class TCPIPGoldenBytesTest {
         final Map<String, String> props = new HashMap<String, String>();
         props.put("org.ccsds.moims.mo.mal.transport.tcpip.host", "127.0.0.1");
         props.put("org.ccsds.moims.mo.mal.transport.tcpip.port", Integer.toString(port));
-        // Records each message as the transport hands it to dispatch.
-        final TCPIPTransport receiver = new TCPIPTransport("maltcp", '/', true, props) {
+        // The binding, opened with a context that records each message it
+        // receives and passes everything else to a transport.
+        final TCPIPBinding binding = new TCPIPBinding('/', true, props);
+        final ChainTransport receiver = new ChainTransport("maltcp", binding, props);
+        binding.open(new RecordingContext(receiver) {
             @Override
-            public void receiveIncomingMessage(final TransportMessage msg) {
-                decoded.add(msg);
+            public void receive(final ChainChannel source, final TransportMessage message) {
+                decoded.add(message);
                 done.countDown();
             }
-        };
-        receiver.init();
+        });
+        binding.start();
         final int clientPort;
         try (Socket socket = new Socket("127.0.0.1", port)) {
             clientPort = socket.getLocalPort();
@@ -351,6 +360,82 @@ public class TCPIPGoldenBytesTest {
         for (final String c : CASES) {
             final byte[] b = existingTransportBytes(message(c));
             assertEquals(c + " length field", b.length, ByteBuffer.wrap(b).getInt());
+        }
+    }
+
+    /**
+     * A transport context that passes every call to a transport; a test
+     * overrides the calls it records.
+     */
+    private static class RecordingContext implements TransportContext {
+
+        private final ChainTransport transport;
+
+        RecordingContext(final ChainTransport transport) {
+            this.transport = transport;
+        }
+
+        @Override
+        public Map getProperties() {
+            return transport.getProperties();
+        }
+
+        @Override
+        public TransportAddressing getAddressing() {
+            return transport.getAddressing();
+        }
+
+        @Override
+        public String getRoutingPart(final String uriValue) {
+            return transport.getRoutingPart(uriValue);
+        }
+
+        @Override
+        public MALElementStreamFactory getStreamFactory() {
+            return transport.getStreamFactory();
+        }
+
+        @Override
+        public BodyEncoding getBodyEncoding() {
+            return transport.getBodyEncoding();
+        }
+
+        @Override
+        public MALElementStreamFactory getStreamFactory(final BodyEncoding encoding)
+                throws MALException {
+            return transport.getStreamFactory(encoding);
+        }
+
+        @Override
+        public MALElementStreamFactory getStreamFactory(final MALMessageHeader header,
+                final int encodingId) throws MALException {
+            return transport.getStreamFactory(header, encodingId);
+        }
+
+        @Override
+        public void receive(final ChainChannel source, final TransportMessage message) {
+            transport.receive(source, message);
+        }
+
+        @Override
+        public void sendMessage(final TransportMessage message) throws MALTransmitErrorException {
+            transport.sendMessage(message);
+        }
+
+        @Override
+        public void returnError(final MALMessageHeader header, final UInteger errorNumber,
+                final String text) throws MALException {
+            transport.returnError(header, errorNumber, text);
+        }
+
+        @Override
+        public void closeConnection(final String remoteRootURI, final ChainChannel channel) {
+            transport.closeConnection(remoteRootURI, channel);
+        }
+
+        @Override
+        public void communicationError(final String remoteRootURI, final ChainChannel channel) {
+            transport.communicationError(remoteRootURI, channel);
         }
     }
 }
