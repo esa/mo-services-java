@@ -77,7 +77,7 @@ final class RMISerialFilter {
             return;
         }
         if ("false".equalsIgnoreCase(System.getProperty(INSTALL_PROPERTY))) {
-            RMITransport.RLOGGER.log(Level.CONFIG,
+            RMIBinding.RLOGGER.log(Level.CONFIG,
                     "RMI serial filter not installed: disabled by {0}", INSTALL_PROPERTY);
             return;
         }
@@ -87,7 +87,7 @@ final class RMISerialFilter {
         // still compiles and runs on either.
         Class<?> filterClass = resolveFilterApi();
         if (filterClass == null) {
-            RMITransport.RLOGGER.log(Level.WARNING, "RMI serial filter not installed: the "
+            RMIBinding.RLOGGER.log(Level.WARNING, "RMI serial filter not installed: the "
                     + "ObjectInputFilter API is not available on this JRE. Set the JVM-wide "
                     + "filter (jdk.serialFilter) to guard the RMI lookup against CWE-502.");
             return;
@@ -96,7 +96,7 @@ final class RMISerialFilter {
         try {
             Class<?> configClass = Class.forName(filterClass.getName() + "$Config");
             if (configClass.getMethod("getSerialFilter").invoke(null) != null) {
-                RMITransport.RLOGGER.log(Level.WARNING, "RMI serial filter not installed: a "
+                RMIBinding.RLOGGER.log(Level.WARNING, "RMI serial filter not installed: a "
                         + "process-wide serial filter is already configured. Ensure it rejects "
                         + "unexpected classes returned by the RMI client lookup.");
                 return;
@@ -106,10 +106,10 @@ final class RMISerialFilter {
                     new Class<?>[]{filterClass}, new AllowListHandler(filterClass));
             configClass.getMethod("setSerialFilter", filterClass).invoke(null, filter);
             installed = true;
-            RMITransport.RLOGGER.log(Level.CONFIG,
+            RMIBinding.RLOGGER.log(Level.CONFIG,
                     "RMI installed a process-wide serial filter for the client lookup");
         } catch (ReflectiveOperationException | RuntimeException ex) {
-            RMITransport.RLOGGER.log(Level.WARNING, "RMI serial filter not installed", ex);
+            RMIBinding.RLOGGER.log(Level.WARNING, "RMI serial filter not installed", ex);
         }
     }
 

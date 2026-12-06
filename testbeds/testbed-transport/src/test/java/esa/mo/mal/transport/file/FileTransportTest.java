@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.file;
 
+import esa.mo.mal.impl.transport.ChainTransport;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -68,7 +69,7 @@ public class FileTransportTest {
     private static final String PROTOCOL = "malfile";
     private static final String TEXT_PROTOCOL = "malfiletext";
 
-    private final List<FileTransport> transports = new ArrayList<FileTransport>();
+    private final List<ChainTransport> transports = new ArrayList<ChainTransport>();
     private Path directory;
 
     @BeforeClass
@@ -87,7 +88,7 @@ public class FileTransportTest {
 
     @After
     public void closeTransports() throws Exception {
-        for (final FileTransport transport : transports) {
+        for (final ChainTransport transport : transports) {
             transport.close();
         }
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
@@ -100,8 +101,8 @@ public class FileTransportTest {
 
     @Test(timeout = 30000)
     public void aRequestIsAnsweredThroughOneSharedDirectory() throws Exception {
-        final FileTransport provider = transport(PROTOCOL, "provider", directory, directory, true);
-        final FileTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
+        final ChainTransport provider = transport(PROTOCOL, "provider", directory, directory, true);
+        final ChainTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
         assertReplied(provider, consumer, "q");
         waitUntil(() -> messageFiles(directory).isEmpty());
     }
@@ -110,8 +111,8 @@ public class FileTransportTest {
     public void aRequestIsAnsweredThroughCrossedDirectories() throws Exception {
         final Path toProvider = Files.createDirectory(directory.resolve("to-provider"));
         final Path toConsumer = Files.createDirectory(directory.resolve("to-consumer"));
-        final FileTransport provider = transport(PROTOCOL, "provider", toProvider, toConsumer, true);
-        final FileTransport consumer = transport(PROTOCOL, "consumer", toConsumer, toProvider, true);
+        final ChainTransport provider = transport(PROTOCOL, "provider", toProvider, toConsumer, true);
+        final ChainTransport consumer = transport(PROTOCOL, "consumer", toConsumer, toProvider, true);
         assertReplied(provider, consumer, "q");
         provider.close();
         consumer.close();
@@ -122,8 +123,8 @@ public class FileTransportTest {
 
     @Test(timeout = 30000)
     public void messagesArriveInTheOrderTheyWereSent() throws Exception {
-        final FileTransport provider = transport(PROTOCOL, "provider", directory, directory, true);
-        final FileTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
+        final ChainTransport provider = transport(PROTOCOL, "provider", directory, directory, true);
+        final ChainTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
         final List<String> received = new CopyOnWriteArrayList<String>();
         final MALEndpoint providerEp = listening(provider, "ep", received);
         final MALEndpoint consumerEp = consumer.createEndpoint("ep", null, null);
@@ -138,7 +139,7 @@ public class FileTransportTest {
 
     @Test(timeout = 30000)
     public void aMessageWrittenBeforeItsReceiverStartsIsDelivered() throws Exception {
-        final FileTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
+        final ChainTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
         final MALEndpoint consumerEp = consumer.createEndpoint("ep", null, null);
         consumerEp.sendMessage(ping(consumerEp, new URI(PROTOCOL + "://later/ep"), "waiting"));
         assertEquals(1, messageFiles(directory).size());
@@ -151,8 +152,8 @@ public class FileTransportTest {
 
     @Test(timeout = 30000)
     public void keptFilesAreDeliveredOnce() throws Exception {
-        final FileTransport provider = transport(PROTOCOL, "provider", directory, directory, false);
-        final FileTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
+        final ChainTransport provider = transport(PROTOCOL, "provider", directory, directory, false);
+        final ChainTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
         final List<String> received = new CopyOnWriteArrayList<String>();
         final MALEndpoint providerEp = listening(provider, "ep", received);
         final MALEndpoint consumerEp = consumer.createEndpoint("ep", null, null);
@@ -167,8 +168,8 @@ public class FileTransportTest {
 
     @Test(timeout = 30000)
     public void aTextEncodingGivesReadableMessageFiles() throws Exception {
-        final FileTransport provider = transport(TEXT_PROTOCOL, "provider", directory, directory, false);
-        final FileTransport consumer = transport(TEXT_PROTOCOL, "consumer", directory, directory, true);
+        final ChainTransport provider = transport(TEXT_PROTOCOL, "provider", directory, directory, false);
+        final ChainTransport consumer = transport(TEXT_PROTOCOL, "consumer", directory, directory, true);
         final List<String> received = new CopyOnWriteArrayList<String>();
         final MALEndpoint providerEp = listening(provider, "ep", received);
         final MALEndpoint consumerEp = consumer.createEndpoint("ep", null, null);
@@ -186,8 +187,8 @@ public class FileTransportTest {
         Files.write(directory.resolve(prefix + "x#1.msg.tmp"), new byte[]{1});
         Files.write(directory.resolve(prefix + "no-sequence.msg"), new byte[]{1});
         Files.write(directory.resolve(FileLinkDriver.FILE_PREFIX + "other#x#1.msg"), new byte[]{1});
-        final FileTransport provider = transport(PROTOCOL, "provider", directory, directory, true);
-        final FileTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
+        final ChainTransport provider = transport(PROTOCOL, "provider", directory, directory, true);
+        final ChainTransport consumer = transport(PROTOCOL, "consumer", directory, directory, true);
         assertReplied(provider, consumer, "q");
         assertEquals("unread files stay", 3, countFiles(directory));
     }
@@ -206,12 +207,12 @@ public class FileTransportTest {
 
     @Test
     public void theAddressIsPartOfEveryEndpointURI() throws Exception {
-        final FileTransport transport = transport(PROTOCOL, "fixed-name", directory, directory, true);
+        final ChainTransport transport = transport(PROTOCOL, "fixed-name", directory, directory, true);
         assertEquals(PROTOCOL + "://fixed-name/ep",
                 transport.createEndpoint("ep", null, null).getURI().getValue());
     }
 
-    private void assertReplied(final FileTransport provider, final FileTransport consumer,
+    private void assertReplied(final ChainTransport provider, final ChainTransport consumer,
             final String name) throws Exception {
         final MALEndpoint providerEp = provider.createEndpoint("provider", null, null);
         providerEp.setMessageListener(new Listener() {
@@ -257,22 +258,23 @@ public class FileTransportTest {
         assertEquals("reply-7", replies.get(0));
     }
 
-    private FileTransport transport(final String protocol, final String address,
+    private ChainTransport transport(final String protocol, final String address,
             final Path incoming, final Path outgoing, final boolean deleteFiles)
             throws MALException {
         final Map<String, String> properties = new HashMap<String, String>();
-        properties.put(FileTransport.ADDRESS, address);
-        properties.put(FileTransport.INCOMING_DIRECTORY_NAME, incoming.toString());
-        properties.put(FileTransport.OUTGOING_DIRECTORY_NAME, outgoing.toString());
-        properties.put(FileTransport.DELETE_FILES, Boolean.toString(deleteFiles));
-        properties.put(FileTransport.POLL_INTERVAL, "100");
-        final FileTransport transport = new FileTransport(protocol, properties);
+        properties.put(FileBinding.ADDRESS, address);
+        properties.put(FileBinding.INCOMING_DIRECTORY_NAME, incoming.toString());
+        properties.put(FileBinding.OUTGOING_DIRECTORY_NAME, outgoing.toString());
+        properties.put(FileBinding.DELETE_FILES, Boolean.toString(deleteFiles));
+        properties.put(FileBinding.POLL_INTERVAL, "100");
+        final ChainTransport transport = new ChainTransport(protocol,
+                new FileBinding(properties), properties);
         transport.init();
         transports.add(transport);
         return transport;
     }
 
-    private static MALEndpoint listening(final FileTransport transport, final String name,
+    private static MALEndpoint listening(final ChainTransport transport, final String name,
             final List<String> received) throws MALException {
         final MALEndpoint ep = transport.createEndpoint(name, null, null);
         ep.setMessageListener(new Listener() {

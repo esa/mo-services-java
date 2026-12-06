@@ -22,7 +22,8 @@ package esa.mo.mal.transport.file;
 
 import esa.mo.mal.impl.transport.ChainChannel;
 import esa.mo.mal.impl.transport.PeerChannels;
-import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.TransportBinding;
+import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
@@ -34,19 +35,14 @@ import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
-import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
 import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
-import org.ccsds.moims.mo.mal.structures.Blob;
-import org.ccsds.moims.mo.mal.structures.InteractionType;
 import org.ccsds.moims.mo.mal.structures.QoSLevel;
-import org.ccsds.moims.mo.mal.structures.UInteger;
-import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
 
 /**
- * A MAL transport whose messages are files: each message is written as one
+ * The binding of the MAL to files: each message is written as one
  * file to a directory, and the messages addressed to this transport are read
  * from a directory, which may be the same one. Two transports exchange messages
  * through a directory both can reach (shared, synchronised or carried between
@@ -86,7 +82,7 @@ import org.ccsds.moims.mo.mal.transport.chain.Link;
  * The chain settings of {@link ChainSettings} apply under the prefix
  * {@value #PROPERTY_PREFIX}.
  */
-public class FileTransport extends Transport {
+public final class FileBinding implements TransportBinding {
 
     /**
      * Logger
@@ -138,6 +134,7 @@ public class FileTransport extends Transport {
     private final String address;
     private final long pollMillis;
     private final ChainSettings chainSettings;
+    private TransportContext context;
     private PeerChannels channels;
 
     /**
@@ -147,9 +144,7 @@ public class FileTransport extends Transport {
      * @param properties The QoS properties.
      * @throws MALException On error.
      */
-    public FileTransport(final String protocol, final Map properties) throws MALException {
-        super(protocol, '/', false, properties);
-
+    public FileBinding(final Map properties) throws MALException {
         this.incomingDirectory = directory(properties, INCOMING_DIRECTORY_NAME,
                 INCOMING_DIRECTORY_PROPERTY, Paths.get(System.getProperty("user.dir")));
         this.outgoingDirectory = directory(properties, OUTGOING_DIRECTORY_NAME,
@@ -172,27 +167,47 @@ public class FileTransport extends Transport {
     }
 
     @Override
-    public void init() throws MALException {
-        super.init();
+    public char serviceDelimiter() {
+        return '/';
+    }
+
+    @Override
+    public boolean supportsRouting() {
+        return false;
+    }
+
+    @Override
+    public void open(final TransportContext transportContext) throws MALException {
+        this.context = transportContext;
         final FileLinkDriver driver = new FileLinkDriver(incomingDirectory, outgoingDirectory,
-                address, addressing.getProtocol() + addressing.getProtocolDelim(),
+                address, transportContext.getAddressing().getProtocol()
+                + transportContext.getAddressing().getProtocolDelim(),
                 deleteFiles, pollMillis);
         synchronized (this) {
-            channels = new PeerChannels(this, driver, chainSettings, this::decodeReceived);
-            channels.start();
+            channels = new PeerChannels(transportContext, driver, chainSettings,
+                    this::decodeReceived);
         }
+    }
+
+    @Override
+    public String address() {
+        return address;
+    }
+
+    @Override
+    public void start() throws MALException {
+        final PeerChannels current;
+        synchronized (this) {
+            current = channels;
+        }
+        current.start();
         RLOGGER.log(Level.INFO, "File transport {0}: reading {1}, writing {2}, {3} files read ({4})",
                 new Object[]{address, incomingDirectory, outgoingDirectory,
                     deleteFiles ? "deleting" : "keeping", chainSettings.describe()});
     }
 
     @Override
-    protected String createTransportAddress() throws MALException {
-        return address;
-    }
-
-    @Override
-    protected ChainChannel openChannel(final MALMessageHeader msgHeader,
+    public ChainChannel connect(final MALMessageHeader msgHeader,
             final String remoteRootURI) throws MALException {
         final PeerChannels current = channels;
         if (current == null) {
@@ -202,7 +217,7 @@ public class FileTransport extends Transport {
     }
 
     @Override
-    protected byte[] encodeMessage(final String destinationRootURI, final String destinationURI,
+    public byte[] encode(final String destinationRootURI, final String destinationURI,
             final String targetURI, final TransportMessage msg) throws Exception {
         return msg.internalEncodeByteMessage();
     }
@@ -215,11 +230,11 @@ public class FileTransport extends Transport {
      * @throws MALException If the header cannot be decoded.
      */
     public TransportMessage decodeMessage(final byte[] data) throws MALException {
-        final MALElementStreamFactory encFactory = getStreamFactory();
+        final MALElementStreamFactory encFactory = context.getStreamFactory();
         final MALElementInputStream enc = encFactory.createInputStream(new ByteArrayInputStream(data));
         final MALMessageHeader header = enc.readHeader(new MALMessageHeader());
         final LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
-        return new TransportMessage(header, lazyBody, encFactory, qosProperties);
+        return new TransportMessage(header, lazyBody, encFactory, context.getProperties());
     }
 
     /**
@@ -233,32 +248,6 @@ public class FileTransport extends Transport {
             RLOGGER.log(Level.WARNING, "Cannot decode a message file from " + source.remote(), ex);
             return null;
         }
-    }
-
-    @Override
-    public MALBrokerBinding createBroker(final String localName,
-            final Blob authenticationId,
-            final QoSLevel[] expectedQos,
-            final UInteger priorityLevelNumber,
-            final Map defaultQoSProperties) throws MALException {
-        // not support by File transport
-        return null;
-    }
-
-    @Override
-    public MALBrokerBinding createBroker(final MALEndpoint endpoint,
-            final Blob authenticationId,
-            final QoSLevel[] qosLevels,
-            final UInteger priorities,
-            final Map properties) throws MALException {
-        // not support by File transport
-        return null;
-    }
-
-    @Override
-    public boolean isSupportedInteractionType(final InteractionType type) {
-        // Supports all IPs except Pub Sub
-        return InteractionType.PUBSUB.getValue() != type.getValue();
     }
 
     @Override
@@ -276,7 +265,6 @@ public class FileTransport extends Transport {
         if (current != null) {
             current.close();
         }
-        super.close();
     }
 
     /**

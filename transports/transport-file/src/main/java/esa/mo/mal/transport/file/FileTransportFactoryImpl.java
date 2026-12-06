@@ -20,7 +20,7 @@
  */
 package esa.mo.mal.transport.file;
 
-import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.ChainTransport;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.MALTransport;
@@ -31,7 +31,7 @@ import org.ccsds.moims.mo.mal.transport.MALTransportFactory;
  */
 public class FileTransportFactoryImpl extends MALTransportFactory {
 
-    private Transport transport = null;
+    private ChainTransport transport = null;
 
     /**
      * Constructor.
@@ -45,7 +45,7 @@ public class FileTransportFactoryImpl extends MALTransportFactory {
     @Override
     public synchronized MALTransport createTransport(final Map properties) throws MALException {
         if (transport == null) {
-            transport = new FileTransport(getProtocol(), properties);
+            transport = new ChainTransport(getProtocol(), new FileBinding(properties), properties);
             transport.init();
         }
 

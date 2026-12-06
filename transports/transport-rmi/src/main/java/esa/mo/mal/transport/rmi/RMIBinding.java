@@ -22,7 +22,8 @@ package esa.mo.mal.transport.rmi;
 
 import esa.mo.mal.impl.transport.ChainChannel;
 import esa.mo.mal.impl.transport.PeerChannels;
-import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.TransportBinding;
+import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
@@ -39,22 +40,18 @@ import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.DeliveryFailedException;
 import org.ccsds.moims.mo.mal.DestinationUnknownException;
 import org.ccsds.moims.mo.mal.MALException;
-import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
 import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
-import org.ccsds.moims.mo.mal.structures.Blob;
-import org.ccsds.moims.mo.mal.structures.InteractionType;
-import org.ccsds.moims.mo.mal.structures.QoSLevel;
-import org.ccsds.moims.mo.mal.structures.UInteger;
-import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
 
 /**
- * An implementation of the transport interface for the RMI protocol.
+ * The binding of the MAL to RMI: messages are sent by calling the peer's RMI
+ * registry, and received through this transport's own (one-way links, one
+ * inbound chain for every call received and one outgoing chain per peer).
  */
-public class RMITransport extends Transport {
+public final class RMIBinding implements TransportBinding {
 
     /**
      * Logger
@@ -108,8 +105,9 @@ public class RMITransport extends Transport {
      * target that is not addressed through this transport.
      */
     private final String uriScheme;
-    private int portNumber;
     private final ChainSettings chainSettings;
+    private TransportContext context;
+    private int portNumber;
     private PeerChannels chainChannels;
 
     /**
@@ -119,24 +117,31 @@ public class RMITransport extends Transport {
      * @param properties The QoS properties.
      * @throws MALException On error.
      */
-    public RMITransport(final String protocol, final java.util.Map properties) throws MALException {
-        super(protocol, '-', true, properties);
-
+    public RMIBinding(final String protocol, final Map properties) throws MALException {
         this.uriScheme = protocol + "://";
 
         String lhost = null;
-
         if ((properties != null) && (properties.containsKey(RMI_HOSTNAME_PROPERTY))) {
             lhost = (String) properties.get(RMI_HOSTNAME_PROPERTY);
         }
-
         this.serverHost = lhost;
         this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
-        RLOGGER.info("RMITransport using transport chains (" + chainSettings.describe() + ")");
+        RLOGGER.info("RMI transport using transport chains (" + chainSettings.describe() + ")");
     }
 
     @Override
-    public void init() throws MALException {
+    public char serviceDelimiter() {
+        return '-';
+    }
+
+    @Override
+    public boolean supportsRouting() {
+        return true;
+    }
+
+    @Override
+    public void open(final TransportContext transportContext) throws MALException {
+        this.context = transportContext;
         // Constrain the Java deserialization performed by the client-side
         // Naming.lookup() before any outbound connection can be made.
         RMISerialFilter.install();
@@ -144,16 +149,15 @@ public class RMITransport extends Transport {
         final RMILinkDriver driver = RMILinkDriver.open();
         portNumber = driver.port();
         RLOGGER.log(Level.FINE, "RMI Creating registry on port {0}", portNumber);
-        super.init();
         // One inbound chain for every call received, and one outgoing chain
         // per peer: RMI does not identify the caller, so replies are sent by
         // calling the sender's registry.
-        chainChannels = new PeerChannels(this, driver, chainSettings, this::decodeReceived);
-        chainChannels.start();
+        chainChannels = new PeerChannels(transportContext, driver, chainSettings,
+                this::decodeReceived);
     }
 
     @Override
-    protected String createTransportAddress() throws MALException {
+    public String address() throws MALException {
         final StringBuilder transportAddress = new StringBuilder();
 
         transportAddress.append(getHostName(serverHost));
@@ -166,42 +170,12 @@ public class RMITransport extends Transport {
     }
 
     @Override
-    public MALBrokerBinding createBroker(final String localName,
-            final Blob authenticationId,
-            final QoSLevel[] expectedQos,
-            final UInteger priorityLevelNumber,
-            final Map defaultQoSProperties) throws MALException {
-        // not support by RMI transport
-        return null;
-    }
-
-    @Override
-    public MALBrokerBinding createBroker(final MALEndpoint endpoint,
-            final Blob authenticationId,
-            final QoSLevel[] qosLevels,
-            final UInteger priorities,
-            final Map properties) throws MALException {
-        // not support by RMI transport
-        return null;
-    }
-
-    @Override
-    public boolean isSupportedInteractionType(final InteractionType type) {
-        // Supports all IPs except Pub Sub
-        return InteractionType.PUBSUB.getValue() != type.getValue();
-    }
-
-    @Override
-    public boolean isSupportedQoSLevel(final QoSLevel qos) {
-        // The transport only supports BESTEFFORT in reality but this is only 
-        // a test transport so we say it supports all
-        return true;
+    public void start() throws MALException {
+        chainChannels.start();
     }
 
     @Override
     public void close() throws MALException {
-        super.close();
-
         if (chainChannels != null) {
             chainChannels.close();
             chainChannels = null;
@@ -209,8 +183,8 @@ public class RMITransport extends Transport {
     }
 
     @Override
-    protected ChainChannel openChannel(MALMessageHeader msgHeader,
-            String remoteRootURI) throws MALException, MALTransmitErrorException {
+    public ChainChannel connect(final MALMessageHeader msgHeader,
+            final String remoteRootURI) throws MALException, MALTransmitErrorException {
         RLOGGER.log(Level.FINE,
                 "RMI received request to create connections to URI: {0}", remoteRootURI);
 
@@ -238,6 +212,13 @@ public class RMITransport extends Transport {
         }
     }
 
+    @Override
+    public byte[] encode(final String destinationRootURI,
+            final String destinationURI, final String targetURI,
+            final TransportMessage msg) throws Exception {
+        return msg.internalEncodeByteMessage();
+    }
+
     /**
      * Decodes a received message.
      *
@@ -245,21 +226,14 @@ public class RMITransport extends Transport {
      * @return The message.
      * @throws MALException If the header cannot be decoded.
      */
-    public TransportMessage decodeMessage(byte[] packet) throws MALException {
-        MALElementStreamFactory encFactory = getStreamFactory();
+    public TransportMessage decodeMessage(final byte[] packet) throws MALException {
+        final MALElementStreamFactory encFactory = context.getStreamFactory();
         final ByteArrayInputStream bais = new ByteArrayInputStream(packet);
         final MALElementInputStream enc = encFactory.createInputStream(bais);
 
-        MALMessageHeader header = enc.readHeader(new MALMessageHeader());
-        LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
-        return new TransportMessage(header, lazyBody, encFactory, qosProperties);
-    }
-
-    @Override
-    protected byte[] encodeMessage(final String destinationRootURI,
-            final String destinationURI, final String targetURI,
-            final TransportMessage msg) throws Exception {
-        return msg.internalEncodeByteMessage();
+        final MALMessageHeader header = enc.readHeader(new MALMessageHeader());
+        final LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
+        return new TransportMessage(header, lazyBody, encFactory, context.getProperties());
     }
 
     /**
