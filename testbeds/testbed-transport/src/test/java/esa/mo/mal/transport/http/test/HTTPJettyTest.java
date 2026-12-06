@@ -20,7 +20,8 @@
  */
 package esa.mo.mal.transport.http.test;
 
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.impl.transport.ChainTransport;
+import esa.mo.mal.transport.http.HTTPBinding;
 import java.net.ServerSocket;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -69,8 +70,8 @@ public class HTTPJettyTest {
 
     @Test(timeout = 60000)
     public void messagesAreDeliveredOverJetty() throws Exception {
-        final HTTPTransport provider = transport();
-        final HTTPTransport consumer = transport();
+        final ChainTransport provider = transport();
+        final ChainTransport consumer = transport();
         try {
             final BlockingQueue<MALMessage> received = new LinkedBlockingQueue<MALMessage>();
             final MALEndpoint providerEndpoint = provider.createEndpoint("provider", null, null);
@@ -107,14 +108,15 @@ public class HTTPJettyTest {
         }
     }
 
-    private static HTTPTransport transport() throws Exception {
+    private static ChainTransport transport() throws Exception {
         final Map<String, String> properties = new HashMap<String, String>();
         properties.put(PREFIX + "host", "127.0.0.1");
         properties.put(PREFIX + "port", Integer.toString(freePort()));
         properties.put(PREFIX + "bindingmode", "NoResponse");
         properties.put(PREFIX + "serverimpl", "esa.mo.mal.transport.http.api.jetty.JettyServer");
         properties.put(PREFIX + "clientimpl", "esa.mo.mal.transport.http.api.jetty.JettyClient");
-        final HTTPTransport transport = new HTTPTransport("malhttp", '/', false, properties);
+        final ChainTransport transport = new ChainTransport("malhttp",
+                new HTTPBinding('/', false, properties), properties);
         transport.init();
         return transport;
     }

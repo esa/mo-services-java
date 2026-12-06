@@ -21,7 +21,7 @@
 package esa.mo.mal.transport.http.receiving;
 
 import esa.mo.mal.impl.transport.TransportMessage;
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.transport.http.HTTPBinding;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
@@ -34,7 +34,7 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
  */
 public class HTTPMessageReceiver {
 
-    private final HTTPTransport transport;
+    private final HTTPBinding transport;
     private final MALMessageHeader header;
     private final int statusCode;
     private final int bodyEncodingId;
@@ -48,7 +48,7 @@ public class HTTPMessageReceiver {
      * @param bodyEncodingId The body encoding identifier named by the HTTP
      * headers.
      */
-    public HTTPMessageReceiver(HTTPTransport transport, MALMessageHeader header, int statusCode,
+    public HTTPMessageReceiver(HTTPBinding transport, MALMessageHeader header, int statusCode,
             int bodyEncodingId) {
         this.transport = transport;
         this.header = header;

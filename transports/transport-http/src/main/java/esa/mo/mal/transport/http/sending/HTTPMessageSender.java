@@ -20,7 +20,7 @@
  */
 package esa.mo.mal.transport.http.sending;
 
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import java.io.IOException;
@@ -37,7 +37,7 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
  */
 public abstract class HTTPMessageSender {
 
-    protected final HTTPTransport transport;
+    protected final HTTPBinding transport;
     protected final String abstractPostClientImpl;
 
     /**
@@ -46,7 +46,7 @@ public abstract class HTTPMessageSender {
      * @param transport The parent HTTP transport.
      * @param abstractPostClientImpl AbstractPostClient interface implementation
      */
-    protected HTTPMessageSender(final HTTPTransport transport, final String abstractPostClientImpl) {
+    protected HTTPMessageSender(final HTTPBinding transport, final String abstractPostClientImpl) {
         this.transport = transport;
         this.abstractPostClientImpl = abstractPostClientImpl;
     }

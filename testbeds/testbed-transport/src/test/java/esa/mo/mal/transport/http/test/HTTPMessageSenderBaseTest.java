@@ -1,9 +1,10 @@
 package esa.mo.mal.transport.http.test;
 
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.impl.transport.ChainTransport;
+import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.connection.JdkTestClient;
-import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
+import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.sending.HTTPMessageSender;
 import java.io.UnsupportedEncodingException;
 import java.math.BigInteger;
@@ -24,7 +25,7 @@ import org.junit.Test;
 public abstract class HTTPMessageSenderBaseTest {
 
   protected HTTPMessageSender sender;
-  protected HTTPTransport transport;
+  protected HTTPBinding transport;
   protected MALMessage message;
   protected GENMessageBuilder messageBuilder;
 
@@ -38,7 +39,8 @@ public abstract class HTTPMessageSenderBaseTest {
 
   @Before
   public void setUp() throws Exception {
-    transport = new HTTPTransport("malhttp", ':', false, null);
+    transport = new HTTPBinding(':', false, null);
+    transport.open(new ChainTransport("malhttp", transport, null));
   }
 
   @Test
@@ -60,7 +62,7 @@ public abstract class HTTPMessageSenderBaseTest {
 
     assertNotNull(connection);
     String authenticationId = new String(
-        HTTPTransport.hexStringToByteArray(connection.getRequestProperty("X-MAL-Authentication-Id")));
+        HTTPBinding.hexStringToByteArray(connection.getRequestProperty("X-MAL-Authentication-Id")));
     assertEquals("http://www.esa.int", authenticationId);
   }
 

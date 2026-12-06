@@ -20,8 +20,8 @@
  */
 package esa.mo.mal.transport.http.connection;
 
-import esa.mo.mal.transport.http.HTTPTransport;
-import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
+import esa.mo.mal.transport.http.HTTPBinding;
+import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
@@ -83,7 +83,7 @@ public class JdkHttpRequest implements IHttpRequest {
         // A header carrying no value is left out by this transport, and older
         // versions of it sent a placeholder instead. Both mean an empty value.
         if (MALHttpHeaders.carriesNoValue(headerValue)) {
-            HTTPTransport.RLOGGER.log(Level.FINE, "Header not set: {0}", headerName);
+            HTTPBinding.RLOGGER.log(Level.FINE, "Header not set: {0}", headerName);
             headerValue = "";
         }
 

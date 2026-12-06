@@ -20,8 +20,8 @@
  */
 package esa.mo.mal.transport.http.receiving;
 
-import esa.mo.mal.transport.http.HTTPTransport;
-import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
+import esa.mo.mal.transport.http.HTTPBinding;
+import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
@@ -50,7 +50,7 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
  */
 public class HTTPClientProcessResponse extends HTTPClientShutDown {
 
-    protected final HTTPTransport transport;
+    protected final HTTPBinding transport;
 
     /**
      * Constructor.
@@ -58,7 +58,7 @@ public class HTTPClientProcessResponse extends HTTPClientShutDown {
      * @param client the AbstractPostClient
      * @param transport The parent HTTP transport.
      */
-    public HTTPClientProcessResponse(IPostClient client, HTTPTransport transport) {
+    public HTTPClientProcessResponse(IPostClient client, HTTPBinding transport) {
         super(client);
         this.transport = transport;
     }
@@ -114,11 +114,11 @@ public class HTTPClientProcessResponse extends HTTPClientShutDown {
     protected MALMessageHeader createMALHeaderFromHttp(IPostClient client,
             Identifier uriTo, Identifier uriFrom) throws HttpApiImplException {
 
-        SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat(HTTPTransport.TIMESTAMP_STRING_FORMAT);
+        SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat(HTTPBinding.TIMESTAMP_STRING_FORMAT);
         TIMESTAMP_FORMAT.setTimeZone(TimeZone.getTimeZone("UTC"));
         Identifier from = new Identifier(uriFrom.getValue());
         Blob authenticationId = new Blob(
-                HTTPTransport.hexStringToByteArray(client.getResponseHeader("X-MAL-Authentication-Id")));
+                HTTPBinding.hexStringToByteArray(client.getResponseHeader("X-MAL-Authentication-Id")));
         Identifier to = new Identifier(uriTo.getValue());
         Time timestamp = null;
         try {

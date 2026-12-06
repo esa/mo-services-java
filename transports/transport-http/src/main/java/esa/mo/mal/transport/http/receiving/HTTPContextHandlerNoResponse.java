@@ -20,8 +20,8 @@
  */
 package esa.mo.mal.transport.http.receiving;
 
-import esa.mo.mal.transport.http.HTTPTransport;
-import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
+import esa.mo.mal.transport.http.HTTPBinding;
+import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
@@ -55,7 +55,7 @@ public class HTTPContextHandlerNoResponse extends HTTPContextHandlerNoEncoding {
      *
      * @param transport The parent HTTP transport.
      */
-    public HTTPContextHandlerNoResponse(HTTPTransport transport) {
+    public HTTPContextHandlerNoResponse(HTTPBinding transport) {
         super(transport);
     }
 
@@ -99,11 +99,11 @@ public class HTTPContextHandlerNoResponse extends HTTPContextHandlerNoEncoding {
      */
     protected MALMessageHeader createMALHeaderFromHttp(IHttpRequest request,
             Identifier uriTo, Identifier uriFrom) throws HttpApiImplException {
-        SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat(HTTPTransport.TIMESTAMP_STRING_FORMAT);
+        SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat(HTTPBinding.TIMESTAMP_STRING_FORMAT);
         TIMESTAMP_FORMAT.setTimeZone(TimeZone.getTimeZone("UTC"));
         Identifier from = new Identifier(uriFrom.getValue());
         Blob authenticationId = new Blob(
-                HTTPTransport.hexStringToByteArray(request.getRequestHeader("X-MAL-Authentication-Id")));
+                HTTPBinding.hexStringToByteArray(request.getRequestHeader("X-MAL-Authentication-Id")));
         Identifier to = new Identifier(uriTo.getValue());
         Time timestamp = null;
         try {

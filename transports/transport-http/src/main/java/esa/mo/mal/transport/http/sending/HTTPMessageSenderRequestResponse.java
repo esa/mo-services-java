@@ -21,8 +21,8 @@
 package esa.mo.mal.transport.http.sending;
 
 import esa.mo.mal.impl.transport.body.ErrorBody;
-import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
-import esa.mo.mal.transport.http.HTTPTransport;
+import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
+import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IHttpResponse;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.receiving.HTTPClientProcessResponse;
@@ -51,7 +51,7 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
      * @param transport The parent HTTP transport.
      * @param abstractPostClientImpl AbstractPostClient interface implementation
      */
-    public HTTPMessageSenderRequestResponse(HTTPTransport transport, String abstractPostClientImpl) {
+    public HTTPMessageSenderRequestResponse(HTTPBinding transport, String abstractPostClientImpl) {
         super(transport, abstractPostClientImpl);
     }
 
@@ -59,7 +59,7 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
     public synchronized void sendEncodedMessage(MALMessage message, byte[] data) throws IOException {
         MALMessageHeader header = message.getHeader();
 
-        if (HTTPTransport.messageIsEncodedHttpResponse(header)) {
+        if (HTTPBinding.messageIsEncodedHttpResponse(header)) {
             sendEncodedMessageViaHttpResponse(message, data);
         } else {
             sendEncodedMessageViaHttpClient(message, data);
@@ -126,10 +126,10 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
             client.writeFullRequestBody(data);
             client.sendRequest();
 
-            if (HTTPTransport.messageHasEmtpyHttpResponse(malMessageHeader)) {
+            if (HTTPBinding.messageHasEmtpyHttpResponse(malMessageHeader)) {
                 transport.runAsynchronousTask(new HTTPClientShutDown(client));
             }
-            if (HTTPTransport.messageExpectsHttpResponse(malMessageHeader)) {
+            if (HTTPBinding.messageExpectsHttpResponse(malMessageHeader)) {
                 transport.runAsynchronousTask(new HTTPClientProcessResponse(client, transport));
             }
         } catch (HttpApiImplException haie) {

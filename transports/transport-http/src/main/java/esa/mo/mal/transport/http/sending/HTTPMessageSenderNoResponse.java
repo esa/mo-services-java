@@ -20,8 +20,8 @@
  */
 package esa.mo.mal.transport.http.sending;
 
-import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
-import esa.mo.mal.transport.http.HTTPTransport;
+import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
+import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.receiving.HTTPClientShutDown;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
@@ -43,7 +43,7 @@ public class HTTPMessageSenderNoResponse extends HTTPMessageSender {
      * @param transport The parent HTTP transport.
      * @param abstractPostClientImpl AbstractPostClient interface implementation
      */
-    public HTTPMessageSenderNoResponse(HTTPTransport transport, String abstractPostClientImpl) {
+    public HTTPMessageSenderNoResponse(HTTPBinding transport, String abstractPostClientImpl) {
         super(transport, abstractPostClientImpl);
     }
 

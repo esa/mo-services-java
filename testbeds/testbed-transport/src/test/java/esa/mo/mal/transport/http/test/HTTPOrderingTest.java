@@ -20,7 +20,8 @@
  */
 package esa.mo.mal.transport.http.test;
 
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.impl.transport.ChainTransport;
+import esa.mo.mal.transport.http.HTTPBinding;
 import java.net.ServerSocket;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -94,8 +95,8 @@ public class HTTPOrderingTest {
             throws Exception {
         // Each transport takes its encoding from this property when created.
         final String previous = System.setProperty(ENCODING_PROPERTY, encoding);
-        final HTTPTransport provider;
-        final HTTPTransport consumer;
+        final ChainTransport provider;
+        final ChainTransport consumer;
         try {
             provider = transport(bindingMode);
             consumer = transport(bindingMode);
@@ -150,13 +151,14 @@ public class HTTPOrderingTest {
         }
     }
 
-    private static HTTPTransport transport(final String bindingMode) throws Exception {
+    private static ChainTransport transport(final String bindingMode) throws Exception {
         final Map<String, String> properties = new HashMap<String, String>();
         properties.put(PREFIX + "host", "127.0.0.1");
         properties.put(PREFIX + "port", Integer.toString(freePort()));
         properties.put(PREFIX + "bindingmode", bindingMode);
         properties.put(PREFIX + "ordering", "true");
-        final HTTPTransport transport = new HTTPTransport("malhttp", '/', false, properties);
+        final ChainTransport transport = new ChainTransport("malhttp",
+                new HTTPBinding('/', false, properties), properties);
         transport.init();
         return transport;
     }

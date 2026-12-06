@@ -21,8 +21,8 @@
 package esa.mo.mal.transport.http.util;
 
 import esa.mo.mal.impl.transport.BodyEncoding;
-import static esa.mo.mal.transport.http.HTTPTransport.RLOGGER;
-import esa.mo.mal.transport.http.HTTPTransport;
+import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
+import esa.mo.mal.transport.http.HTTPBinding;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -77,10 +77,10 @@ public abstract class MALHttpHeaderEncoder {
     public static void encodeCommonHeaders(final MALMessageHeader malMessageHeader,
             final HttpHeaderSink sink) {
         sink.setHeader("X-MAL-Authentication-Id",
-                HTTPTransport.byteArrayToHexString(malMessageHeader.getAuthenticationId().getValue()));
+                HTTPBinding.byteArrayToHexString(malMessageHeader.getAuthenticationId().getValue()));
 
         Date timestampAsDate = new Date(malMessageHeader.getTimestamp().getValue());
-        SimpleDateFormat timestampFormat = new SimpleDateFormat(HTTPTransport.TIMESTAMP_STRING_FORMAT);
+        SimpleDateFormat timestampFormat = new SimpleDateFormat(HTTPBinding.TIMESTAMP_STRING_FORMAT);
         timestampFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
         sink.setHeader("X-MAL-Timestamp", timestampFormat.format(timestampAsDate));
 

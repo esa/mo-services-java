@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.http;
 
+import esa.mo.mal.impl.transport.ChainTransport;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.MALTransport;
@@ -30,7 +31,7 @@ import org.ccsds.moims.mo.mal.transport.MALTransportFactory;
  */
 public class HTTPTransportFactoryImpl extends MALTransportFactory {
 
-    private HTTPTransport transport = null;
+    private ChainTransport transport = null;
 
     /**
      * Constructor.
@@ -44,7 +45,8 @@ public class HTTPTransportFactoryImpl extends MALTransportFactory {
     @Override
     public synchronized MALTransport createTransport(final Map properties) throws MALException {
         if (transport == null) {
-            transport = new HTTPTransport(getProtocol(), '/', false, properties);
+            transport = new ChainTransport(getProtocol(), new HTTPBinding('/', false, properties),
+                    properties);
             transport.init();
         }
 

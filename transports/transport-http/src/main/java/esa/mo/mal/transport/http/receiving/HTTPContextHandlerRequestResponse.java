@@ -22,7 +22,7 @@ package esa.mo.mal.transport.http.receiving;
 
 import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpResponse;
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 
 /**
@@ -37,7 +37,7 @@ public class HTTPContextHandlerRequestResponse extends HTTPContextHandlerNoRespo
      *
      * @param transport The parent HTTP transport.
      */
-    public HTTPContextHandlerRequestResponse(HTTPTransport transport) {
+    public HTTPContextHandlerRequestResponse(HTTPBinding transport) {
         super(transport);
     }
 
@@ -50,7 +50,7 @@ public class HTTPContextHandlerRequestResponse extends HTTPContextHandlerNoRespo
 
     @Override
     public void processResponse(IHttpResponse response) throws HttpApiImplException {
-        if (HTTPTransport.messageHasEmtpyHttpResponse(malMessageHeader)) {
+        if (HTTPBinding.messageHasEmtpyHttpResponse(malMessageHeader)) {
             super.processResponse(response);
         } else {
             transport.storeOpenHttpResponse(malMessageHeader.getTo().getValue(),

@@ -20,7 +20,8 @@
  */
 package esa.mo.mal.transport.http.test;
 
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.impl.transport.ChainTransport;
+import esa.mo.mal.transport.http.HTTPBinding;
 import java.util.HashMap;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
@@ -30,7 +31,8 @@ import org.junit.Test;
 
 /**
  * Tests that the NoEncoding binding mode, which carries the MAL header in the
- * message body only, rejects an encoding that does not write the header.
+ * message body only, rejects an encoding that does not write the header when
+ * the transport is initialised.
  */
 public class HTTPEncodingCheckTest {
 
@@ -64,7 +66,7 @@ public class HTTPEncodingCheckTest {
         create("RequestResponse", XML).close();
     }
 
-    private static HTTPTransport create(final String bindingMode, final String encoding)
+    private static ChainTransport create(final String bindingMode, final String encoding)
             throws MALException {
         // The transport takes its encoding from this property when created.
         final String previous = System.setProperty(ENCODING_PROPERTY, encoding);
@@ -72,7 +74,11 @@ public class HTTPEncodingCheckTest {
             final Map<String, String> properties = new HashMap<String, String>();
             properties.put("org.ccsds.moims.mo.mal.transport.http.host", "127.0.0.1");
             properties.put("org.ccsds.moims.mo.mal.transport.http.bindingmode", bindingMode);
-            return new HTTPTransport("malhttp", '/', false, properties);
+            final ChainTransport transport = new ChainTransport("malhttp",
+                    new HTTPBinding('/', false, properties), properties);
+            // The binding checks the encoding when it is opened.
+            transport.init();
+            return transport;
         } finally {
             if (previous == null) {
                 System.clearProperty(ENCODING_PROPERTY);

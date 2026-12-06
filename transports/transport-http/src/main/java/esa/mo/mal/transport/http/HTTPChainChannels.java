@@ -22,6 +22,7 @@ package esa.mo.mal.transport.http;
 
 import esa.mo.mal.impl.transport.ChainChannel;
 import esa.mo.mal.impl.transport.CodecStage;
+import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.chain.Chain;
 import esa.mo.mal.impl.transport.chain.ChainBuilder;
@@ -47,7 +48,7 @@ import org.ccsds.moims.mo.mal.transport.chain.Link;
 import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
 
 /**
- * The channels of an {@link HTTPTransport}: one outgoing {@link Chain} per
+ * The channels of an {@link HTTPBinding}: one outgoing {@link Chain} per
  * peer, over an {@link HTTPLink}, and one inbound chain for every message the
  * transport receives.
  *
@@ -77,20 +78,22 @@ final class HTTPChainChannels {
     static final CapabilitySet CAPABILITIES = CapabilitySet.of(Capability.RELIABLE,
             Capability.FRAMED);
 
-    private final HTTPTransport transport;
+    private final HTTPBinding binding;
     private final ChainSettings settings;
     private final Map<String, PeerChannel> outgoing = new ConcurrentHashMap<>();
     private final Link inboundLink = new ReceiveOnlyLink();
     private final Chain inbound;
 
     /**
-     * @param transport The transport whose channels these are.
+     * @param binding The binding whose channels these are.
+     * @param transport The transport the binding is part of.
      * @param settings The chain-mode settings (egress limits, ordering).
      * @throws MALException If the inbound chain cannot be built.
      */
-    HTTPChainChannels(final HTTPTransport transport, final ChainSettings settings)
+    HTTPChainChannels(final HTTPBinding binding, final TransportContext transport,
+            final ChainSettings settings)
             throws MALException {
-        this.transport = transport;
+        this.binding = binding;
         this.settings = settings;
         // The messages arrive decoded, so the codec stage passes them through.
         this.inbound = settings.applyTo(ChainBuilder.overLink(inboundLink, CAPABILITIES))
@@ -121,7 +124,7 @@ final class HTTPChainChannels {
             return existing;
         }
         final PeerChannel channel = new PeerChannel(new HTTPLink(new URI(remoteRootURI),
-                transport.createHttpMessageSender()), remoteRootURI);
+                binding.createHttpMessageSender()), remoteRootURI);
         outgoing.put(remoteRootURI, channel);
         return channel;
     }
@@ -228,7 +231,7 @@ final class HTTPChainChannels {
             // The message travels as the exchange's body, for the HTTP link.
             final Exchange exchange = chain.outbound(message.getHeader(), message);
             exchange.setAttr(CodecStage.ENCODING, encoding);
-            return chain.send(exchange, transport.admissionTimeoutMillis());
+            return chain.send(exchange, binding.admissionTimeoutMillis());
         }
 
         @Override

@@ -22,7 +22,7 @@ package esa.mo.mal.transport.http.receiving;
 
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.api.IHttpResponse;
@@ -39,11 +39,11 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 /**
  * The HttpHandler implementation for the MAL HTTP Transport Server. Reads the
  * encoded MAL message from the HTTP request and forwards it to the
- * HTTPTransport.
+ * HTTPBinding.
  */
 public class HTTPContextHandlerNoEncoding implements IContextHandler {
 
-    protected final HTTPTransport transport;
+    protected final HTTPBinding transport;
     protected byte[] data;
 
     /**
@@ -51,7 +51,7 @@ public class HTTPContextHandlerNoEncoding implements IContextHandler {
      *
      * @param transport The parent HTTP transport.
      */
-    public HTTPContextHandlerNoEncoding(HTTPTransport transport) {
+    public HTTPContextHandlerNoEncoding(HTTPBinding transport) {
         this.transport = transport;
     }
 

@@ -20,9 +20,11 @@
  */
 package esa.mo.mal.transport.http;
 
+import esa.mo.mal.impl.transport.BodyEncoding;
 import esa.mo.mal.impl.transport.ChainChannel;
 import esa.mo.mal.impl.transport.PacketToString;
-import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.TransportBinding;
+import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
@@ -58,19 +60,17 @@ import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.*;
-import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
 import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementOutputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
 import org.ccsds.moims.mo.mal.structures.*;
-import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 
 /**
- * An implementation of the transport interface for the HTTP protocol.
+ * The binding of the MAL to HTTP.
  */
-public class HTTPTransport extends Transport {
+public final class HTTPBinding implements TransportBinding {
 
     /**
      * Always use HTTP requests to deliver MAL messages (the HTTP response is
@@ -220,7 +220,10 @@ public class HTTPTransport extends Transport {
 
     private static final String PROPERTY_PREFIX = "org.ccsds.moims.mo.mal.transport.http.";
 
+    private final char serviceDelim;
+    private final boolean supportsRouting;
     private final ChainSettings chainSettings;
+    private TransportContext context;
     private HTTPChainChannels chainChannels;
 
     private static boolean aliasesLoaded = false;
@@ -233,20 +236,18 @@ public class HTTPTransport extends Transport {
     /**
      * Constructor.
      *
-     * @param protocol The protocol string.
      * @param serviceDelim The delimiter to use for separating the URL
      * @param supportsRouting True if routing is supported by the naming
      * convention
      * @param properties The QoS properties.
      * @throws MALException On error.
      */
-    public HTTPTransport(final String protocol, final char serviceDelim,
-            final boolean supportsRouting, final Map properties) throws MALException {
-
-        super(protocol, serviceDelim, supportsRouting, properties);
-
+    public HTTPBinding(final char serviceDelim, final boolean supportsRouting,
+            final Map properties) throws MALException {
+        this.serviceDelim = serviceDelim;
+        this.supportsRouting = supportsRouting;
         this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
-        RLOGGER.info("HTTPTransport using transport chains (" + chainSettings.describe() + ")");
+        RLOGGER.info("HTTP transport using transport chains (" + chainSettings.describe() + ")");
 
         // decode configuration
         if (properties != null) {
@@ -379,10 +380,6 @@ public class HTTPTransport extends Transport {
         }
         RLOGGER.log(Level.INFO, "HTTP Selected binding mode: {0}", bindingMode);
         RLOGGER.log(Level.INFO, "HTTP Timeout: {0}", this.timeout);
-
-        if (this.selectedHttpBindingMode == HTTP_BINDING_MODE_NO_ENCODING) {
-            checkEncodingWritesHeader();
-        }
     }
 
     /**
@@ -396,7 +393,7 @@ public class HTTPTransport extends Transport {
      * @throws MALException If the header does not survive the round trip.
      */
     private void checkEncodingWritesHeader() throws MALException {
-        final MALElementStreamFactory factory = getStreamFactory();
+        final MALElementStreamFactory factory = context.getStreamFactory();
         final Identifier from = new Identifier("malhttp://127.0.0.1:1/from");
         final Identifier to = new Identifier("malhttp://127.0.0.1:1/to");
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -454,11 +451,26 @@ public class HTTPTransport extends Transport {
     }
 
     @Override
-    public void init() throws MALException {
-        super.init();
+    public char serviceDelimiter() {
+        return serviceDelim;
+    }
 
-        chainChannels = new HTTPChainChannels(this, chainSettings);
+    @Override
+    public boolean supportsRouting() {
+        return supportsRouting;
+    }
 
+    @Override
+    public void open(final TransportContext transportContext) throws MALException {
+        this.context = transportContext;
+        if (this.selectedHttpBindingMode == HTTP_BINDING_MODE_NO_ENCODING) {
+            checkEncodingWritesHeader();
+        }
+        chainChannels = new HTTPChainChannels(this, transportContext, chainSettings);
+    }
+
+    @Override
+    public void start() throws MALException {
         // this is always a server (i.e. listens for incoming connections)
         RLOGGER.log(Level.INFO, "Starting HTTP Transport on port {0} with useHttps set to {1}",
                 new Object[]{port, useHttps});
@@ -508,39 +520,9 @@ public class HTTPTransport extends Transport {
                     .getDeclaredConstructor().newInstance();
             return serverImpl;
         } catch (ReflectiveOperationException ex) {
-            throw new HttpApiImplException("HTTPTransport: " + ex.getClass().getSimpleName()
+            throw new HttpApiImplException("HTTPBinding: " + ex.getClass().getSimpleName()
                     + " at createServer()", ex);
         }
-    }
-
-    @Override
-    public MALBrokerBinding createBroker(String localName, Blob authenticationId, QoSLevel[] expectedQos,
-            UInteger priorityLevelNumber, Map defaultQosProperties) throws IllegalArgumentException, MALException {
-        // TODO Auto-generated method stub
-        return null;
-    }
-
-    @Override
-    public MALBrokerBinding createBroker(MALEndpoint endpoint, Blob authenticationId, QoSLevel[] expectedQos,
-            UInteger priorityLevelNumber, Map defaultQosProperties) throws IllegalArgumentException, MALException {
-        // TODO Auto-generated method stub
-        return null;
-    }
-
-    @Override
-    public boolean isSupportedInteractionType(InteractionType type) {
-        // Supports all IPs except PubSub
-        return InteractionType.PUBSUB.getValue() != type.getValue();
-    }
-
-    @Override
-    public boolean isSupportedQoSLevel(QoSLevel qos) {
-        // The transport only supports BESTEFFORT in reality
-        // but this is only a test transport so we say it supports all
-        return true;
-        // TODO should be like this ??
-        // return QoSLevel.BESTEFFORT.equals(qos);
-        // return qos.getOrdinal() == QoSLevel._BESTEFFORT_INDEX;
     }
 
     @Override
@@ -550,8 +532,6 @@ public class HTTPTransport extends Transport {
         if (channels != null) {
             channels.close();
         }
-        super.close();
-
         openHttpResponses.clear();
         executor.shutdown();
 
@@ -567,7 +547,7 @@ public class HTTPTransport extends Transport {
     }
 
     @Override
-    protected String createTransportAddress() throws MALException {
+    public String address() {
         return host + PORT_DELIMITER + port;
     }
 
@@ -608,17 +588,10 @@ public class HTTPTransport extends Transport {
         return new Random().nextInt(max - min) + min;
     }
 
-    @Override
-    protected String getLocalName(String localName, final Map properties) {
-        if ((localName == null) || (localName.length() == 0)) {
-            localName = String.valueOf(RANDOM_NAME.nextInt(Integer.MAX_VALUE));
-        }
 
-        return localName;
-    }
 
     @Override
-    protected byte[] encodeMessage(final String destinationRootURI,
+    public byte[] encode(final String destinationRootURI,
             final String destinationURI, final String targetURI,
             final TransportMessage msg) throws Exception {
         RLOGGER.log(Level.FINEST, "Header of msg to send: \n{0}", msg.getHeader().toString());
@@ -630,10 +603,10 @@ public class HTTPTransport extends Transport {
             StringBuilder sb = new StringBuilder();
             try {
                 final ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                final MALElementOutputStream enc = getStreamFactory().createOutputStream(baos);
+                final MALElementOutputStream enc = context.getStreamFactory().createOutputStream(baos);
                 sb.append("Raw message to send (HTTPTrans):\n");
                 sb.append(getMessageBody(msg));
-                msg.encodeMessage(getStreamFactory(), enc, baos, false);
+                msg.encodeMessage(context.getStreamFactory(), enc, baos, false);
                 byte[] data = baos.toByteArray();
                 sb.append("\nEncoded message to send (HTTPTrans):\n");
                 sb.append(new String(data));
@@ -658,7 +631,7 @@ public class HTTPTransport extends Transport {
      * indefinitely.
      */
     @Override
-    protected long resultTimeoutMillis() {
+    public long resultTimeoutMillis(final long deliveryTimeoutMillis) {
         return TimeUnit.SECONDS.toMillis(timeout);
     }
 
@@ -696,7 +669,7 @@ public class HTTPTransport extends Transport {
      */
     public int bodyEncodingIdOf(String contentType, String malEncoding) {
         return MALHttpHeaders.bodyEncodingIdOf(contentType, malEncoding,
-                getStreamFactory().getClass().getName());
+                context.getStreamFactory().getClass().getName());
     }
 
     /**
@@ -707,7 +680,7 @@ public class HTTPTransport extends Transport {
      * @throws MALException If the message cannot be decoded.
      */
     public TransportMessage decodeMessage(HTTPHeaderAndBody messageSource) throws MALException {
-        RLOGGER.fine("HTTPTransport.createMessage:\n" + messageSource.toString());
+        RLOGGER.fine("HTTPBinding.createMessage:\n" + messageSource.toString());
 
         MALMessageHeader header = messageSource.getHeader();
         byte[] packetData = messageSource.getEncodedPacketData();
@@ -724,7 +697,7 @@ public class HTTPTransport extends Transport {
         if (statusCode >= 400 && statusCode <= 511) {
             UInteger errorNumber = StatusCodeHelper.getMALErrorFromStatusCode(statusCode);
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            MALElementOutputStream os = getStreamFactory().createOutputStream(baos);
+            MALElementOutputStream os = context.getStreamFactory().createOutputStream(baos);
             os.writeElement(errorNumber, null);
             os.writeElement(new Union("remote"), null);
             os.close();
@@ -739,12 +712,13 @@ public class HTTPTransport extends Transport {
         // An error status carries no body of its own: the one built above is in
         // this transport's encoding.
         MALElementStreamFactory encFactory = statusCode >= 400
-                ? getStreamFactory() : getStreamFactory(header, messageSource.getBodyEncodingId());
+                ? context.getStreamFactory()
+                : context.getStreamFactory(header, messageSource.getBodyEncodingId());
         final ByteArrayInputStream bais = new ByteArrayInputStream(packetData);
         final MALElementInputStream enc = encFactory.createInputStream(bais);
 
         LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
-        returnable = new TransportMessage(header, lazyBody, encFactory, qosProperties);
+        returnable = new TransportMessage(header, lazyBody, encFactory, context.getProperties());
 
         sb.append("\nDecoded message:");
         sb.append(returnable.getBody().toString());
@@ -774,7 +748,7 @@ public class HTTPTransport extends Transport {
     }
 
     @Override
-    protected ChainChannel openChannel(final MALMessageHeader msgHeader,
+    public ChainChannel connect(final MALMessageHeader msgHeader,
             final String remoteRootURI) throws MALException {
         final HTTPChainChannels channels = chainChannels;
         if (channels == null) {
@@ -807,7 +781,7 @@ public class HTTPTransport extends Transport {
     }
 
     @Override
-    protected URI rerouteMessage(TransportMessage message) {
+    public URI route(final TransportMessage message) {
         String uri = message.getHeader().getTo().getValue();
 
         if (aliasToIp.isEmpty()) {
@@ -826,6 +800,21 @@ public class HTTPTransport extends Transport {
         } else {
             return new URI(uri);
         }
+    }
+
+    /**
+     * @return The stream factory of the transport's own encoding.
+     */
+    public MALElementStreamFactory getStreamFactory() {
+        return context.getStreamFactory();
+    }
+
+    /**
+     * @return The encoding of outgoing message bodies, or null if the stream
+     * factory has no identifier.
+     */
+    public BodyEncoding getBodyEncoding() {
+        return context.getBodyEncoding();
     }
 
     /**

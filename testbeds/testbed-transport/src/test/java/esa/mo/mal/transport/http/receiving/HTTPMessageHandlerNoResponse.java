@@ -1,6 +1,7 @@
 package esa.mo.mal.transport.http.receiving;
 
-import esa.mo.mal.transport.http.HTTPTransport;
+import esa.mo.mal.impl.transport.ChainTransport;
+import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import java.math.BigInteger;
@@ -29,7 +30,7 @@ import org.junit.Test;
 public class HTTPMessageHandlerNoResponse {
 
   private HTTPContextHandlerNoResponse handler;
-  private HTTPTransport transport;
+  private HTTPBinding transport;
   private TestRequest request;
 
   @BeforeClass
@@ -42,7 +43,8 @@ public class HTTPMessageHandlerNoResponse {
 
   @Before
   public void setUp() throws Exception {
-    transport = new HTTPTransport("malhttp", ':', false, null);
+    transport = new HTTPBinding(':', false, null);
+    transport.open(new ChainTransport("malhttp", transport, null));
     handler = new HTTPContextHandlerNoResponse(transport);
     request = createTestRequest();
   }
