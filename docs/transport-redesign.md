@@ -999,7 +999,9 @@ only self-consistent. `testbed-encoders` covers encoding round-trips;
 
 **Layers.**
 
-1. **Chain unit tests** (in `mal-impl`). Fast, in-process, no sockets. Cover
+1. **Chain unit tests** (written in `mal-impl`; since 16.0 they run in
+   `testbeds/testbed-transport`, with the tests of each transport, so that the
+   main build stays a fast compile — see below). In-process, no sockets. Cover
    what only the new design has: chain assembly and stage ordering
    (downward/upward); the three concurrency classes and **ordered egress under
    concurrency** (the race-prone part); static capability resolution at
@@ -1080,6 +1082,15 @@ only self-consistent. `testbed-encoders` covers encoding round-trips;
    in every combination; against each Supervisor the 15.1 and 16.0 CLI printed
    the same output except for live simulator values (position, attitude), and
    neither Supervisor logged an error.
+
+**Where the tests run.** The chain and transport tests keep their packages
+(so that they reach package-private classes) but live in
+`testbeds/testbed-transport/src/test/java`, not in `mal-impl` or the transport
+modules: their threads, sockets and timeouts took the main build from about 10 s
+to 30 s, and the tests that exercise failures log errors that the main build
+must not print. The testbed runs each test class in a JVM of its own, as the
+MAL keeps its areas and encodings in static registries that each test
+configures for itself.
 
 **Per-increment gate.** An increment is done only when: new chain unit tests
 green **and** golden-bytes identical **and** the relevant conformance profile

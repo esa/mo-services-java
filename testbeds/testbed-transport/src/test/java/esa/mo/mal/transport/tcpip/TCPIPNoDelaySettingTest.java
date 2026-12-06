@@ -35,6 +35,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.structures.URI;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
@@ -42,6 +43,15 @@ import org.junit.Test;
  * connection when set.
  */
 public class TCPIPNoDelaySettingTest {
+
+    /**
+     * The transport takes its encoding from this property when created.
+     */
+    @BeforeClass
+    public static void selectEncoding() {
+        System.setProperty("org.ccsds.moims.mo.mal.encoding.protocol.maltcp",
+                "esa.mo.mal.encoder.binary.fixed.FixedBinaryStreamFactory");
+    }
 
     @Test
     public void thePropertyDefaultsToOff() throws Exception {

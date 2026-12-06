@@ -26,6 +26,7 @@ import org.ccsds.moims.mo.mal.MALException;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
@@ -35,6 +36,15 @@ import org.junit.Test;
  * transport base class, in mal-impl.
  */
 public class TCPIPTimeoutSettingsTest {
+
+    /**
+     * The transport takes its encoding from this property when created.
+     */
+    @BeforeClass
+    public static void selectEncoding() {
+        System.setProperty("org.ccsds.moims.mo.mal.encoding.protocol.maltcp",
+                "esa.mo.mal.encoder.binary.fixed.FixedBinaryStreamFactory");
+    }
 
     @Test
     public void resultTimeoutPropertyIsParsed() throws Exception {

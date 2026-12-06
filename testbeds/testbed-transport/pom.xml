@@ -85,6 +85,31 @@
             <artifactId>transport-zmtp</artifactId>
         </dependency>
         <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>transport-http</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>transport-spp</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>transport-file</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>encoding-binary</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>encoding-string</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <!-- Latency recording. Testbed only: never shipped. -->
             <groupId>org.hdrhistogram</groupId>
             <artifactId>HdrHistogram</artifactId>
@@ -131,6 +156,11 @@
                 <version>3.2.5</version>
                 <configuration>
                     <argLine>${testbed.transport.argLine}</argLine>
+                    <!-- One JVM per test class: the MAL keeps its areas,
+                    elements and encodings in static registries, and the
+                    transport tests (formerly in their own modules) each
+                    configure them for themselves. -->
+                    <reuseForks>false</reuseForks>
                     <includes>
                         <include>${testbed.transport.test}</include>
                     </includes>

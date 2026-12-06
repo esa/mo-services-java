@@ -11,7 +11,7 @@ From `testbeds/testbed-transport`, after installing the main project:
 
 | Command | What it runs |
 |---|---|
-| `mvn test` | Contract tests, emulator and harness tests, and the smoke performance suite over loopback, TCP, RMI and ZMTP (about 2 minutes). Reports go to `target/transport-performance/`. |
+| `mvn test` | Contract tests, emulator and harness tests, the smoke performance suite over loopback, TCP, RMI and ZMTP, and the unit tests of the transport chain (`mal-impl`) and of each transport (TCP/IP, HTTP, ZMTP, SPP, file), which keep their original packages (about 2 minutes). Reports go to `target/transport-performance/`. |
 | `mvn test -Pperformance` | The full performance suite (about 4 minutes per transport). Options: `-Dtestbed.transport.adapters=tcp,rmi`, `-Dtestbed.transport.label=<text>`, `-Dtestbed.transport.profile=false`, `-Dtestbed.transport.durationScale=0.5`, `-Dtestbed.transport.largeMessageBytes=<bytes>` (with `-Dtestbed.transport.argLine=-Xmx8g` for very large messages). |
 | `mvn test -Pcompare -Dtestbed.transport.baseline=a.json -Dtestbed.transport.candidate=b.json` | Compares two reports side by side. |
 
