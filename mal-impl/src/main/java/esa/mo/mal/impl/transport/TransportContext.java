@@ -23,6 +23,7 @@ package esa.mo.mal.impl.transport;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
+import org.ccsds.moims.mo.mal.structures.UInteger;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 
@@ -101,6 +102,18 @@ public interface TransportContext {
      * @throws MALTransmitErrorException If the message cannot be sent.
      */
     void sendMessage(TransportMessage message) throws MALTransmitErrorException;
+
+    /**
+     * Answers a received message with an error, where its interaction expects
+     * one (for example when its body cannot be decoded).
+     *
+     * @param header The header of the received message.
+     * @param errorNumber The error number.
+     * @param text The error's description.
+     * @throws MALException If the error message cannot be created.
+     */
+    void returnError(MALMessageHeader header, UInteger errorNumber, String text)
+            throws MALException;
 
     /**
      * Reports that the connection to a peer closed: its channel is dropped,

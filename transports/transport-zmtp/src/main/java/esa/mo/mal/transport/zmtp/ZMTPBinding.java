@@ -23,9 +23,10 @@ package esa.mo.mal.transport.zmtp;
 import esa.mo.mal.encoder.zmtp.header.ZMTPHeaderDecoder;
 import esa.mo.mal.encoder.zmtp.header.ZMTPHeaderStreamFactory;
 import esa.mo.mal.impl.transport.ChainChannel;
-import esa.mo.mal.impl.transport.Endpoint;
+import esa.mo.mal.impl.transport.MessageFactory;
 import esa.mo.mal.impl.transport.PeerChannels;
-import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.TransportBinding;
+import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
@@ -44,22 +45,17 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALHelper;
-import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
 import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
-import org.ccsds.moims.mo.mal.structures.Blob;
 import org.ccsds.moims.mo.mal.structures.InteractionType;
-import org.ccsds.moims.mo.mal.structures.NamedValueList;
 import org.ccsds.moims.mo.mal.structures.QoSLevel;
-import org.ccsds.moims.mo.mal.structures.UInteger;
-import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.Link;
 import org.zeromq.ZContext;
 import org.zeromq.ZMQ;
 
 /**
- * The ZMTP MAL Transport implementation.
+ * The binding of the MAL to ZMTP.
  *
  * The following properties configure the transport:
  *
@@ -106,7 +102,7 @@ import org.zeromq.ZMQ;
  * (uses bidirectional TCP/IP communication).
  *
  */
-public class ZMTPTransport extends Transport {
+public final class ZMTPBinding implements TransportBinding {
 
     public static final int ZMTP_COMMUNICATION_PATTERN_P2P = 1;
     public static final int ZMTP_COMMUNICATION_PATTERN_MULTICAST = 2;
@@ -201,35 +197,30 @@ public class ZMTPTransport extends Transport {
             = "org.ccsds.moims.mo.mal.transport.zmtp.ordering";
     private static final String PROPERTY_PREFIX = "org.ccsds.moims.mo.mal.transport.zmtp.";
 
+    private final boolean supportsRouting;
     private final ChainSettings chainSettings;
+    private TransportContext context;
     private PeerChannels chainChannels;
     private ZMTPLinkDriver driver;
 
     /*
    * Constructor.
    *
-   * @param protocol The protocol string.
    * @param supportsRouting True if routing is supported by the naming convention
    * @param wrapBodyParts True is body parts should be wrapped in BLOBs
    * @param properties The transport binding properties.
    * @throws MALException On error.
      */
-    public ZMTPTransport(final String protocol, final boolean supportsRouting,
-            final java.util.Map properties, final ZMTPURIMapping uriMapping) throws MALException {
-        super(protocol, '/', supportsRouting, properties);
+    public ZMTPBinding(final boolean supportsRouting, final java.util.Map properties,
+            final ZMTPURIMapping uriMapping) throws MALException {
+        this.supportsRouting = supportsRouting;
         // First assume minimal default config
         defaultConfiguration = new ZMTPConfiguration();
-
         hdrStreamFactory = new ZMTPHeaderStreamFactory(stringMappingDirectory);
-        // The header always names the body encoding, so it needs an identifier
-        if (getBodyEncoding() == null) {
-            throw new MALException("The ZMTP transport requires a body encoding with an identifier, not: "
-                    + getStreamFactory().getClass().getName());
-        }
 
         this.uriMapping = uriMapping;
         this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
-        RLOGGER.info("ZMTPTransport using transport chains (" + chainSettings.describe() + ")");
+        RLOGGER.info("ZMTP transport using transport chains (" + chainSettings.describe() + ")");
 
         // decode configuration
         if (properties != null) {
@@ -271,15 +262,39 @@ public class ZMTPTransport extends Transport {
     }
 
     @Override
-    public void init() throws MALException {
-        super.init();
+    public char serviceDelimiter() {
+        return '/';
+    }
 
+    @Override
+    public boolean supportsRouting() {
+        return supportsRouting;
+    }
+
+    @Override
+    public void open(final TransportContext transportContext) throws MALException {
+        // The header always names the body encoding, so it needs an identifier
+        if (transportContext.getBodyEncoding() == null) {
+            throw new MALException("The ZMTP transport requires a body encoding with an identifier, not: "
+                    + transportContext.getStreamFactory().getClass().getName());
+        }
+        this.context = transportContext;
         zmqContext = new ZContext(4);
-
         // Point-to-point traffic through transport chains over a ZMTP link
         // driver in this transport's context.
         driver = new ZMTPLinkDriver(zmqContext, false, uriMapping, localURI);
-        chainChannels = new PeerChannels(this, driver, chainSettings, this::decodeReceived);
+        chainChannels = new PeerChannels(transportContext, driver, chainSettings,
+                this::decodeReceived);
+    }
+
+    @Override
+    public String address() throws MALException {
+        // Return channel destination URI
+        return getDefaultHost() + ':' + localPort;
+    }
+
+    @Override
+    public void start() throws MALException {
         chainChannels.start();
         RLOGGER.log(Level.INFO, "Started ZMTP transport chains at {0} ({1})",
                 new Object[]{localURI, uriMapping.getLocalPtpZmtpUri(localURI)});
@@ -309,22 +324,6 @@ public class ZMTPTransport extends Transport {
     }
 
     @Override
-    public MALBrokerBinding createBroker(final String localName, final Blob authenticationId,
-            final QoSLevel[] expectedQos, final UInteger priorityLevelNumber,
-            final Map defaultQoSProperties) throws MALException {
-        // not supported by ZMTP transport
-        return null;
-    }
-
-    @Override
-    public MALBrokerBinding createBroker(final MALEndpoint endpoint, final Blob authenticationId,
-            final QoSLevel[] qosLevels, final UInteger priorities, final Map properties) throws
-            MALException {
-        // not supported by ZMTP transport
-        return null;
-    }
-
-    @Override
     public boolean isSupportedInteractionType(final InteractionType type) {
         // Supports all IPs
         return true;
@@ -341,8 +340,6 @@ public class ZMTPTransport extends Transport {
 
     @Override
     public void close() throws MALException {
-        super.close();
-
         if (null != chainChannels) {
             chainChannels.close();
             chainChannels = null;
@@ -357,14 +354,8 @@ public class ZMTPTransport extends Transport {
     }
 
     @Override
-    protected String createTransportAddress() throws MALException {
-        // Return channel destination URI
-        return getDefaultHost() + ':' + localPort;
-    }
-
-    @Override
-    protected ChainChannel openChannel(MALMessageHeader msgHeader,
-            String remoteRootURI) throws MALException {
+    public ChainChannel connect(final MALMessageHeader msgHeader,
+            final String remoteRootURI) throws MALException {
         return chainChannels.connect(remoteRootURI);
     }
 
@@ -395,7 +386,8 @@ public class ZMTPTransport extends Transport {
         final ByteArrayInputStream is = new ByteArrayInputStream(packet);
         ZMTPHeaderDecoder headerDecoder = hdrStreamFactory.getHeaderDecoder(is);
         header.decode(headerDecoder);
-        MALElementStreamFactory bodyStreamFactory = getStreamFactory(header, header.getBodyEncodingId());
+        MALElementStreamFactory bodyStreamFactory = context.getStreamFactory(header,
+                header.getBodyEncodingId());
 
         try {
             // Now get the body part for decoding it later
@@ -403,10 +395,11 @@ public class ZMTPTransport extends Transport {
 
             final MALElementInputStream enc = bodyStreamFactory.createInputStream(new ByteArrayInputStream(remainingData));
             LazyMessageBody body = LazyMessageBody.createMessageBody(header, bodyStreamFactory, enc);
-            return new ZMTPMessage(hdrStreamFactory, header, body, bodyStreamFactory, qosProperties);
+            return new ZMTPMessage(hdrStreamFactory, header, body, bodyStreamFactory,
+                    context.getProperties());
         } catch (MALException ex) {
             RLOGGER.log(Level.INFO, "Something went wrong!", ex);
-            returnErrorMessage(header, MALHelper.INTERNAL_ERROR_NUMBER,
+            context.returnError(header, MALHelper.INTERNAL_ERROR_NUMBER,
                     "The message body could not be decoded. The message will be discarded!");
 
             return null;
@@ -414,11 +407,12 @@ public class ZMTPTransport extends Transport {
     }
 
     @Override
-    protected byte[] encodeMessage(final String destinationRootURI,
+    public byte[] encode(final String destinationRootURI,
             final String destinationURI, final String targetURI,
             final TransportMessage msg) throws Exception {
         final ByteArrayOutputStream lowLevelOutputStream = new ByteArrayOutputStream();
-        ((ZMTPMessage) msg).encodeMessage(getStreamFactory(), null, lowLevelOutputStream, false);
+        ((ZMTPMessage) msg).encodeMessage(context.getStreamFactory(), null, lowLevelOutputStream,
+                false);
         return lowLevelOutputStream.toByteArray();
     }
 
@@ -427,10 +421,11 @@ public class ZMTPTransport extends Transport {
     }
 
     @Override
-    protected Endpoint internalCreateEndpoint(final String localName,
-            final String routingName, final Map properties, NamedValueList supplements) throws MALException {
-        return new ZMTPEndpoint(this, defaultConfiguration, localName,
-                routingName, addressing.getUriBase() + routingName, supplements, properties);
+    public MessageFactory messageFactory(final String localName, final String routingName,
+            final Map properties) {
+        return new ZMTPMessageFactory(hdrStreamFactory,
+                new ZMTPConfiguration(defaultConfiguration, properties),
+                context.getBodyEncoding().getId());
     }
 
     /**
@@ -505,10 +500,10 @@ public class ZMTPTransport extends Transport {
         }
         if (asServer) {
             switch (communicationPattern) {
-                case ZMTPTransport.ZMTP_COMMUNICATION_PATTERN_P2P:
+                case ZMTP_COMMUNICATION_PATTERN_P2P:
                     ret = ctxt.createSocket(ZMQ.ROUTER);
                     break;
-                case ZMTPTransport.ZMTP_COMMUNICATION_PATTERN_MULTICAST:
+                case ZMTP_COMMUNICATION_PATTERN_MULTICAST:
                     ret = ctxt.createSocket(ZMQ.SUB);
                     // Subscribe to everything coming to that socket
                     ret.subscribe("".getBytes());

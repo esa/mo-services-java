@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.zmtp;
 
+import esa.mo.mal.impl.transport.ChainTransport;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
@@ -74,15 +75,15 @@ public class ZMTPChainOrderingTest {
         }
     }
 
-    private static ZMTPTransport transport(final int port, final long reorderTimeoutMillis)
+    private static ChainTransport transport(final int port, final long reorderTimeoutMillis)
             throws MALException {
         final Map<String, String> props = new HashMap<>();
-        props.put(ZMTPTransport.LOCAL_URI_PROPERTY_KEY, "malzmtp://127.0.0.1:" + port);
-        props.put(ZMTPTransport.PROPERTY_ORDERING, "true");
+        props.put(ZMTPBinding.LOCAL_URI_PROPERTY_KEY, "malzmtp://127.0.0.1:" + port);
+        props.put(ZMTPBinding.PROPERTY_ORDERING, "true");
         props.put("org.ccsds.moims.mo.mal.transport.zmtp.reordertimeout",
                 Long.toString(reorderTimeoutMillis));
-        final ZMTPTransport transport = new ZMTPTransport("malzmtp", false, props,
-                new ZMTPURIMapping(props));
+        final ChainTransport transport = new ChainTransport("malzmtp",
+                new ZMTPBinding(false, props, new ZMTPURIMapping(props)), props);
         transport.init();
         return transport;
     }
@@ -103,7 +104,7 @@ public class ZMTPChainOrderingTest {
     }
 
     private void sendFrom(final int port, final URI to, final String prefix) throws Exception {
-        final ZMTPTransport sender = transport(port, REORDER_TIMEOUT_MILLIS);
+        final ChainTransport sender = transport(port, REORDER_TIMEOUT_MILLIS);
         try {
             final MALEndpoint out = sender.createEndpoint("sender", null, null);
             for (int i = 0; i < MESSAGES; i++) {
@@ -118,7 +119,7 @@ public class ZMTPChainOrderingTest {
 
     @Test(timeout = 60000)
     public void aRestartedSenderIsDeliveredAfterTheReorderTimeout() throws Exception {
-        final ZMTPTransport receiver = transport(freePort(), REORDER_TIMEOUT_MILLIS);
+        final ChainTransport receiver = transport(freePort(), REORDER_TIMEOUT_MILLIS);
         try {
             final MALEndpoint in = receiver.createEndpoint("receiver", null, null);
             in.setMessageListener(new MALMessageListener() {

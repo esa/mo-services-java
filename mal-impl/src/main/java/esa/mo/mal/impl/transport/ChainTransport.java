@@ -321,6 +321,12 @@ public final class ChainTransport implements MALTransport, TransportContext {
     }
 
     @Override
+    public void returnError(final MALMessageHeader header, final UInteger errorNumber,
+            final String text) throws MALException {
+        returnErrorMessage(null, header, errorNumber, text);
+    }
+
+    @Override
     public void closeConnection(final String remoteRootURI, final ChainChannel channel) {
         peers.closeConnection(remoteRootURI, channel);
     }

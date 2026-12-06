@@ -804,6 +804,12 @@ public abstract class Transport implements MALTransport, TransportContext {
         }
     }
 
+    @Override
+    public void returnError(final MALMessageHeader header, final UInteger errorNumber,
+            final String text) throws MALException {
+        returnErrorMessage(null, header, errorNumber, text);
+    }
+
     /**
      * Creates a return error message based on a received message.
      *

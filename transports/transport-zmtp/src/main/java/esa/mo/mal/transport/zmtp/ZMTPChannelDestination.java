@@ -32,7 +32,7 @@ import org.zeromq.ZMQException;
  * This class implements the low level data (MAL Message) transport protocol.
  *
  * If the protocol uses a different message encoding this class can be replaced
- * in the ZMTPTransport.
+ * in the ZMTPBinding.
  *
  */
 public class ZMTPChannelDestination {
@@ -45,7 +45,7 @@ public class ZMTPChannelDestination {
     /**
      * Reference to parent transport
      */
-    protected final ZMTPTransport transport;
+    protected final ZMTPBinding transport;
 
     /**
      * Holds ZMQ Context shadowing the binding context
@@ -77,7 +77,7 @@ public class ZMTPChannelDestination {
      * @param zmtpURI URI the socket binds to
      * @throws IOException if there is an error.
      */
-    public ZMTPChannelDestination(ZMTPTransport transport, 
+    public ZMTPChannelDestination(ZMTPBinding transport, 
             int communicationPattern, String zmtpURI) throws IOException {
         this.transport = transport;
         this.zmtpURI = zmtpURI;
@@ -92,11 +92,11 @@ public class ZMTPChannelDestination {
         rxThread = new Thread(new Runnable() {
             public void run() {
                 zmqContext = ZContext.shadow(transport.getZmqContext());
-                socket = ZMTPTransport.openSocket(zmqContext, communicationPattern, zmtpURI, true);
+                socket = ZMTPBinding.openSocket(zmqContext, communicationPattern, zmtpURI, true);
                 
                 while (true) {
                     if (Thread.interrupted()) {
-                        ZMTPTransport.RLOGGER.log(Level.INFO, "Thread interrupted");
+                        ZMTPBinding.RLOGGER.log(Level.INFO, "Thread interrupted");
                         break;
                     }
                     try {
@@ -108,18 +108,18 @@ public class ZMTPChannelDestination {
                         recvMsg.destroy();
                     } catch (ZMQException e) {
                         if (e.getErrorCode() == ZMQ.Error.ETERM.getCode()) {
-                            ZMTPTransport.RLOGGER.log(Level.INFO, 
+                            ZMTPBinding.RLOGGER.log(Level.INFO, 
                                     "ZMQ context terminated - shutting down");
                         } else {
-                            ZMTPTransport.RLOGGER.log(Level.WARNING,
+                            ZMTPBinding.RLOGGER.log(Level.WARNING,
                                     "ZMQ Error in ZMTPChannelDestination RX Thread", e);
                         }
                         break;
                     } catch (zmq.ZError.IOException e) {
                         if (e.getCause() instanceof ClosedByInterruptException) {
-                            ZMTPTransport.RLOGGER.log(Level.INFO, "Thread interrupted");
+                            ZMTPBinding.RLOGGER.log(Level.INFO, "Thread interrupted");
                         } else {
-                            ZMTPTransport.RLOGGER.log(Level.WARNING,
+                            ZMTPBinding.RLOGGER.log(Level.WARNING,
                                     "ZMQ IO Error in ZMTPChannelDestination RX Thread", e);
                         }
                         break;
