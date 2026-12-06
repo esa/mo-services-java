@@ -26,7 +26,8 @@ import org.ccsds.moims.mo.mal.transport.MALMessage;
 
 /**
  * One connection to a peer, carried by a transport chain, as the
- * {@link Transport} sees it. Each transport implements it over its chain.
+ * {@link ChainTransport} sees it. Each binding provides it over its chain
+ * (see {@link PeerChannels} and {@link DuplexChannels}).
  *
  * <p>
  * A channel that also receives (a duplex connection, such as a TCP connection)

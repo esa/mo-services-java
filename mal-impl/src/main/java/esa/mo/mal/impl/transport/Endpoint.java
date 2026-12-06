@@ -32,13 +32,13 @@ import org.ccsds.moims.mo.mal.transport.*;
 /**
  * A generic implementation of the end point interface.
  */
-public class Endpoint implements MALEndpoint {
+public final class Endpoint implements MALEndpoint {
 
-    protected final TransportContext transport;
+    private final TransportContext transport;
     private final MessageFactory messages;
-    protected final String localName;
-    protected final String routingName;
-    protected final String localURI;
+    private final String localName;
+    private final String routingName;
+    private final String localURI;
     private final NamedValueList endpointSupplements;
     private boolean active = false;
     private MALMessageListener messageListener = null;
@@ -51,23 +51,9 @@ public class Endpoint implements MALEndpoint {
      * @param routingName Endpoint local routing name.
      * @param uri The URI string for this end point.
      * @param supplements Endpoint supplements.
-     */
-    public Endpoint(final TransportContext transport, final String localName,
-            final String routingName, final String uri, final NamedValueList supplements) {
-        this(transport, localName, routingName, uri, supplements, MessageFactory.STANDARD);
-    }
-
-    /**
-     * Constructor.
-     *
-     * @param transport Parent transport.
-     * @param localName Endpoint local MAL name.
-     * @param routingName Endpoint local routing name.
-     * @param uri The URI string for this end point.
-     * @param supplements Endpoint supplements.
      * @param messages Creates the messages the endpoint sends.
      */
-    public Endpoint(final TransportContext transport, final String localName,
+    Endpoint(final TransportContext transport, final String localName,
             final String routingName, final String uri, final NamedValueList supplements,
             final MessageFactory messages) {
         this.transport = transport;
@@ -80,14 +66,14 @@ public class Endpoint implements MALEndpoint {
 
     @Override
     public void startMessageDelivery() throws MALException {
-        Transport.LOGGER.log(Level.FINE,
+        ChainTransport.LOGGER.log(Level.FINE,
                 "Endpoint ({0}) Activating message delivery", localName);
         active = true;
     }
 
     @Override
     public void stopMessageDelivery() throws MALException {
-        Transport.LOGGER.log(Level.FINE,
+        ChainTransport.LOGGER.log(Level.FINE,
                 "Endpoint ({0}) Deactivating message delivery", localName);
         active = false;
     }
@@ -200,7 +186,7 @@ public class Endpoint implements MALEndpoint {
         if (active && (messageListener != null)) {
             messageListener.onMessage(this, msg);
         } else {
-            Transport.LOGGER.log(Level.WARNING,
+            ChainTransport.LOGGER.log(Level.WARNING,
                     "GENEndpoint ({0}) Discarding message active({1}) listener({2}) {3}",
                     new Object[]{localName, active, messageListener, msg.toString()});
         }
@@ -225,7 +211,7 @@ public class Endpoint implements MALEndpoint {
      * null.
      * @return A new list for the message's header. Never null.
      */
-    protected NamedValueList messageSupplements(final NamedValueList messageSupplements) {
+    private NamedValueList messageSupplements(final NamedValueList messageSupplements) {
         final NamedValueList merged = new NamedValueList();
         merged.addAll(endpointSupplements);
         if (messageSupplements != null) {
@@ -264,7 +250,7 @@ public class Endpoint implements MALEndpoint {
         if (active && (messageListener != null)) {
             messageListener.onMessages(this, msgs);
         } else {
-            Transport.LOGGER.log(Level.WARNING,
+            ChainTransport.LOGGER.log(Level.WARNING,
                     "GENEndpoint ({0}) Discarding messages active({1}) listener({2})",
                     new Object[]{localName, active, messageListener});
         }
@@ -281,7 +267,7 @@ public class Endpoint implements MALEndpoint {
      * @param msg the message to send.
      * @throws MALTransmitErrorException On a transmit error.
      */
-    protected void internalSendMessage(final TransportMessage msg) throws MALTransmitErrorException {
+    private void internalSendMessage(final TransportMessage msg) throws MALTransmitErrorException {
         transport.sendMessage(msg);
     }
 

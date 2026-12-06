@@ -42,7 +42,7 @@ import org.ccsds.moims.mo.mal.transport.chain.Link;
 import org.ccsds.moims.mo.mal.transport.chain.LinkDriver;
 
 /**
- * The channels of a {@link Transport} whose links are one-way: one inbound
+ * The channels of a {@link ChainTransport} whose links are one-way: one inbound
  * {@link Chain} for the frames received on any of a driver's links, and one
  * outgoing chain per peer over a link from the driver. Each received message is
  * handed to the transport without a channel, so replies go out through a link

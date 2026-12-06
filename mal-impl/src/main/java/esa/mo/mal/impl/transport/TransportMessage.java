@@ -20,7 +20,7 @@
  */
 package esa.mo.mal.impl.transport;
 
-import static esa.mo.mal.impl.transport.Transport.LOGGER;
+import static esa.mo.mal.impl.transport.ChainTransport.LOGGER;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;

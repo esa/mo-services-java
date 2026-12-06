@@ -20,7 +20,7 @@
  */
 package esa.mo.mal.impl.transport.body;
 
-import esa.mo.mal.impl.transport.Transport;
+import esa.mo.mal.impl.transport.ChainTransport;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -281,11 +281,11 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
                 }
             }
         } catch (MALException ex) {
-            Transport.LOGGER.log(Level.WARNING,
+            ChainTransport.LOGGER.log(Level.WARNING,
                     "(1) Unable to decode the Message Body!", ex);
             throw ex;
         } catch (NotFoundException ex) {
-            Transport.LOGGER.log(Level.WARNING,
+            ChainTransport.LOGGER.log(Level.WARNING,
                     "(2) Unable to decode the Message Body!", ex);
             // The operation fields are unknown, so the body structure cannot be
             // recovered. Degrade to an empty body (the historical log-and-continue
@@ -362,7 +362,7 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
         // It is not an abstract element:
         if (sf != null) {
             Long absoluteSFP = (Long) sf;
-            Transport.LOGGER.log(Level.FINER,
+            ChainTransport.LOGGER.log(Level.FINER,
                     "GEN Message decoding body part : Type = {0}", absoluteSFP);
 
             try {
