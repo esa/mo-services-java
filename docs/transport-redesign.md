@@ -862,6 +862,18 @@ so a reconnect restarts both sides together. Tested over ZMTP with a sender
 restarted on the same address: without the timeout its messages are never
 delivered; with it they arrive after the timeout.
 
+The flows are named by the messages received, and the MAL does not
+authenticate a sender, so a peer could otherwise make the ordering stage keep
+state without limit, by inventing sender names. Two settings bound it.
+`reorderflows` (default 4096) is the most flows tracked in each direction: a
+new flow beyond it replaces the least recently active one, whose held
+messages are released first in sequence order, as on a timeout; a replaced
+flow seen again recovers as from a restart of its sender (on the way down,
+its sequence starts again at 0). `reorderheld` (default 1024) is the most
+received messages held in all flows: a message beyond it makes its own flow
+resume from the lowest message held, so other flows keep their order. The
+first time a limit releases messages early, the stage logs a warning.
+
 ### The chain is the only path (16.0)
 
 Decided for 16.0: transport chains are the only send and receive path. The

@@ -141,6 +141,28 @@ public class ChainSettingsTest {
         }
     }
 
+    @Test
+    public void theReorderLimitsDefaultAndMustBePositive() throws Exception {
+        final ChainSettings defaults = ChainSettings.parse(null, PREFIX);
+        assertEquals(OrderingStage.DEFAULT_MAX_FLOWS, defaults.reorderFlows());
+        assertEquals(OrderingStage.DEFAULT_MAX_HELD, defaults.reorderHeld());
+        assertEquals(4096, OrderingStage.DEFAULT_MAX_FLOWS);
+        assertEquals(1024, OrderingStage.DEFAULT_MAX_HELD);
+        final ChainSettings set = parse("reorderflows", "16", "reorderheld", "64");
+        assertEquals(16, set.reorderFlows());
+        assertEquals(64, set.reorderHeld());
+        final String[][] invalid = {{"reorderflows", "0"}, {"reorderflows", "many"},
+            {"reorderheld", "-1"}, {"reorderheld", "3000000000"}};
+        for (final String[] pair : invalid) {
+            try {
+                parse(pair[0], pair[1]);
+                fail(pair[0] + "=" + pair[1] + " must be rejected");
+            } catch (MALException expected) {
+                assertTrue(expected.getMessage(), expected.getMessage().contains(PREFIX + pair[0]));
+            }
+        }
+    }
+
     /**
      * With ordering on, the chain stamps each outgoing message of a flow with
      * the next order sequence; with it off, nothing is added.

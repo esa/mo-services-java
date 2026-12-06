@@ -22,6 +22,8 @@ package esa.mo.mal.impl.transport.chain;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
@@ -65,6 +67,17 @@ import org.ccsds.moims.mo.mal.transport.chain.Stage;
  * <p>
  * Messages are released under the receive lock, by the receiving thread or the
  * timer, so their release order is the order they are handed on in.
+ *
+ * <p>
+ * <b>Bounds.</b> The flows are named by the messages received, so a peer could
+ * otherwise make the stage hold state without limit. The stage tracks at most
+ * a given number of flows in each direction: a new flow beyond it replaces the
+ * least recently active one, whose held messages are released first, in
+ * sequence order, as on a gap timeout (on the way down, the replaced flow's
+ * sequence starts again at 0). A flow replaced and seen again recovers as from
+ * a restart of its sender. The stage also holds at most a given number of
+ * received messages in all: a message that takes it beyond that makes its own
+ * flow resume from the lowest message held, as on a gap timeout.
  */
 public final class OrderingStage implements Stage {
 
@@ -72,9 +85,30 @@ public final class OrderingStage implements Stage {
 
     private final Object sendLock = new Object();
     private final Object recvLock = new Object();
-    private final Map<Flow, Long> sendCounters = new HashMap<Flow, Long>();
-    private final Map<Flow, ReorderBuffer> recvBuffers = new HashMap<Flow, ReorderBuffer>();
+    private final Map<Flow, Long> sendCounters;
+    /**
+     * The receive buffers, least recently active first.
+     */
+    private final Map<Flow, ReorderBuffer> recvBuffers
+            = new LinkedHashMap<Flow, ReorderBuffer>(16, 0.75f, true);
     private final long gapTimeoutNanos;
+    private final int maxFlows;
+    private final int maxHeld;
+    /**
+     * The received messages held in all flows.
+     */
+    private int held;
+    private boolean limitReported;
+
+    /**
+     * The default number of flows tracked in each direction.
+     */
+    public static final int DEFAULT_MAX_FLOWS = 4096;
+
+    /**
+     * The default number of received messages held in all flows.
+     */
+    public static final int DEFAULT_MAX_HELD = 1024;
 
     /**
      * The timer that releases held messages after the gap timeout: one daemon
@@ -99,7 +133,32 @@ public final class OrderingStage implements Stage {
      * waits indefinitely.
      */
     public OrderingStage(final long gapTimeoutMillis) {
+        this(gapTimeoutMillis, DEFAULT_MAX_FLOWS, DEFAULT_MAX_HELD);
+    }
+
+    /**
+     * @param gapTimeoutMillis How long a flow waits for its next expected
+     * message before resuming from the lowest message held; zero or negative
+     * waits indefinitely.
+     * @param maxFlows The most flows tracked in each direction; positive.
+     * @param maxHeld The most received messages held in all flows; positive.
+     */
+    public OrderingStage(final long gapTimeoutMillis, final int maxFlows, final int maxHeld) {
+        if (maxFlows <= 0 || maxHeld <= 0) {
+            throw new IllegalArgumentException("The ordering limits must be positive: "
+                    + maxFlows + " flows, " + maxHeld + " held messages");
+        }
         this.gapTimeoutNanos = (gapTimeoutMillis > 0) ? TimeUnit.MILLISECONDS.toNanos(gapTimeoutMillis) : 0;
+        this.maxFlows = maxFlows;
+        this.maxHeld = maxHeld;
+        this.sendCounters = new LinkedHashMap<Flow, Long>(16, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(final Map.Entry<Flow, Long> eldest) {
+                return size() > maxFlows;
+            }
+        };
     }
 
     @Override
@@ -141,15 +200,61 @@ public final class OrderingStage implements Stage {
         OrderSeq.remove(exchange.supplements());
         final Flow flow = Flow.of(exchange.header());
         synchronized (recvLock) {
+            final long now = System.nanoTime();
             ReorderBuffer buffer = recvBuffers.get(flow);
             if (buffer == null) {
+                if (recvBuffers.size() >= maxFlows) {
+                    evictLeastRecentFlow();
+                }
                 buffer = new ReorderBuffer();
                 recvBuffers.put(flow, buffer);
             }
             buffer.next = next;
-            buffer.offer(seq.getValue(), exchange);
-            release(flow, buffer, System.nanoTime());
+            if (buffer.offer(seq.getValue(), exchange)) {
+                held++;
+            }
+            release(flow, buffer, now);
+            while (held > maxHeld && !buffer.pending.isEmpty()) {
+                // Too many messages held: this flow resumes from its lowest.
+                reportLimit("the held messages reached " + maxHeld);
+                buffer.skipToLowestHeld();
+                release(flow, buffer, now);
+            }
         }
+    }
+
+    /**
+     * Stops tracking the least recently active flow, after releasing its held
+     * messages in sequence order. Called with the receive lock held.
+     */
+    private void evictLeastRecentFlow() throws MALException {
+        final Iterator<Map.Entry<Flow, ReorderBuffer>> eldest = recvBuffers.entrySet().iterator();
+        final ReorderBuffer buffer = eldest.next().getValue();
+        eldest.remove();
+        buffer.evicted = true;
+        if (!buffer.pending.isEmpty()) {
+            reportLimit("the flows tracked reached " + maxFlows);
+        }
+        final List<Exchange> ready = new ArrayList<Exchange>();
+        while (!buffer.pending.isEmpty()) {
+            buffer.skipToLowestHeld();
+            buffer.drainTo(ready);
+        }
+        held -= ready.size();
+        for (final Exchange e : ready) {
+            buffer.next.deliver(e);
+        }
+    }
+
+    /**
+     * Logs the first time a limit makes the stage release messages early, and
+     * later times at a finer level.
+     */
+    private void reportLimit(final String reason) {
+        final Level level = limitReported ? Level.FINE : Level.WARNING;
+        limitReported = true;
+        LOGGER.log(level, "Ordering: {0}; messages are released before their"
+                + " predecessors arrive (further occurrences are logged at FINE)", reason);
     }
 
     /**
@@ -160,6 +265,7 @@ public final class OrderingStage implements Stage {
             throws MALException {
         final List<Exchange> ready = new ArrayList<Exchange>();
         buffer.drainTo(ready);
+        held -= ready.size();
         if (buffer.pending.isEmpty()) {
             buffer.gapSince = -1;
         } else if (!ready.isEmpty() || buffer.gapSince < 0) {
@@ -178,7 +284,7 @@ public final class OrderingStage implements Stage {
     private void onGapTimer(final Flow flow, final ReorderBuffer buffer) {
         synchronized (recvLock) {
             buffer.timerArmed = false;
-            if (recvBuffers.get(flow) != buffer || buffer.gapSince < 0) {
+            if (buffer.evicted || buffer.gapSince < 0) {
                 return;
             }
             final long now = System.nanoTime();
@@ -209,6 +315,10 @@ public final class OrderingStage implements Stage {
          */
         private long gapSince = -1;
         private boolean timerArmed;
+        /**
+         * True once the flow is no longer tracked.
+         */
+        private boolean evicted;
         private Inbound next;
 
         /**
@@ -230,8 +340,12 @@ public final class OrderingStage implements Stage {
             }
         }
 
-        void offer(final int seq, final Exchange exchange) {
-            pending.put(Integer.valueOf(seq), exchange);
+        /**
+         * @return True if the sequence was not already held (a repeated one
+         * replaces the message held).
+         */
+        boolean offer(final int seq, final Exchange exchange) {
+            return pending.put(Integer.valueOf(seq), exchange) == null;
         }
 
         void drainTo(final List<Exchange> out) {

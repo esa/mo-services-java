@@ -51,6 +51,13 @@ import org.ccsds.moims.mo.mal.MALException;
  * received flow waits for its next expected message before resuming from the
  * lowest message held (recovers from a restart of either end, or a lost
  * message); zero or negative waits indefinitely</td><td>1000</td></tr>
+ * <tr><td>{@value #REORDER_FLOWS}</td><td>with ordering on, the most flows
+ * the ordering stage tracks in each direction; a new flow beyond it replaces
+ * the least recently active one (see {@link OrderingStage})</td>
+ * <td>4096</td></tr>
+ * <tr><td>{@value #REORDER_HELD}</td><td>with ordering on, the most received
+ * messages held for reordering, in all flows; a message beyond it makes its
+ * flow resume from the lowest message held</td><td>1024</td></tr>
  * </table>
  *
  * <p>
@@ -71,6 +78,8 @@ public final class ChainSettings {
     public static final String ADMISSION_TIMEOUT = "admissiontimeout";
     public static final String ORDERING = "ordering";
     public static final String REORDER_TIMEOUT = "reordertimeout";
+    public static final String REORDER_FLOWS = "reorderflows";
+    public static final String REORDER_HELD = "reorderheld";
 
     /**
      * The default reorder timeout in milliseconds.
@@ -87,15 +96,19 @@ public final class ChainSettings {
     private final long admissionTimeoutMillis;
     private final boolean ordering;
     private final long reorderTimeoutMillis;
+    private final int reorderFlows;
+    private final int reorderHeld;
 
     private ChainSettings(final int framesPerClass, final long bytesPerClass,
             final long admissionTimeoutMillis, final boolean ordering,
-            final long reorderTimeoutMillis) {
+            final long reorderTimeoutMillis, final int reorderFlows, final int reorderHeld) {
         this.framesPerClass = framesPerClass;
         this.bytesPerClass = bytesPerClass;
         this.admissionTimeoutMillis = admissionTimeoutMillis;
         this.ordering = ordering;
         this.reorderTimeoutMillis = reorderTimeoutMillis;
+        this.reorderFlows = reorderFlows;
+        this.reorderHeld = reorderHeld;
     }
 
     /**
@@ -112,11 +125,8 @@ public final class ChainSettings {
             LOGGER.warning("Property " + prefix + CHAIN + " is ignored: the transport always"
                     + " runs on transport chains");
         }
-        final long frames = positive(properties, prefix + EGRESS_CAPACITY,
+        final int frames = positiveInt(properties, prefix + EGRESS_CAPACITY,
                 PriorityEgress.DEFAULT_FRAMES_PER_CLASS);
-        if (frames > Integer.MAX_VALUE) {
-            throw new MALException("Property " + prefix + EGRESS_CAPACITY + " is too large: " + frames);
-        }
         final long bytes = positive(properties, prefix + EGRESS_BYTES,
                 PriorityEgress.DEFAULT_BYTES_PER_CLASS);
         final long timeout = timeout(properties, prefix + ADMISSION_TIMEOUT,
@@ -124,7 +134,11 @@ public final class ChainSettings {
         final boolean ordering = bool(properties, prefix + ORDERING, false);
         final long reorder = timeout(properties, prefix + REORDER_TIMEOUT,
                 DEFAULT_REORDER_TIMEOUT_MILLIS);
-        return new ChainSettings((int) frames, bytes, timeout, ordering, reorder);
+        final int flows = positiveInt(properties, prefix + REORDER_FLOWS,
+                OrderingStage.DEFAULT_MAX_FLOWS);
+        final int heldMessages = positiveInt(properties, prefix + REORDER_HELD,
+                OrderingStage.DEFAULT_MAX_HELD);
+        return new ChainSettings(frames, bytes, timeout, ordering, reorder, flows, heldMessages);
     }
 
     public int framesPerClass() {
@@ -160,6 +174,20 @@ public final class ChainSettings {
     }
 
     /**
+     * @return The most flows the ordering stage tracks in each direction.
+     */
+    public int reorderFlows() {
+        return reorderFlows;
+    }
+
+    /**
+     * @return The most received messages the ordering stage holds.
+     */
+    public int reorderHeld() {
+        return reorderHeld;
+    }
+
+    /**
      * Applies the egress limits to a chain being built, and adds the ordering
      * stage if ordering is on. A transport adds its encoding stage after this,
      * so that ordering works on the message before it is encoded.
@@ -169,7 +197,9 @@ public final class ChainSettings {
      */
     public ChainBuilder applyTo(final ChainBuilder builder) {
         final ChainBuilder limited = builder.egressCapacity(framesPerClass).egressBytes(bytesPerClass);
-        return ordering ? limited.stage(new OrderingStage(reorderTimeoutMillis)) : limited;
+        return ordering
+                ? limited.stage(new OrderingStage(reorderTimeoutMillis, reorderFlows, reorderHeld))
+                : limited;
     }
 
     /**
@@ -180,7 +210,9 @@ public final class ChainSettings {
                 + " bytes per priority class, admission timeout "
                 + ((admissionTimeoutMillis > 0) ? admissionTimeoutMillis + " ms" : "disabled")
                 + ", ordering " + (ordering ? "on, reorder timeout "
-                        + ((reorderTimeoutMillis > 0) ? reorderTimeoutMillis + " ms" : "disabled") : "off");
+                        + ((reorderTimeoutMillis > 0) ? reorderTimeoutMillis + " ms" : "disabled")
+                        + ", at most " + reorderFlows + " flows and " + reorderHeld
+                        + " held messages" : "off");
     }
 
     private static Object value(final Map<?, ?> properties, final String name) {
@@ -202,6 +234,15 @@ public final class ChainSettings {
         } catch (NumberFormatException ex) {
             throw new MALException("Property " + name + " is not a number: " + value, ex);
         }
+    }
+
+    private static int positiveInt(final Map<?, ?> properties, final String name, final long dflt)
+            throws MALException {
+        final long value = positive(properties, name, dflt);
+        if (value > Integer.MAX_VALUE) {
+            throw new MALException("Property " + name + " is too large: " + value);
+        }
+        return (int) value;
     }
 
     private static boolean bool(final Map<?, ?> properties, final String name, final boolean dflt)

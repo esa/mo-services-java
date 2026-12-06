@@ -252,6 +252,76 @@ public class OrderingStageTest {
         assertEquals("[]", delivered.toString());
     }
 
+    /**
+     * A new flow beyond the limit replaces the least recently active one,
+     * whose held messages are released in sequence order first.
+     */
+    @Test
+    public void aNewFlowBeyondTheLimitReplacesTheLeastRecentOne() throws Exception {
+        final OrderingStage stage = new OrderingStage(0, 2, 100);
+        final List<Object> delivered = new ArrayList<Object>();
+        final Inbound sink = collector(delivered);
+        stage.inbound(received("a", "b", 4, 1, 1, 2, "a2"), sink);   // held: 0 expected
+        stage.inbound(received("a", "b", 4, 1, 1, 1, "a1"), sink);   // held
+        stage.inbound(received("c", "b", 4, 1, 1, 0, "c0"), sink);
+        assertEquals("[c0]", delivered.toString());
+        stage.inbound(received("d", "b", 4, 1, 1, 0, "d0"), sink);   // replaces flow a
+        assertEquals("[c0, a1, a2, d0]", delivered.toString());
+        // Flow a is tracked again from the start, as after a restart of its
+        // sender: its next message waits for sequence 0 (no gap timeout here).
+        stage.inbound(received("a", "b", 4, 1, 1, 3, "a3"), sink);
+        assertEquals("[c0, a1, a2, d0]", delivered.toString());
+    }
+
+    /**
+     * A message that takes the held messages beyond the limit makes its own
+     * flow resume from the lowest message held; other flows keep waiting.
+     */
+    @Test
+    public void heldMessagesBeyondTheLimitReleaseTheirOwnFlow() throws Exception {
+        final OrderingStage stage = new OrderingStage(0, 100, 3);
+        final List<Object> delivered = new ArrayList<Object>();
+        final Inbound sink = collector(delivered);
+        stage.inbound(received("a", "b", 4, 1, 1, 1, "a1"), sink);
+        stage.inbound(received("a", "b", 4, 1, 1, 2, "a2"), sink);
+        stage.inbound(received("c", "b", 4, 1, 1, 2, "c2"), sink);   // three held
+        assertEquals("[]", delivered.toString());
+        stage.inbound(received("c", "b", 4, 1, 1, 3, "c3"), sink);   // a fourth
+        assertEquals("[c2, c3]", delivered.toString());
+        stage.inbound(received("c", "b", 4, 1, 1, 4, "c4"), sink);   // in order now
+        stage.inbound(received("a", "b", 4, 1, 1, 0, "a0"), sink);   // fills a's gap
+        assertEquals("[c2, c3, c4, a0, a1, a2]", delivered.toString());
+    }
+
+    /**
+     * On the way down, a new flow beyond the limit replaces the least recently
+     * used one, whose sequence then starts again at 0.
+     */
+    @Test
+    public void outgoingFlowsBeyondTheLimitStartAgain() throws Exception {
+        final OrderingStage stage = new OrderingStage(0, 2, 100);
+        final Outbound sink = e -> {
+        };
+        final Exchange a0 = exchange(header("a", "b", 4, 1, 1), "a0");
+        final Exchange a1 = exchange(header("a", "b", 4, 1, 1), "a1");
+        final Exchange c0 = exchange(header("a", "c", 4, 1, 1), "c0");
+        final Exchange d0 = exchange(header("a", "d", 4, 1, 1), "d0");
+        final Exchange again = exchange(header("a", "b", 4, 1, 1), "again");
+        stage.outbound(a0, sink);
+        stage.outbound(a1, sink);
+        stage.outbound(c0, sink);
+        stage.outbound(d0, sink);      // replaces flow a->b
+        stage.outbound(again, sink);
+        assertEquals(1, seqOf(a1));
+        assertEquals(0, seqOf(d0));
+        assertEquals(0, seqOf(again));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void theLimitsMustBePositive() {
+        new OrderingStage(0, 0, 1);
+    }
+
     private static Exchange received(final String from, final String to, final int area,
             final int service, final int operation, final int seq, final Object body) {
         final MALMessageHeader h = header(from, to, area, service, operation);
