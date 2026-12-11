@@ -1,0 +1,94 @@
+Ideas for MAL v4
+================
+
+Status: collection of ideas, not a design. Each entry is a change that the
+current MAL standard does not allow, gathered from the implementation of
+mo-services-java and the NanoSat MO Framework (NMF), for consideration in a
+future MAL version. None of them is implemented: the current releases keep to
+the standard.
+
+Fully qualified errors
+----------------------
+
+An error reply should identify its error by area number, area version and
+error number, not by the error number alone.
+
+### Current behaviour
+
+The MAL error body carries the error number (UInteger) and the extra
+information. Error numbers are unique only within an area; the receiver infers
+the area from the operation named in the message header. mo-services resolves
+the number against the errors that the operation declares, then the errors of
+the service's area, then the MAL standard errors
+(`ServiceInfo.generateMOError`).
+
+Data types are already fully qualified in MAL v2: a type identifier combines
+area, service, area version and type number. Errors are the only identifiers on
+the wire that are not.
+
+### Problem
+
+Areas reuse the same small numbers, so one operation can declare two errors
+with the same number from different areas, and the receiver cannot tell them
+apart.
+
+* **NMF (fixed 2026-11-08, NMF commit 0a77691c7).** The COM errors Invalid
+  Argument and Duplicate had the numbers 1 and 2, as did the first errors of
+  MC, Software Management and Platform. Operations that declared both returned
+  the wrong error: setValue reported Invalid Argument as Read Only, and Platform
+  reported Device In Use as Invalid Argument. The COM errors were renumbered to
+  100 and 101, and a convention keeps the other NMF areas below 100.
+* **CCSDS prototypes.** MPS and MPD both number their errors from 1. FM defines
+  the number 80030 twice.
+* **Generic tools.** Proxies, bridges and sniffers hold no service definitions
+  and cannot resolve an error number.
+* **Undeclared errors.** An error that a provider returns without the operation
+  declaring it is resolved by guessing the area.
+
+Numbering conventions avoid collisions between known areas only; nothing
+enforces them across organisations.
+
+### Proposal
+
+The error body carries the full identity of the error:
+
+| Field             | Type     | Content                       |
+|-------------------|----------|-------------------------------|
+| Area number       | UShort   | Area that defines the error   |
+| Area version      | UOctet   | Version of that area          |
+| Error number      | UInteger | Number within the area        |
+| Extra information | Element  | Unchanged                     |
+
+Errors are defined per area, so no service number is needed. The receiver
+resolves an error by (area, area version, number) in a single table, without
+context, and each area numbers its errors independently.
+
+An alternative packs the identity into one 64-bit value, as type identifiers
+are. Separate fields are easier to read in logs and to specify; the packed
+form is more compact and consistent with types.
+
+### Compatibility
+
+The change alters the error body and therefore belongs in a new MAL version.
+An opt-in flag in MAL v2 implementations was considered and rejected, to stay
+within the current standard. Until then, collisions are avoided by the
+numbering of the specifications.
+
+Other candidates
+----------------
+
+* **Ordering and guaranteed delivery.** mo-services carries them as an opt-in,
+  non-standard extension: the header supplements `orderSeq` and `flowId`, and
+  acknowledgement messages (see `transport-redesign.md`). A standard definition
+  would let different implementations interoperate with these features on.
+* **Standard supplement names.** The supplements that mo-services uses
+  (`priority`, `orderSeq`, `flowId`) are names chosen by one implementation. A
+  registry of supplement names and types in the standard would fix their
+  meaning across implementations.
+
+Open questions
+--------------
+
+* Error identity: separate fields or one packed 64-bit value.
+* Whether the standard error numbers of the MAL area keep their current values
+  under the new identity (area 1, version of the MAL area).
