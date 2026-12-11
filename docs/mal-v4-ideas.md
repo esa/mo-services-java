@@ -74,6 +74,61 @@ An opt-in flag in MAL v2 implementations was considered and rejected, to stay
 within the current standard. Until then, collisions are avoided by the
 numbering of the specifications.
 
+Nullable list entries
+---------------------
+
+Any list should be able to carry null entries, as in MAL v1.
+
+### Current behaviour
+
+MAL v2 lists have no presence flag per entry, so their entries cannot be
+null. Where a specification needs a null inside a list, it wraps each entry in
+a composite: `UpdateHeader.keyValues` is a list of `NullableAttribute`, a
+composite whose only field is a nullable attribute.
+
+mo-services enforces this in two places, which behave differently:
+
+| List kind | Null entry in Java | On the wire | Where it is decided |
+|---|---|---|---|
+| Typed list (`IdentifierList`, `LongList`, ...) | Rejected by `add` | No presence flag | Generated code: `ListWriter` in api-generator-lib |
+| Heterogeneous list (`HeterogeneousList`, lists of abstract composites) | Accepted | Presence flag per entry | `ElementList.ENFORCE_NON_NULLABLE_ENTRIES`, a constant set to false |
+
+* **Generator.** `ListWriter` gives every typed list an `add` that throws
+  `IllegalArgumentException` for null (since Version 9). It does not override
+  `set`, `add(int, E)` or `addAll`, so a null entered through them fails only
+  at encoding, with a `NullPointerException`.
+* **API.** `ENFORCE_NON_NULLABLE_ENTRIES` (since 10.0) selects, for
+  heterogeneous lists, between non-nullable entries and entries with a presence
+  flag, in `HeterogeneousList.add`, the binary `Encoder`/`Decoder` and the XML
+  `XMLStreamWriter`/`XMLStreamReader`. NMF reads it too, in the binary
+  encoder and decoder of its COM Archive. It stays false because, as its
+  comment records, enforcement is not backwards compatible and breaks the COM
+  Archive query operation.
+
+### Problem
+
+Wrapper composites make every list that needs a null entry a different type
+from the list of the value itself, and the specifications must define one
+wrapper per case. A service that returns one result per requested item, with
+null for an item that has no result, cannot use a plain typed list.
+
+### Proposal
+
+Every list entry carries a presence flag, as in MAL v1. The cost is one octet
+per entry in every list; the gain is that wrapper types are no longer needed
+and lists of all kinds behave alike.
+
+In mo-services the change would touch both places above: `ListWriter` stops
+generating the null check, and the typed-list paths of all encodings (binary,
+fixed, split, string, XML) read and write the presence flag, under one setting
+instead of the constant.
+
+### Compatibility
+
+The change alters the encoding of every list, so it belongs in a new MAL
+version. An opt-in flag in MAL v2 implementations was considered and rejected,
+to stay within the current standard.
+
 Other candidates
 ----------------
 
@@ -92,3 +147,6 @@ Open questions
 * Error identity: separate fields or one packed 64-bit value.
 * Whether the standard error numbers of the MAL area keep their current values
   under the new identity (area 1, version of the MAL area).
+* Whether the presence flag that mo-services writes for each entry of a
+  heterogeneous list matches the MAL v2 binary encoding; to be checked against
+  the Blue Book.
