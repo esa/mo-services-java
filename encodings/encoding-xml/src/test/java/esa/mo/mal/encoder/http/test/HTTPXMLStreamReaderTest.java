@@ -1,11 +1,14 @@
 package esa.mo.mal.encoder.http.test;
 
 import esa.mo.mal.encoder.xml.XMLStreamReader;
+import esa.mo.mal.encoder.xml.XMLStreamWriter;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import org.ccsds.moims.mo.mal.MALContextFactory;
 import org.ccsds.moims.mo.mal.MALDecoder;
 import org.ccsds.moims.mo.mal.MALException;
@@ -339,6 +342,50 @@ public class HTTPXMLStreamReaderTest {
         MALDecoder reader = new XMLStreamReader(bais);
 
         assertEquals(new Blob(new byte[]{0}), reader.decodeBlob());
+    }
+
+    @Test
+    public void testNullableBlobRoundTrip() throws MALException {
+        final byte[] octets = "file:///etc/hosts".getBytes();
+        final ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        final XMLStreamWriter writer = new XMLStreamWriter(baos);
+        writer.encodeNullableBlob(null);
+        writer.encodeNullableBlob(new Blob(new byte[0]));
+        writer.encodeNullableBlob(new Blob(octets));
+        writer.close();
+
+        final MALDecoder reader = new XMLStreamReader(new ByteArrayInputStream(baos.toByteArray()));
+        assertNull(reader.decodeNullableBlob());
+        final Blob empty = reader.decodeNullableBlob();
+        assertFalse(empty.isURLBased());
+        assertEquals(0, empty.getValue().length);
+        final Blob decoded = reader.decodeNullableBlob();
+        assertFalse(decoded.isURLBased());
+        assertArrayEquals(octets, decoded.getValue());
+    }
+
+    @Test
+    public void testDecodeNullableBlobDoesNotReadUrl() {
+        // The text of a nullable Blob is never taken as the URL of a resource.
+        assertThrows(MALException.class,
+                () -> blobReader("file:///etc/hosts").decodeNullableBlob());
+        assertThrows(MALException.class,
+                () -> blobReader("http://localhost/").decodeNullableBlob());
+    }
+
+    @Test
+    public void testDecodeBlobRejectsInvalidHexadecimal() {
+        assertThrows(MALException.class, () -> blobReader("123").decodeNullableBlob());
+        assertThrows(MALException.class, () -> blobReader("0g").decodeNullableBlob());
+        assertThrows(MALException.class, () -> blobReader("٣٣").decodeBlob());
+    }
+
+    private static MALDecoder blobReader(final String content) {
+        final String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                + "<malxml:Body xmlns:malxml=\"http://www.ccsds.org/schema/malxml/MAL\""
+                + " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">"
+                + "<Blob>" + content + "</Blob></malxml:Body>";
+        return new XMLStreamReader(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
     @Test

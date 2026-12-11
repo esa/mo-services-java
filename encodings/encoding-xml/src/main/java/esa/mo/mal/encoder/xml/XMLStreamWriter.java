@@ -281,7 +281,11 @@ public class XMLStreamWriter implements MALEncoder {
 
     @Override
     public void encodeNullableBlob(Blob att) throws MALException {
-        addNullableNode("Blob", att);
+        if (att == null) {
+            addNull("Blob");
+        } else {
+            encodeBlob(att);
+        }
     }
 
     @Override

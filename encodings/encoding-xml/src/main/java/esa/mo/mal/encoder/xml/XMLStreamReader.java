@@ -255,8 +255,11 @@ public class XMLStreamReader implements MALDecoder {
 
     @Override
     public Blob decodeNullableBlob() throws MALException {
-        String decoded = decodeNullableXMLElement();
-        return (decoded == null) ? null : new Blob(decoded);
+        // The content is the Blob's octets in hexadecimal, as for decodeBlob,
+        // never a URL: a URL-based Blob would read a resource that the sender
+        // chooses when its value is accessed.
+        final String decoded = decodeNullableXMLElement();
+        return (decoded == null) ? null : new Blob(hexStringToByteArray(decoded));
     }
 
     @Override
@@ -448,14 +451,48 @@ public class XMLStreamReader implements MALDecoder {
         return new XMLStreamListReader(xmlReader.getEventReader());
     }
 
-    private static byte[] hexStringToByteArray(final String s) {
+    /**
+     * Decodes an xsd:hexBinary value.
+     *
+     * @param text The value; leading and trailing white space is ignored.
+     * @return The octets.
+     * @throws MALException If the value has an odd number of digits or a
+     * character that is not a hexadecimal digit.
+     */
+    private static byte[] hexStringToByteArray(final String text) throws MALException {
+        final String s = text.trim();
         final int len = s.length();
+        if (len % 2 != 0) {
+            throw new MALException("A Blob in hexadecimal has an odd number of digits: " + len);
+        }
         final byte[] data = new byte[len / 2];
         for (int i = 0; i < len; i += 2) {
-            data[i / 2] = (byte) ((Character.digit(s.charAt(i), 16) << 4) + Character
-                    .digit(s.charAt(i + 1), 16));
+            final int high = hexDigit(s.charAt(i));
+            final int low = hexDigit(s.charAt(i + 1));
+            if (high < 0 || low < 0) {
+                throw new MALException("A Blob is not in hexadecimal: invalid digit at position "
+                        + ((high < 0) ? i : i + 1));
+            }
+            data[i / 2] = (byte) ((high << 4) + low);
         }
         return data;
+    }
+
+    /**
+     * @param c A character.
+     * @return The value of an ASCII hexadecimal digit, or -1.
+     */
+    private static int hexDigit(final char c) {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f') {
+            return c - 'a' + 10;
+        }
+        if (c >= 'A' && c <= 'F') {
+            return c - 'A' + 10;
+        }
+        return -1;
     }
 
     @Override
