@@ -70,6 +70,9 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
      * True if we have already decoded the body.
      */
     protected boolean decodedBody = false;
+    /**
+     * The encoding context: the message header, and the operation once known.
+     */
     protected final MALEncodingContext ctx;
     /**
      * Number of body parts.
@@ -210,6 +213,16 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
         enc.close();
     }
 
+    /**
+     * Encodes one part of the body, converting a Java value to its MAL
+     * attribute first.
+     *
+     * @param streamFactory The stream factory.
+     * @param enc The output stream.
+     * @param obj The part.
+     * @param field The operation field of the part.
+     * @throws MALException If the part cannot be encoded.
+     */
     protected void encodeBodyPart(final MALElementStreamFactory streamFactory,
             final MALElementOutputStream enc, final Object obj, final OperationField field) throws MALException {
         // Attempt to convert if not Element
@@ -376,6 +389,14 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
         return lenc.readElement(element, field);
     }
 
+    /**
+     * Creates the body of a message to send, from its decoded parts.
+     *
+     * @param header The message header.
+     * @param encFactory The stream factory that encodes the body.
+     * @param bodyElements The parts of the body.
+     * @return The body.
+     */
     public static LazyMessageBody createMessageBody(MALMessageHeader header,
             MALElementStreamFactory encFactory, Object[] bodyElements) {
         MALEncodingContext ctx = new MALEncodingContext(header);
@@ -416,6 +437,15 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
         return new LazyMessageBody(ctx, encFactory, bodyElements);
     }
 
+    /**
+     * Creates the body of a received message, decoded from the stream when
+     * first read.
+     *
+     * @param header The message header.
+     * @param encFactory The stream factory that decodes the body.
+     * @param encBodyElements The stream positioned at the start of the body.
+     * @return The body.
+     */
     public static LazyMessageBody createMessageBody(MALMessageHeader header,
             MALElementStreamFactory encFactory, MALElementInputStream encBodyElements) {
         MALEncodingContext ctx = new MALEncodingContext(header);

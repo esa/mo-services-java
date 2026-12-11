@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.logging.Level;
@@ -102,8 +103,8 @@ public final class ZMTPLinkDriver implements LinkDriver {
     private final ZContext context;
     private final boolean ownsContext;
     private final ZMTPURIMapping mapping;
-    private final String localUri;
-    private final InboundLink inboundLink;
+    private volatile String localUri;
+    private volatile InboundLink inboundLink;
     private final Set<ZMTPLink> links = ConcurrentHashMap.newKeySet();
     private volatile boolean closed;
     private Thread receiver;
@@ -177,13 +178,45 @@ public final class ZMTPLinkDriver implements LinkDriver {
      */
     @Override
     public synchronized void listen(final InboundSink sink) throws MALException {
+        startReceiving(sink, mapping.getLocalPtpZmtpUri(localUri), false);
+    }
+
+    /**
+     * Binds the receiving socket to a free port on all interfaces, the first
+     * that ZeroMQ finds from 49152, and starts delivering inbound frames. The
+     * port of this node's MAL URI becomes the port bound.
+     *
+     * @param sink The sink of inbound frames.
+     * @return The port bound.
+     * @throws MALException If no port can be bound.
+     */
+    public synchronized int listenOnFreePort(final InboundSink sink) throws MALException {
+        final int port = startReceiving(sink, "tcp://*", true);
+        final java.net.URI current = java.net.URI.create(localUri);
+        localUri = current.getScheme() + "://" + current.getHost() + ":" + port;
+        inboundLink = new InboundLink(new URI(localUri));
+        return port;
+    }
+
+    /**
+     * Starts the receiving thread, which binds the socket.
+     *
+     * @param sink The sink of inbound frames.
+     * @param endpoint The ZeroMQ endpoint to bind; without a port if
+     * {@code freePort}.
+     * @param freePort True to bind a free port.
+     * @return The port bound if {@code freePort}, otherwise -1.
+     * @throws MALException If the endpoint cannot be bound.
+     */
+    private int startReceiving(final InboundSink sink, final String endpoint,
+            final boolean freePort) throws MALException {
         if (closed || receiver != null) {
             throw new MALException("ZMTP driver is " + (closed ? "closed" : "already receiving"));
         }
-        final String endpoint = mapping.getLocalPtpZmtpUri(localUri);
         final CountDownLatch bound = new CountDownLatch(1);
         final AtomicReference<RuntimeException> failure = new AtomicReference<RuntimeException>();
-        receiver = new Thread(() -> receive(endpoint, sink, bound, failure),
+        final AtomicInteger port = new AtomicInteger(-1);
+        receiver = new Thread(() -> receive(endpoint, freePort, port, sink, bound, failure),
                 "malzmtp-receive-" + localUri);
         receiver.setDaemon(true);
         receiver.start();
@@ -199,16 +232,22 @@ public final class ZMTPLinkDriver implements LinkDriver {
             receiver = null;
             throw new MALException("Could not bind " + endpoint, failure.get());
         }
+        return port.get();
     }
 
-    private void receive(final String endpoint, final InboundSink sink, final CountDownLatch bound,
+    private void receive(final String endpoint, final boolean freePort, final AtomicInteger port,
+            final InboundSink sink, final CountDownLatch bound,
             final AtomicReference<RuntimeException> failure) {
         final ZMQ.Socket socket;
         try {
             socket = context.createSocket(ZMQ.ROUTER);
             socket.setLinger(0);
             socket.setReceiveTimeOut(RECEIVE_POLL_MILLIS);
-            socket.bind(endpoint);
+            if (freePort) {
+                port.set(socket.bindToRandomPort(endpoint));
+            } else {
+                socket.bind(endpoint);
+            }
         } catch (RuntimeException ex) {
             failure.set(ex);
             bound.countDown();

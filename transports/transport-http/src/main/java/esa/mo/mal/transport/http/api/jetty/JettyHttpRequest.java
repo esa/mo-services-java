@@ -52,18 +52,12 @@ public class JettyHttpRequest implements IHttpRequest {
 
     @Override
     public String getReferer() {
-        return getRequestHeader("Referer");
+        return getRequestHeader(MALHttpHeaders.FROM);
     }
 
     @Override
     public String getRequestHeader(String headerName) {
-        String headerValue = request.getHeader(headerName);
-        // A header carrying no value is left out by this transport, and older
-        // versions of it sent a placeholder instead. Both mean an empty value.
-        if (MALHttpHeaders.carriesNoValue(headerValue)) {
-            headerValue = "";
-        }
-        return headerValue;
+        return MALHttpHeaders.decodeValue(headerName, request.getHeader(headerName));
     }
 
     @Override

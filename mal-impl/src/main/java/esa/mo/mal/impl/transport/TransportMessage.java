@@ -43,11 +43,29 @@ import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 public class TransportMessage implements MALMessage, java.io.Serializable {
 
     private static final long serialVersionUID = 222222222222222L;
+    /**
+     * The message header.
+     */
     protected MALMessageHeader header;
+    /**
+     * The message body, decoded when first read.
+     */
     protected LazyMessageBody body;
+    /**
+     * The QoS properties of the message; may be null.
+     */
     protected Map qosProperties;
+    /**
+     * The stream factory of the message's encoding.
+     */
     protected MALElementStreamFactory encFactory;
 
+    /**
+     * @param header The message header.
+     * @param body The message body.
+     * @param encFactory The stream factory of the message's encoding.
+     * @param qosProperties The QoS properties of the message; may be null.
+     */
     public TransportMessage(MALMessageHeader header, LazyMessageBody body,
             MALElementStreamFactory encFactory, Map qosProperties) {
         this.header = header;

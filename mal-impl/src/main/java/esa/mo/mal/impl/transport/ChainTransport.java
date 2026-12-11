@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.impl.transport;
 
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.HashMap;
@@ -37,12 +38,14 @@ import org.ccsds.moims.mo.mal.DestinationUnknownException;
 import org.ccsds.moims.mo.mal.InternalException;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALHelper;
+import org.ccsds.moims.mo.mal.MALSendOperation;
 import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
 import org.ccsds.moims.mo.mal.structures.Blob;
 import org.ccsds.moims.mo.mal.structures.InteractionType;
 import org.ccsds.moims.mo.mal.structures.NamedValueList;
 import org.ccsds.moims.mo.mal.structures.QoSLevel;
+import org.ccsds.moims.mo.mal.structures.Time;
 import org.ccsds.moims.mo.mal.structures.UInteger;
 import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.transport.MALEndpoint;
@@ -63,6 +66,10 @@ import org.ccsds.moims.mo.mal.transport.MALTransport;
  * dispatched to their endpoint in the order received, different transactions
  * in parallel. A message that cannot be delivered is answered with an error,
  * where its interaction expects one.
+ *
+ * <p>
+ * With reliability on in the binding's chain settings, messages to other
+ * transports are acknowledged and retransmitted (see {@link Reliability}).
  */
 public final class ChainTransport implements MALTransport, TransportContext {
 
@@ -107,6 +114,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
     private final StreamFactories streams;
     private final InboundDispatcher inbound;
     private final PeerTable peers;
+    private volatile Reliability reliability;
 
     /**
      * @param protocol The protocol, as named in the transport's URIs.
@@ -156,6 +164,11 @@ public final class ChainTransport implements MALTransport, TransportContext {
      * @throws MALException If the binding cannot be opened or started.
      */
     public void init() throws MALException {
+        final ChainSettings settings = binding.chainSettings();
+        if (settings != null && settings.reliability()) {
+            reliability = new Reliability(settings, new ReliableNetwork());
+            LOGGER.log(Level.INFO, "Transport {0}: reliability on", protocol);
+        }
         binding.open(this);
         addressing.initUriBase(binding.address());
         binding.start();
@@ -248,6 +261,10 @@ public final class ChainTransport implements MALTransport, TransportContext {
 
     @Override
     public void close() throws MALException {
+        final Reliability current = reliability;
+        if (current != null) {
+            current.close();
+        }
         endpoints.closeAll();
         try {
             binding.close();
@@ -313,11 +330,21 @@ public final class ChainTransport implements MALTransport, TransportContext {
         if (message == null) {
             return;
         }
-        inbound.receive(message, (source != null) ? () -> {
+        final Runnable registration = (source != null) ? () -> {
             if (source.getRemoteURI() == null) {
                 peers.registerIncoming(source, message.getHeader());
             }
-        } : null);
+        } : null;
+        final Reliability current = reliability;
+        if (current == null) {
+            inbound.receive(message, registration);
+            return;
+        }
+        if (registration != null) {
+            // Also for a message the reliability layer consumes.
+            inbound.run(registration);
+        }
+        current.receive(message);
     }
 
     @Override
@@ -361,6 +388,22 @@ public final class ChainTransport implements MALTransport, TransportContext {
             return;
         }
 
+        final Reliability current = reliability;
+        if (current != null) {
+            current.send(msg);
+        } else {
+            transmit(msg);
+        }
+    }
+
+    /**
+     * Sends a message through the channel to its destination's peer, and
+     * waits for it to be written.
+     */
+    private void transmit(final TransportMessage msg) throws MALTransmitErrorException {
+        final MALMessageHeader header = msg.getHeader();
+        final String destinationURI = header.getTo().getValue();
+        final String remoteRootURI = addressing.getRootURI(new URI(destinationURI));
         try {
             LOGGER.log(Level.FINE, "Sending msg. Target root URI: {0} full URI: {1}",
                     new Object[]{remoteRootURI, destinationURI});
@@ -514,5 +557,61 @@ public final class ChainTransport implements MALTransport, TransportContext {
      */
     int channelCount() {
         return peers.size();
+    }
+
+    /**
+     * @return The reliability layer, or null if reliability is off (for
+     * diagnostics and tests).
+     */
+    Reliability reliability() {
+        return reliability;
+    }
+
+    /**
+     * The transport as the reliability layer uses it.
+     */
+    private final class ReliableNetwork implements Reliability.Network {
+
+        @Override
+        public void transmit(final TransportMessage message) throws MALTransmitErrorException {
+            ChainTransport.this.transmit(message);
+        }
+
+        @Override
+        public TransportMessage acknowledgement(final MALMessageHeader received,
+                final NamedValueList supplements) throws MALException {
+            Endpoint sender = endpoints.getByRoutingName(
+                    getRoutingPart(received.getTo().getValue()));
+            if (sender == null) {
+                sender = endpoints.any();
+            }
+            if (sender == null) {
+                return null;
+            }
+            return (TransportMessage) sender.createMessage(new Blob(new byte[0]),
+                    new URI(received.getFrom().getValue()), Time.now(), InteractionType.SEND,
+                    MALSendOperation.SEND_STAGE, received.getTransactionId(),
+                    received.getServiceArea(), received.getService(), received.getOperation(),
+                    received.getAreaVersion(), false, supplements, properties);
+        }
+
+        @Override
+        public void deliver(final TransportMessage message) {
+            inbound.receive(message, null);
+        }
+
+        @Override
+        public void failed(final TransportMessage message, final int attempts) {
+            final MALMessageHeader header = message.getHeader();
+            LOGGER.log(Level.WARNING, "No acknowledgement from {0} after {1} attempts;"
+                    + " the message (transaction {2}) is reported as not delivered",
+                    new Object[]{header.getTo(), attempts, header.getTransactionId()});
+            final Endpoint sender = endpoints.getByRoutingName(
+                    getRoutingPart(header.getFrom().getValue()));
+            if (sender != null) {
+                sender.transmitError(header, new DeliveryFailedException(
+                        "No acknowledgement after " + attempts + " attempts"));
+            }
+        }
     }
 }

@@ -189,6 +189,27 @@ public final class TCPIPBinding implements TransportBinding {
     public static final String PROPERTY_TCP_NO_DELAY
             = "org.ccsds.moims.mo.mal.transport.tcpip.tcpnodelay";
 
+    /**
+     * The compression of what the transport sends: {@code none} (the default)
+     * or {@code deflate}, a zlib stream per connection (see {@link TCPIPLink});
+     * the peer must be able to decompress it. A received stream is
+     * decompressed whatever the setting.
+     */
+    public static final String PROPERTY_COMPRESSION
+            = "org.ccsds.moims.mo.mal.transport.tcpip.compression";
+
+    /**
+     * With compression on, the level, from 1 (fastest) to 9 (smallest).
+     * Defaults to {@value #DEFAULT_COMPRESSION_LEVEL}.
+     */
+    public static final String PROPERTY_COMPRESSION_LEVEL
+            = "org.ccsds.moims.mo.mal.transport.tcpip.compressionlevel";
+
+    /**
+     * The default compression level, zlib's.
+     */
+    public static final int DEFAULT_COMPRESSION_LEVEL = 6;
+
     private static final String PROPERTY_PREFIX = "org.ccsds.moims.mo.mal.transport.tcpip.";
     private static final long DEFAULT_RESULT_TIMEOUT_MILLIS = 10000;
 
@@ -229,6 +250,7 @@ public final class TCPIPBinding implements TransportBinding {
     private final ChainSettings chainSettings;
     private final long resultTimeoutMillis;
     private final boolean tcpNoDelay;
+    private final int compressionLevel;
     private TransportContext context;
     private DuplexChannels chainChannels;
     private ServerSocket serverSocket;
@@ -260,9 +282,12 @@ public final class TCPIPBinding implements TransportBinding {
         this.resultTimeoutMillis = timeoutProperty(properties, PROPERTY_RESULT_TIMEOUT,
                 DEFAULT_RESULT_TIMEOUT_MILLIS);
         this.tcpNoDelay = booleanProperty(properties, PROPERTY_TCP_NO_DELAY, false);
+        this.compressionLevel = compressionLevel(properties);
         RLOGGER.info("TCP/IP transport using transport chains (" + chainSettings.describe()
                 + ", result timeout " + describe(resultTimeoutMillis)
-                + ", TCP_NODELAY " + tcpNoDelay + ")");
+                + ", TCP_NODELAY " + tcpNoDelay + ", compression "
+                + ((compressionLevel == TCPIPLink.NO_COMPRESSION) ? "off"
+                        : "deflate level " + compressionLevel) + ")");
 
         // decode configuration
         if (properties != null) {
@@ -388,6 +413,40 @@ public final class TCPIPBinding implements TransportBinding {
      * Reads a timeout in milliseconds: a positive value is the limit; zero or
      * negative disables it, returned as -1.
      */
+    /**
+     * Reads the compression settings.
+     *
+     * @param properties The transport properties, or null.
+     * @return The compression level, or {@link TCPIPLink#NO_COMPRESSION}.
+     * @throws MALException If a setting has an invalid value.
+     */
+    static int compressionLevel(final Map properties) throws MALException {
+        final Object mode = (properties != null) ? properties.get(PROPERTY_COMPRESSION) : null;
+        final String text = (mode == null) ? "" : mode.toString().trim();
+        if (text.isEmpty() || "none".equalsIgnoreCase(text)) {
+            return TCPIPLink.NO_COMPRESSION;
+        }
+        if (!"deflate".equalsIgnoreCase(text)) {
+            throw new MALException("Property " + PROPERTY_COMPRESSION
+                    + " must be none or deflate: " + mode);
+        }
+        final Object level = properties.get(PROPERTY_COMPRESSION_LEVEL);
+        if (level == null || level.toString().trim().isEmpty()) {
+            return DEFAULT_COMPRESSION_LEVEL;
+        }
+        try {
+            final int parsed = Integer.parseInt(level.toString().trim());
+            if (parsed < 1 || parsed > 9) {
+                throw new MALException("Property " + PROPERTY_COMPRESSION_LEVEL
+                        + " must be between 1 and 9: " + level);
+            }
+            return parsed;
+        } catch (NumberFormatException ex) {
+            throw new MALException("Property " + PROPERTY_COMPRESSION_LEVEL
+                    + " is not a number: " + level, ex);
+        }
+    }
+
     private static long timeoutProperty(final Map properties, final String name, final long dflt)
             throws MALException {
         final Object value = (properties != null) ? properties.get(name) : null;
@@ -458,15 +517,14 @@ public final class TCPIPBinding implements TransportBinding {
         aliasesLoaded = true;
     }
 
-    /**
-     * Initialize a server socket, if this is a provider
-     *
-     * @throws org.ccsds.moims.mo.mal.MALException if the TCP/IP server could
-     * not be initialised.
-     */
     @Override
     public char serviceDelimiter() {
         return serviceDelim;
+    }
+
+    @Override
+    public ChainSettings chainSettings() {
+        return chainSettings;
     }
 
     @Override
@@ -479,8 +537,10 @@ public final class TCPIPBinding implements TransportBinding {
         this.context = transportContext;
         // One chain per connection over a TCP link driver, accepting on the
         // already-bound server socket if this is a server.
-        final TCPIPLinkDriver driver = ((serverBindIp != null) ? TCPIPLinkDriver.server(serverSocket)
+        final TCPIPLinkDriver plain = ((serverBindIp != null) ? TCPIPLinkDriver.server(serverSocket)
                 : TCPIPLinkDriver.client()).withTcpNoDelay(tcpNoDelay);
+        final TCPIPLinkDriver driver = (compressionLevel == TCPIPLink.NO_COMPRESSION) ? plain
+                : plain.withCompression(compressionLevel);
         synchronized (this) {
             chainChannels = new DuplexChannels(transportContext, driver, chainSettings,
                     this::decoderFor);
@@ -569,7 +629,6 @@ public final class TCPIPBinding implements TransportBinding {
      * file are used.
      *
      * @return the created transport address.
-     * @throws org.ccsds.moims.mo.mal.MALException if something went wrong.
      */
     @Override
     public String address() {
@@ -799,12 +858,12 @@ public final class TCPIPBinding implements TransportBinding {
      * @author Rian van Gijlswijk
      *
      */
-    public static class ConnectionTuple {
+    private static final class ConnectionTuple {
 
-        public String host;
-        public int port;
+        private final String host;
+        private final int port;
 
-        public ConnectionTuple(String h, int p) {
+        ConnectionTuple(String h, int p) {
             this.host = h;
             this.port = p;
         }

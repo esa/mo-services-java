@@ -201,7 +201,7 @@ public final class DuplexChannels implements InboundSink {
             this.decoder = decoders.apply(link);
             try {
                 this.chain = settings.applyTo(ChainBuilder.overLink(link, driver.capabilities()))
-                        .stage(new CodecStage(this::decode))
+                        .stage(settings.encoding(new CodecStage(this::decode)))
                         .directDelivery()
                         .deliveringTo(this::deliver)
                         .build();
@@ -213,7 +213,8 @@ public final class DuplexChannels implements InboundSink {
         @Override
         public CompletableFuture<Void> send(final MALMessage message,
                 final CodecStage.Encoding encoding) throws MALException {
-            final Exchange exchange = chain.outbound(message.getHeader(), null);
+            // The message travels as the exchange's body, for a tap to show.
+            final Exchange exchange = chain.outbound(message.getHeader(), message);
             exchange.setAttr(CodecStage.ENCODING, encoding);
             return chain.send(exchange, settings.admissionTimeoutMillis());
         }

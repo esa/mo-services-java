@@ -97,7 +97,7 @@ final class HTTPChainChannels {
         this.settings = settings;
         // The messages arrive decoded, so the codec stage passes them through.
         this.inbound = settings.applyTo(ChainBuilder.overLink(inboundLink, CAPABILITIES))
-                .stage(new CodecStage())
+                .stage(settings.encoding(new CodecStage()))
                 .directDelivery()
                 .deliveringTo(x -> transport.receive(null, (TransportMessage) x.body()))
                 .build();
@@ -213,7 +213,7 @@ final class HTTPChainChannels {
             this.link = link;
             this.remoteURI = remoteURI;
             this.chain = settings.applyTo(ChainBuilder.overLink(link, CAPABILITIES))
-                    .stage(new CodecStage())
+                    .stage(settings.encoding(new CodecStage()))
                     .deliveringTo(x -> {
                         // Outgoing only: received messages enter the inbound
                         // chain.

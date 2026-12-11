@@ -58,6 +58,10 @@ public class JettyClient implements IPostClient {
                 client = new HttpClient();
             }
             client.start();
+            // The transport codes the bodies itself (HttpCompression), as with
+            // the JDK client: no automatic Accept-Encoding or decoding. Cleared
+            // after start, which installs the default decoders.
+            client.getContentDecoderFactories().clear();
             request = client.POST(remoteUrl);
         } catch (Exception ex) {
             throw new HttpApiImplException("JettyClient: Exception at initAndConnectClient()", ex);
@@ -66,7 +70,7 @@ public class JettyClient implements IPostClient {
 
     @Override
     public void setRequestReferer(String referer) {
-        setRequestHeader("Referer", referer);
+        setRequestHeader(MALHttpHeaders.FROM, referer);
     }
 
     @Override
@@ -76,7 +80,13 @@ public class JettyClient implements IPostClient {
             // the MAL HTTP binding does not define.
             return;
         }
-        request.header(headerName, headerValue);
+        if ("Host".equalsIgnoreCase(headerName)) {
+            // The client sets the Host header from the URL it posts to, with
+            // the port; the value given here carries the host only. The JDK
+            // client ignores a Host header set by the caller in the same way.
+            return;
+        }
+        request.header(headerName, MALHttpHeaders.encodeValue(headerName, headerValue));
     }
 
     @Override
@@ -104,18 +114,12 @@ public class JettyClient implements IPostClient {
 
     @Override
     public String getResponseReferer() {
-        return getResponseHeader("Referer");
+        return getResponseHeader(MALHttpHeaders.FROM);
     }
 
     @Override
     public String getResponseHeader(String headerName) {
-        String headerValue = response.getHeaders().get(headerName);
-        // A header carrying no value is left out by this transport, and older
-        // versions of it sent a placeholder instead. Both mean an empty value.
-        if (MALHttpHeaders.carriesNoValue(headerValue)) {
-            headerValue = "";
-        }
-        return headerValue;
+        return MALHttpHeaders.decodeValue(headerName, response.getHeaders().get(headerName));
     }
 
     @Override

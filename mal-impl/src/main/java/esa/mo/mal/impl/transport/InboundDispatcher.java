@@ -73,6 +73,16 @@ final class InboundDispatcher {
     }
 
     /**
+     * Runs a task on the receiving thread, in order with the messages taken
+     * by {@link #receive}.
+     *
+     * @param task The task.
+     */
+    void run(final Runnable task) {
+        receiver.submit(task);
+    }
+
+    /**
      * Queues a message for dispatch behind the earlier messages of its
      * transaction.
      *

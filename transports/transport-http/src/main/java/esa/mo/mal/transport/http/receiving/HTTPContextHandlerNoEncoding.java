@@ -27,6 +27,7 @@ import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.api.IHttpResponse;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.HttpCompression;
 import java.io.ByteArrayInputStream;
 import java.util.HashMap;
 import java.util.logging.Level;
@@ -45,6 +46,10 @@ public class HTTPContextHandlerNoEncoding implements IContextHandler {
 
     protected final HTTPBinding transport;
     protected byte[] data;
+    /**
+     * True if the request accepts a reply in gzip.
+     */
+    protected boolean acceptsGzip;
 
     /**
      * Constructor.
@@ -64,7 +69,21 @@ public class HTTPContextHandlerNoEncoding implements IContextHandler {
 
     @Override
     public void processRequest(IHttpRequest request) throws HttpApiImplException {
-        data = request.readFullBody();
+        readBody(request);
+    }
+
+    /**
+     * Reads the body of a request, decompressed according to its
+     * {@code Content-Encoding}, and whether it accepts a reply in gzip.
+     *
+     * @param request The request.
+     * @throws HttpApiImplException If the body cannot be read or decoded.
+     */
+    protected void readBody(IHttpRequest request) throws HttpApiImplException {
+        data = HttpCompression.decode(request.getRequestHeader(HttpCompression.CONTENT_ENCODING),
+                request.readFullBody());
+        acceptsGzip = HttpCompression.acceptsGzip(
+                request.getRequestHeader(HttpCompression.ACCEPT_ENCODING));
     }
 
     @Override

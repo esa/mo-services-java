@@ -22,6 +22,7 @@ package esa.mo.mal.transport.spp;
 
 import esa.mo.mal.impl.transport.ChainTransport;
 import java.nio.ByteBuffer;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -85,6 +86,13 @@ final class LoopbackSPPTransport implements SPPLinkLayer {
     }
 
     /**
+     * @return The MAL transport.
+     */
+    ChainTransport chainTransport() {
+        return transport;
+    }
+
+    /**
      * Replaces the link: each packet sent is given to the consumer, which may
      * pass it on with {@link #deliverToDestination}.
      */
@@ -97,16 +105,39 @@ final class LoopbackSPPTransport implements SPPLinkLayer {
     }
 
     /**
-     * Delivers a packet to the transport of its destination APID.
+     * Delivers a packet to the transport of its destination APID: the APID of
+     * a telecommand, and for telemetry the destination APID, in the secondary
+     * header of CCSDS 524.1-B-1, or of the To field, in that of CCSDS
+     * 524.1-W-2.
      */
     static void deliverToDestination(final byte[] packet) {
         final boolean isTC = (packet[0] & 0x10) != 0;
         final int primaryApid = ByteBuffer.wrap(packet).getShort(0) & 0x7FF;
-        final int secondaryApid = ByteBuffer.wrap(packet).getShort(14) & 0x7FF;
-        final LoopbackSPPTransport destination = BY_APID.get(isTC ? primaryApid : secondaryApid);
+        final int destinationApid;
+        try {
+            destinationApid = isTC ? primaryApid : telemetryDestination(packet);
+        } catch (MALException ex) {
+            throw new IllegalStateException("Undecodable packet header", ex);
+        }
+        final LoopbackSPPTransport destination = BY_APID.get(destinationApid);
         if (destination != null && destination.sink != null) {
             destination.sink.onFrame(destination.inboundLink, ByteBuffer.wrap(packet));
         }
+    }
+
+    private static int telemetryDestination(final byte[] packet) throws MALException {
+        if (SPPMessageHeader.versionOf(packet) == SPPMessageHeader.VERSION_524_1_B_1) {
+            return ByteBuffer.wrap(packet).getShort(14) & 0x7FF;
+        }
+        // Any transport decodes the header: they share the header encoding.
+        final Iterator<LoopbackSPPTransport> transports = BY_APID.values().iterator();
+        if (!transports.hasNext()) {
+            throw new MALException("No transport to decode the packet");
+        }
+        final LoopbackSPPTransport any = transports.next();
+        final SPPMessageHeader header = ((SPPBinding) any.transport.getBinding())
+                .decodeHeader(any.qualifier, ByteBuffer.wrap(packet).getShort(0) & 0x7FF, packet);
+        return new SPPURIRepresentationSimple().getApid(header.getTo());
     }
 
     @Override

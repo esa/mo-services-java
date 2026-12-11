@@ -33,9 +33,21 @@ import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
  */
 public enum BodyEncoding {
 
+    /**
+     * The fixed-length binary encoding.
+     */
     FIXED_BINARY(0, "esa.mo.mal.encoder.binary.fixed.FixedBinaryStreamFactory"),
+    /**
+     * The variable-length binary encoding.
+     */
     VARIABLE_BINARY(1, "esa.mo.mal.encoder.binary.variable.VariableBinaryStreamFactory"),
+    /**
+     * The split binary encoding.
+     */
     SPLIT_BINARY(2, "esa.mo.mal.encoder.binary.split.SplitBinaryStreamFactory"),
+    /**
+     * The XML encoding (no CCSDS identifier; the next free value).
+     */
     XML(3, "esa.mo.mal.encoder.xml.XMLStreamFactory");
 
     private final int id;

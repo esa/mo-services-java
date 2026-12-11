@@ -91,6 +91,34 @@ public class ChainSettingsTest {
      * nothing, so existing configurations keep working.
      */
     @Test
+    public void sniffingIsOffByDefaultAndSetGloballyOrPerTransport() throws Exception {
+        final ChainSettings defaults = parse();
+        assertFalse(defaults.sniff());
+        assertEquals(ChainSettings.DEFAULT_SNIFF_BYTES, defaults.sniffBytes());
+
+        final Map<String, String> global = new HashMap<>();
+        global.put(ChainSettings.GLOBAL_PREFIX + ChainSettings.SNIFF, "true");
+        global.put(ChainSettings.GLOBAL_PREFIX + ChainSettings.SNIFF_BYTES, "16");
+        final ChainSettings everywhere = ChainSettings.parse(global, PREFIX);
+        assertTrue(everywhere.sniff());
+        assertEquals(16, everywhere.sniffBytes());
+        assertTrue(everywhere.describe().contains("sniffing on"));
+
+        global.put(PREFIX + ChainSettings.SNIFF, "false");
+        global.put(PREFIX + ChainSettings.SNIFF_BYTES, "0");
+        final ChainSettings overridden = ChainSettings.parse(global, PREFIX);
+        assertFalse("the transport's own setting wins", overridden.sniff());
+        assertEquals(0, overridden.sniffBytes());
+    }
+
+    @Test
+    public void theEncodingStageIsObservedOnlyWithSniffingOn() throws Exception {
+        final IntCodecStage codec = new IntCodecStage();
+        assertTrue(parse().encoding(codec) == codec);
+        assertTrue(parse(ChainSettings.SNIFF, "true").encoding(codec) instanceof TapStage);
+    }
+
+    @Test
     public void theFormerChainSwitchIsIgnored() throws Exception {
         for (final String value : new String[]{"true", "false", "maybe"}) {
             assertEquals(ChainSettings.DEFAULT_ADMISSION_TIMEOUT_MILLIS,
@@ -102,6 +130,7 @@ public class ChainSettingsTest {
     public void invalidValuesNameTheProperty() {
         final String[][] invalid = {{"egresscapacity", "0"}, {"egresscapacity", "many"},
             {"egresscapacity", "3000000000"}, {"egressbytes", "-1"}, {"egressbytes", "4MiB"},
+            {"sniffbytes", "-1"},
             {"admissiontimeout", "soon"}};
         for (final String[] pair : invalid) {
             try {
@@ -215,5 +244,95 @@ public class ChainSettingsTest {
                 }
             }
         }
+    }
+
+    @Test
+    public void reliabilityIsOffByDefaultAndItsSettingsHaveDefaults() throws Exception {
+        final ChainSettings settings = parse();
+        assertFalse(settings.reliability());
+        assertEquals(ChainSettings.DEFAULT_RTO_MILLIS, settings.rtoMillis());
+        assertEquals(ChainSettings.DEFAULT_MAX_ATTEMPTS, settings.maxAttempts());
+        assertEquals(ChainSettings.DEFAULT_BACKOFF, settings.backoff(), 0);
+        assertEquals(ChainSettings.DEFAULT_WINDOW, settings.window());
+        assertEquals(0, settings.ackDelayMillis());
+        assertEquals(ChainSettings.DEFAULT_REORDER_TIMEOUT_MILLIS, settings.reorderTimeoutMillis());
+        // 2000 + 4000 + 8000 + 16000 + 32000 ms.
+        assertEquals(62000, settings.retransmissionSpanMillis());
+    }
+
+    @Test
+    public void withReliabilityTheReorderTimeoutDefaultsToTheRetransmissionSpan() throws Exception {
+        final ChainSettings settings = parse("reliability", "true", "rto", "100",
+                "maxattempts", "3", "backoff", "1.5", "window", "64", "ackdelay", "20");
+        assertTrue(settings.reliability());
+        assertEquals(100, settings.rtoMillis());
+        assertEquals(3, settings.maxAttempts());
+        assertEquals(1.5, settings.backoff(), 0);
+        assertEquals(64, settings.window());
+        assertEquals(20, settings.ackDelayMillis());
+        // 100 + 150 + 225 ms.
+        assertEquals(475, settings.retransmissionSpanMillis());
+        assertEquals(475, settings.reorderTimeoutMillis());
+        assertEquals("a set reorder timeout is kept", 5000,
+                parse("reliability", "true", "reordertimeout", "5000").reorderTimeoutMillis());
+    }
+
+    @Test
+    public void invalidReliabilitySettingsAreRejected() throws Exception {
+        for (final String[] invalid : new String[][]{
+            {"reliability", "yes"}, {"rto", "0"}, {"maxattempts", "-1"}, {"backoff", "0.5"},
+            {"backoff", "x"}, {"window", "65"}, {"window", "0"}, {"ackdelay", "-1"}}) {
+            try {
+                parse(invalid);
+                fail("accepted " + invalid[0] + "=" + invalid[1]);
+            } catch (MALException ex) {
+                assertTrue(ex.getMessage(), ex.getMessage().contains(PREFIX + invalid[0]));
+            }
+        }
+        try {
+            parse("reliability", "true", "reordertimeout", "0");
+            fail("accepted reliability with an indefinite reorder wait");
+        } catch (MALException ex) {
+            assertTrue(ex.getMessage(), ex.getMessage().contains(PREFIX + "reordertimeout"));
+        }
+    }
+
+    @Test
+    public void withReliabilityTheChainsCarryNoOrderingStage() throws Exception {
+        final List<NamedValueList> sent = new CopyOnWriteArrayList<NamedValueList>();
+        final Link link = new Link() {
+            @Override
+            public void send(final ByteBuffer frame) {
+            }
+
+            @Override
+            public void send(final ByteBuffer frame, final Exchange exchange) {
+                sent.add(exchange.supplements());
+            }
+
+            @Override
+            public URI remote() {
+                return new URI("test://peer");
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        final ChainSettings settings = parse("ordering", "true", "reliability", "true");
+        final Chain chain = settings.applyTo(ChainBuilder.overLink(link,
+                CapabilitySet.of(Capability.RELIABLE))).deliveringTo(x -> {
+                }).build();
+        try {
+            final MALMessageHeader header = new MALMessageHeader(new Identifier("a"), null,
+                    new Identifier("b"), null, null, null, 1L, new UShort(1), new UShort(2),
+                    new UShort(3), null, false, new NamedValueList());
+            final Exchange exchange = chain.outbound(header, null);
+            exchange.setBytes(ByteBuffer.wrap(new byte[]{1}));
+            chain.send(exchange, 1000).get(10, TimeUnit.SECONDS);
+        } finally {
+            chain.close();
+        }
+        assertNull("the transport, not the chain, stamps the sequence", OrderSeq.read(sent.get(0)));
     }
 }

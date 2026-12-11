@@ -160,7 +160,8 @@ public class SPPMessage extends TransportMessage {
                                         new InternalException()));
                     }
 
-                    writeSegments(hdrBuf, bodyBuf, adjustedSegmentSize, counter, lowLevelOutputStream);
+                    writeSegments(hdrBuf, sppHeader.segmentCounterOffset(hdrBuf), bodyBuf,
+                            adjustedSegmentSize, counter, lowLevelOutputStream);
                 }
             } else {
                 hdrBaos.reset();
@@ -187,8 +188,8 @@ public class SPPMessage extends TransportMessage {
      * segment index; the counter, if any, is advanced past them. Call with the
      * counter's lock held, so that no other message takes a count in between.
      *
-     * @param hdrBuf The encoded segmented header (sequence flags first);
-     * modified.
+     * @param hdrBuf The encoded segmented header (sequence flags first), in
+     * the layout of CCSDS 524.1-B-1; modified.
      * @param bodyBuf The encoded body.
      * @param adjustedSegmentSize The body octets per segment.
      * @param counter The source sequence counter, or null.
@@ -198,10 +199,30 @@ public class SPPMessage extends TransportMessage {
     static void writeSegments(final byte[] hdrBuf, final byte[] bodyBuf,
             final int adjustedSegmentSize, final SPPSourceSequenceCounter counter,
             final OutputStream out) throws IOException {
+        writeSegments(hdrBuf, SPPMessageHeader.segmentCounterOffsetB1(hdrBuf), bodyBuf,
+                adjustedSegmentSize, counter, out);
+    }
+
+    /**
+     * Writes a message as segments, as {@link #writeSegments(byte[], byte[],
+     * int, SPPSourceSequenceCounter, OutputStream)} does, for a header in
+     * either layout.
+     *
+     * @param hdrBuf The encoded segmented header (sequence flags first);
+     * modified.
+     * @param segmentCounterOffset The offset of the Segment Counter in the
+     * header.
+     * @param bodyBuf The encoded body.
+     * @param adjustedSegmentSize The body octets per segment.
+     * @param counter The source sequence counter, or null.
+     * @param out The stream to write the segments to.
+     * @throws IOException If the stream fails.
+     */
+    static void writeSegments(final byte[] hdrBuf, final int segmentCounterOffset,
+            final byte[] bodyBuf, final int adjustedSegmentSize,
+            final SPPSourceSequenceCounter counter, final OutputStream out) throws IOException {
         final ByteBuffer hdrBytes = ByteBuffer.wrap(hdrBuf);
         final int firstSsc = hdrBytes.getShort(2) & 0x3FFF;
-        int extra = (hdrBuf[26] & 0x80) != 0 ? 1 : 0;
-        extra += (hdrBuf[26] & 0x40) != 0 ? 1 : 0;
         int index = 0;
         int count = 0;
 
@@ -223,7 +244,7 @@ public class SPPMessage extends TransportMessage {
             final int ssc = (firstSsc + count) & 0x3FFF;
             hdrBytes.putShort(2, (short) (flags << 8 | ssc));
             hdrBytes.putShort(4, (short) (packetSize + hdrBuf.length - 7));
-            hdrBytes.putInt(27 + extra, count);
+            hdrBytes.putInt(segmentCounterOffset, count);
 
             LOGGER.log(Level.FINE, "Segment: {0} : {1} : {2} : {3} : {4}", new Object[]{
                 flags, packetSize + hdrBuf.length - 7, count, ssc, index

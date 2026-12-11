@@ -23,6 +23,7 @@ package esa.mo.mal.transport.http.sending;
 import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.HttpCompression;
 import java.io.IOException;
 import org.ccsds.moims.mo.mal.transport.MALMessage;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
@@ -91,7 +92,7 @@ public abstract class HTTPMessageSender {
         IPostClient client = createPostClient();
         client.initAndConnectClient(remoteUrl, transport.useHttps(),
                 transport.getKeystoreFilename(), transport.getKeystorePassword());
-        return client;
+        return HttpCompression.client(client, transport.compressionLevel());
     }
 
     /**

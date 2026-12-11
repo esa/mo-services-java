@@ -20,10 +20,11 @@
  */
 package esa.mo.mal.transport.http.receiving;
 
+import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpResponse;
-import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.HttpCompression;
 
 /**
  * Extension of HTTPContextHandlerNoResponse. Additionally adds support for the
@@ -53,8 +54,14 @@ public class HTTPContextHandlerRequestResponse extends HTTPContextHandlerNoRespo
         if (HTTPBinding.messageHasEmtpyHttpResponse(malMessageHeader)) {
             super.processResponse(response);
         } else {
+            // The reply is compressed if the request accepts it and the
+            // transport compresses.
+            final boolean compress = acceptsGzip
+                    && transport.compressionLevel() != HttpCompression.NO_COMPRESSION;
             transport.storeOpenHttpResponse(malMessageHeader.getTo().getValue(),
-                    malMessageHeader.getTransactionId(), response);
+                    malMessageHeader.getTransactionId(), compress
+                    ? HttpCompression.compressing(response, transport.compressionLevel())
+                    : response);
         }
     }
 }

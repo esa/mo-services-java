@@ -23,7 +23,9 @@ package esa.mo.mal.transport.spp;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -68,7 +70,8 @@ import org.junit.Test;
 /**
  * MAL messages end to end over two SPP transports joined in memory: a request
  * and its response, unsegmented and segmented, in order and with the packets
- * of a message reordered; the result timeout and endpoint supplements.
+ * of a message reordered, with either secondary header; the result timeout and
+ * endpoint supplements.
  */
 public class SPPTransportRoundTripTest {
 
@@ -211,9 +214,60 @@ public class SPPTransportRoundTripTest {
     public void segmentedMessagesSurviveReorderedPackets() throws Exception {
         final LoopbackSPPTransport consumer = transport(101, Collections.emptyMap());
         final LoopbackSPPTransport provider = transport(201, Collections.emptyMap());
-        // Holds the packets of a segmented message and delivers them reversed
-        // once the last arrives.
-        for (final LoopbackSPPTransport transport : new LoopbackSPPTransport[]{consumer, provider}) {
+        reverseSegments(consumer, provider);
+        roundTrip(consumer, provider, new int[]{5000, 20, 3000});
+    }
+
+    @Test
+    public void orderingAndReliabilityRequireTheSecondaryHeaderOfTheDraft() throws Exception {
+        int apid = 108;
+        for (final String setting : new String[]{ChainSettings.ORDERING,
+            ChainSettings.RELIABILITY}) {
+            try {
+                transport(apid++, Collections.singletonMap(
+                        SPPBinding.CHAIN_PROPERTY_PREFIX + setting, "true"));
+                fail(setting + " is accepted with the header of CCSDS 524.1-B-1");
+            } catch (MALException ex) {
+                assertTrue(ex.getMessage(), ex.getMessage().contains("supplements"));
+                assertTrue(ex.getMessage(),
+                        ex.getMessage().contains(SPPBinding.SECONDARY_HEADER_VERSION_PROPERTY));
+            }
+            final Map<String, String> draft = draftHeader();
+            draft.put(SPPBinding.CHAIN_PROPERTY_PREFIX + setting, "true");
+            transport(apid++, draft);
+        }
+    }
+
+    private static Map<String, String> draftHeader() {
+        final Map<String, String> properties = new HashMap<>();
+        properties.put(SPPBinding.SECONDARY_HEADER_VERSION_PROPERTY,
+                Integer.toString(SPPMessageHeader.VERSION_524_1_W_2));
+        return properties;
+    }
+
+    @Test(timeout = 60000)
+    public void unsegmentedAndSegmentedMessagesMakeTheRoundTripWithTheDraftHeader()
+            throws Exception {
+        final LoopbackSPPTransport consumer = transport(120, draftHeader());
+        final LoopbackSPPTransport provider = transport(220, draftHeader());
+        roundTrip(consumer, provider, new int[]{10, 400, 600, 5000, 70000, 3});
+        assertTrue("large messages were segmented", consumer.packetsSent() > 6);
+    }
+
+    @Test(timeout = 60000)
+    public void segmentedMessagesWithTheDraftHeaderSurviveReorderedPackets() throws Exception {
+        final LoopbackSPPTransport consumer = transport(121, draftHeader());
+        final LoopbackSPPTransport provider = transport(221, draftHeader());
+        reverseSegments(consumer, provider);
+        roundTrip(consumer, provider, new int[]{5000, 20, 3000});
+    }
+
+    /**
+     * Holds the packets of a segmented message and delivers them reversed once
+     * the last arrives.
+     */
+    private static void reverseSegments(final LoopbackSPPTransport... ends) {
+        for (final LoopbackSPPTransport transport : ends) {
             final List<byte[]> held = new ArrayList<>();
             transport.setLink(packet -> {
                 final int flags = (packet[2] & 0xC0) >> 6;
@@ -233,7 +287,6 @@ public class SPPTransportRoundTripTest {
                 }
             });
         }
-        roundTrip(consumer, provider, new int[]{5000, 20, 3000});
     }
 
     @Test(timeout = 60000)

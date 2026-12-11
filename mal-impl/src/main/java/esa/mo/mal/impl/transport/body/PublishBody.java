@@ -33,8 +33,17 @@ import org.ccsds.moims.mo.mal.transport.MALPublishBody;
 public class PublishBody extends LazyMessageBody implements MALPublishBody {
 
     private static final long serialVersionUID = 222222222222227L;
+    /**
+     * The index of the first update among the message parts.
+     */
     private final int offset;
+    /**
+     * The update header, once decoded.
+     */
     private UpdateHeader header = null;
+    /**
+     * The update values, once decoded.
+     */
     private Object[] updateObjects = null;
 
     /**

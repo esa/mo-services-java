@@ -4,6 +4,25 @@ ESA CCSDS MO services - Release Notes
 These Release Notes include a short summary of the updates done for each version.
 The different versions and respective updates are the following:
 
+### Version 16.0 (not yet released)
+* Replaces the transport layer with transport chains and removes the transport-generic library
+* Replaces the transport base classes with a single ChainTransport assembled from a binding per protocol (the transport factories, their properties and the wire format are unchanged)
+* Removes Transport, TCPIPTransport, RMITransport, ZMTPTransport, HTTPTransport, SPPBaseTransport, FileTransport, TCPIPEndpoint, ZMTPEndpoint and SPPEndpoint (a custom transport now supplies a TransportBinding)
+* Adds priority scheduling of outgoing messages, so that bulk traffic no longer delays urgent messages
+* Adds optional ordering and guaranteed delivery of messages (off by default, and both ends must enable them)
+* Adds optional compression to the TCP/IP transport (deflate) and to the HTTP transport (gzip)
+* Adds optional sniffing of the messages and frames that the transports send and receive
+* Adds experimental support in the SPP transport for the secondary header of the CCSDS 524.1-W-2 draft, which carries the MAL header supplements
+* Fixes the SPP transport decoding received bodies from the start of the packet and never reassembling segmented messages
+* Fixes the ZMTP transport failing to start when its randomly chosen port was in use
+* Fixes request and reply over the Jetty HTTP server and client, and removes the jetty-continuation dependency
+* Removes the 10 ms delay after each HTTP request
+* Rebuilds the file transport and returns it to the build (its line encoding is removed)
+* Fixes a supplement written for one message changing the other messages of the same endpoint
+* Fixes a peer's newer connection being dropped when its older connection closes
+* Removes the compiler warnings of the main build (COMService is no longer deprecated)
+* Moves the transport tests to the new transport testbed, which can inject link faults (lost, duplicated and reordered frames, link outages)
+
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI
 * Removes the unsafe object serialization helpers from HelperAttributes

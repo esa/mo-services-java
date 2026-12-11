@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.InternalException;
 import org.ccsds.moims.mo.mal.MALException;
+import org.ccsds.moims.mo.mal.MOErrorException;
 import org.ccsds.moims.mo.mal.structures.*;
 import org.ccsds.moims.mo.mal.transport.*;
 
@@ -34,7 +35,7 @@ import org.ccsds.moims.mo.mal.transport.*;
  */
 public final class Endpoint implements MALEndpoint {
 
-    private final TransportContext transport;
+    private final ChainTransport transport;
     private final MessageFactory messages;
     private final String localName;
     private final String routingName;
@@ -53,7 +54,7 @@ public final class Endpoint implements MALEndpoint {
      * @param supplements Endpoint supplements.
      * @param messages Creates the messages the endpoint sends.
      */
-    Endpoint(final TransportContext transport, final String localName,
+    Endpoint(final ChainTransport transport, final String localName,
             final String routingName, final String uri, final NamedValueList supplements,
             final MessageFactory messages) {
         this.transport = transport;
@@ -69,6 +70,7 @@ public final class Endpoint implements MALEndpoint {
         ChainTransport.LOGGER.log(Level.FINE,
                 "Endpoint ({0}) Activating message delivery", localName);
         active = true;
+        transport.getBinding().deliveryStarted();
     }
 
     @Override
@@ -192,6 +194,23 @@ public final class Endpoint implements MALEndpoint {
         }
     }
 
+    /**
+     * Reports to the listener that a message sent from this endpoint was not
+     * delivered, after its send returned.
+     *
+     * @param header The header of the message.
+     * @param error The error.
+     */
+    void transmitError(final MALMessageHeader header, final MOErrorException error) {
+        final MALMessageListener listener = this.messageListener;
+        if (listener != null) {
+            listener.onTransmitError(this, header, error, null);
+        }
+    }
+
+    /**
+     * @return The supplements added to every message of this endpoint.
+     */
     public NamedValueList getEndpointSupplements() {
         return endpointSupplements;
     }

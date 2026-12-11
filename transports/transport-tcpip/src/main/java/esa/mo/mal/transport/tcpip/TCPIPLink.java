@@ -29,6 +29,10 @@ import java.io.IOException;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.Deflater;
+import java.util.zip.DeflaterOutputStream;
+import java.util.zip.Inflater;
+import java.util.zip.InflaterInputStream;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
@@ -56,17 +60,47 @@ import org.ccsds.moims.mo.mal.transport.chain.Link;
  * messages work; an optional maximum closes the connection on anything larger.
  *
  * <p>
+ * <b>Compression.</b> A link created with a compression level compresses what
+ * it sends: it writes {@link #COMPRESSED_STREAM} (the octets
+ * {@code 00 00 00 01}, a length that no frame can have), then a zlib stream
+ * (RFC 1950) of its frames, flushed (Z_SYNC_FLUSH) after each frame so that the
+ * peer can read the frame at once while the compression history carries
+ * across frames. On the way in, a stream that starts with
+ * {@link #COMPRESSED_STREAM} is decompressed; any other stream is read as is.
+ * Each direction of a connection is compressed or not independently. A peer
+ * that does not support compression rejects the marker as an invalid frame
+ * length and closes the connection.
+ *
+ * <p>
  * {@link #send} is thread-safe (writes are serialised, so two frames never
  * interleave); in a {@code Chain} the egress writer is its only caller anyway.
  */
 final class TCPIPLink implements Link {
 
     static final int LENGTH_FIELD_BYTES = 4;
+    /**
+     * The first four octets of a compressed stream, read as a length: below
+     * {@link #LENGTH_FIELD_BYTES}, so no uncompressed stream starts with them.
+     */
+    static final int COMPRESSED_STREAM = 1;
+    /**
+     * The level of a link that does not compress.
+     */
+    static final int NO_COMPRESSION = -1;
+    private static final int COMPRESSION_BUFFER_BYTES = 8192;
     private static final Logger LOGGER = Logger.getLogger(TCPIPLink.class.getName());
 
     private final Socket socket;
     private final DataOutputStream out;
-    private final DataInputStream in;
+    private final BufferedInputStream bufferedIn;
+    private final Deflater deflater;
+    /**
+     * The stream frames are read from; read and replaced by the reader thread
+     * only.
+     */
+    private DataInputStream in;
+    private Inflater inflater;
+    private boolean firstRead = true;
     private final URI remote;
     private final URI local;
     private final String localHostAddress;
@@ -77,11 +111,35 @@ final class TCPIPLink implements Link {
 
     TCPIPLink(final Socket socket, final int maxFrameBytes, final TCPIPLinkDriver driver)
             throws IOException {
+        this(socket, maxFrameBytes, NO_COMPRESSION, driver);
+    }
+
+    /**
+     * @param socket The connected socket.
+     * @param maxFrameBytes The largest frame accepted from the peer.
+     * @param compressionLevel The level (1 to 9) at which the frames sent are
+     * compressed, or {@link #NO_COMPRESSION}.
+     * @param driver The driver of the link.
+     * @throws IOException If the socket's streams cannot be opened.
+     */
+    TCPIPLink(final Socket socket, final int maxFrameBytes, final int compressionLevel,
+            final TCPIPLinkDriver driver) throws IOException {
         this.socket = socket;
         this.maxFrameBytes = maxFrameBytes;
         this.driver = driver;
-        this.out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
-        this.in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
+        final BufferedOutputStream bufferedOut = new BufferedOutputStream(socket.getOutputStream());
+        if (compressionLevel == NO_COMPRESSION) {
+            this.deflater = null;
+            this.out = new DataOutputStream(bufferedOut);
+        } else {
+            // Sent with the first frame.
+            new DataOutputStream(bufferedOut).writeInt(COMPRESSED_STREAM);
+            this.deflater = new Deflater(compressionLevel);
+            this.out = new DataOutputStream(new DeflaterOutputStream(bufferedOut, deflater,
+                    COMPRESSION_BUFFER_BYTES, true));
+        }
+        this.bufferedIn = new BufferedInputStream(socket.getInputStream());
+        this.in = new DataInputStream(bufferedIn);
         this.remote = new URI(TCPIPLinkDriver.SCHEME + socket.getInetAddress().getHostAddress()
                 + ":" + socket.getPort());
         // Resolved once: the socket's address getters take its internal state
@@ -156,6 +214,12 @@ final class TCPIPLink implements Link {
             } catch (IOException ex) {
                 LOGGER.log(Level.FINE, "Error closing TCP link to " + remote, ex);
             }
+            if (deflater != null) {
+                // After any write in progress, which the closed socket ends.
+                synchronized (writeLock) {
+                    deflater.end();
+                }
+            }
             driver.linkClosed(this);
         }
     }
@@ -187,6 +251,9 @@ final class TCPIPLink implements Link {
             }
         } finally {
             close();
+            if (inflater != null) {
+                inflater.end();
+            }
         }
     }
 
@@ -197,12 +264,20 @@ final class TCPIPLink implements Link {
      * invalid length field.
      */
     private ByteBuffer readFrame() throws IOException {
-        final int length;
-        try {
-            length = in.readInt();
-        } catch (EOFException ex) {
+        Integer read = readLength();
+        if (firstRead) {
+            firstRead = false;
+            if (read != null && read == COMPRESSED_STREAM) {
+                inflater = new Inflater();
+                in = new DataInputStream(new InflaterInputStream(bufferedIn, inflater,
+                        COMPRESSION_BUFFER_BYTES));
+                read = readLength();
+            }
+        }
+        if (read == null) {
             return null;
         }
+        final int length = read;
         if (length < LENGTH_FIELD_BYTES || length > maxFrameBytes) {
             throw new IOException("Invalid frame length " + length + " from " + remote
                     + " (allowed " + LENGTH_FIELD_BYTES + ".." + maxFrameBytes + ")");
@@ -214,5 +289,17 @@ final class TCPIPLink implements Link {
         data[3] = (byte) length;
         in.readFully(data, LENGTH_FIELD_BYTES, length - LENGTH_FIELD_BYTES);
         return ByteBuffer.wrap(data);
+    }
+
+    /**
+     * @return The next length field, or null at a clean end of stream.
+     * @throws IOException On a read error.
+     */
+    private Integer readLength() throws IOException {
+        try {
+            return in.readInt();
+        } catch (EOFException ex) {
+            return null;
+        }
     }
 }

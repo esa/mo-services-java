@@ -26,6 +26,7 @@ import esa.mo.mal.encoder.binary.variable.VariableBinaryDecoder;
 import esa.mo.mal.encoder.binary.variable.VariableBinaryEncoder;
 import static esa.mo.mal.transport.spp.SPPBinding.LOGGER;
 import java.io.ByteArrayInputStream;
+import java.nio.ByteBuffer;
 import java.util.Date;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.MALDecoder;
@@ -44,8 +45,42 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
 /**
  * An implementation of the message header interface for SPP.
+ *
+ * <p>
+ * Two secondary header layouts are supported, identified on the wire by the
+ * Version Number in the first three bits of the secondary header:
+ * <ul>
+ * <li>{@link #VERSION_524_1_B_1} ('000'), CCSDS 524.1-B-1: the default for
+ * sending. It has no field for the MAL header supplements, which are not
+ * sent.</li>
+ * <li>{@link #VERSION_524_1_W_2} ('001'), CCSDS 524.1-W-2 (draft 0.1):
+ * carries the supplements. Its fields are encoded as in {@link SPPDraftEncoding}
+ * (VARINT_SUPPORTED false, no Identifier dictionary). The From and To fields
+ * are always sent; on receipt, a field left out is deduced from the APID and
+ * Packet Type for the end that the APID identifies (the source of
+ * telemetry, the destination of a telecommand), and is null for the other
+ * end. The timestamp is always present; a header without one is sent with the
+ * time of encoding.</li>
+ * </ul>
+ * A received packet is decoded in the layout its Version Number identifies.
  */
 public class SPPMessageHeader extends MALMessageHeader {
+
+    /**
+     * The Version Number of the secondary header of CCSDS 524.1-B-1.
+     */
+    public static final int VERSION_524_1_B_1 = 0;
+    /**
+     * The Version Number of the secondary header of CCSDS 524.1-W-2 (draft
+     * 0.1), which carries the MAL header supplements.
+     */
+    public static final int VERSION_524_1_W_2 = 1;
+    private static final int DRAFT_IS_ERROR_FLAG = 0x80;
+    private static final int DRAFT_FROM_FLAG = 0x40;
+    private static final int DRAFT_TO_FLAG = 0x20;
+    private static final int DRAFT_SUPPLEMENTS_FLAG = 0x10;
+    private static final int DRAFT_AUTHENTICATION_ID_FLAG = 0x08;
+    private static final int UNSEGMENTED = 0xC000;
 
     private final Boolean forceTC;
     private final int primaryApidQualifier;
@@ -57,6 +92,12 @@ public class SPPMessageHeader extends MALMessageHeader {
     private int segmentFlags = 0x0000C000;
     private long segmentCounter = 0;
     private boolean takeSourceSequenceCount = true;
+    private int version = VERSION_524_1_B_1;
+    /**
+     * The octets after the segment counter in the last encoding in the
+     * layout of CCSDS 524.1-W-2.
+     */
+    private int encodedTailLength;
 
     /**
      * Constructor.
@@ -127,8 +168,29 @@ public class SPPMessageHeader extends MALMessageHeader {
         this.ssCounter = ssCounter;
     }
 
+    /**
+     * @return The Version Number of the secondary header layout:
+     * {@link #VERSION_524_1_B_1} or {@link #VERSION_524_1_W_2}.
+     */
+    public int getVersion() {
+        return version;
+    }
+
+    /**
+     * Sets the secondary header layout in which the header is encoded.
+     *
+     * @param version {@link #VERSION_524_1_B_1} or {@link #VERSION_524_1_W_2}.
+     */
+    void setVersion(final int version) {
+        this.version = version;
+    }
+
     @Override
     public void encode(final MALEncoder encoder) throws MALException {
+        if (version == VERSION_524_1_W_2) {
+            encodeDraft(encoder);
+            return;
+        }
         short pktType = getPacketType();
         short primaryApid;
         int secondaryApidQualifier;
@@ -146,15 +208,7 @@ public class SPPMessageHeader extends MALMessageHeader {
             secondaryApid = uriRepresentation.getApid(from);
         }
 
-        // CCSDS packet header
-        encoder.encodeUShort(new UShort(pktType | 0x00000800 | primaryApid));
-        int lssc = 0;
-        if (null != ssCounter && takeSourceSequenceCount) {
-            lssc = ssCounter.getNextSourceSequenceCount();
-            ssc = (short) lssc;
-        }
-        encoder.encodeUShort(new UShort(segmentFlags | lssc));
-        encoder.encodeUShort(new UShort(0));
+        encodePrimaryHeader(encoder, pktType, primaryApid);
 
         // MAL SPP Header
         encoder.encodeUOctet(new UOctet(getSDUType(interactionType, interactionStage)));
@@ -187,7 +241,6 @@ public class SPPMessageHeader extends MALMessageHeader {
         // nasty hack for now
         MALEncoder usurperEncoder = encoder;
         if (!configuration.isFixedBody()) {
-            System.out.println("Encoding with variable");
             FixedBinaryEncoder fixedEncoder = (FixedBinaryEncoder) encoder;
             usurperEncoder = new VariableBinaryEncoder(fixedEncoder.getStreamHolder().getOutputStream(),
                     fixedEncoder.getTimeHandler());
@@ -218,6 +271,143 @@ public class SPPMessageHeader extends MALMessageHeader {
         if (configuration.isAuth()) {
             usurperEncoder.encodeBlob(authenticationId);
         }
+    }
+
+    /**
+     * Encodes the CCSDS primary header, taking the source sequence count.
+     */
+    private void encodePrimaryHeader(final MALEncoder encoder, final short pktType,
+            final short primaryApid) throws MALException {
+        encoder.encodeUShort(new UShort(pktType | 0x00000800 | primaryApid));
+        int lssc = 0;
+        if (null != ssCounter && takeSourceSequenceCount) {
+            lssc = ssCounter.getNextSourceSequenceCount();
+            ssc = (short) lssc;
+        }
+        encoder.encodeUShort(new UShort(segmentFlags | lssc));
+        encoder.encodeUShort(new UShort(0));
+    }
+
+    /**
+     * Encodes the header in the layout of CCSDS 524.1-W-2: the primary header,
+     * then Version Number and SDU Type, Service Area, Service, Operation, Area
+     * Version, Transaction Id, the flags octet (Is Error Message, From Flag, To
+     * Flag, Supplements Flag, Authentication Id Flag, three spare bits),
+     * Timestamp, Segment Counter (if segmented), From, To, Supplements and
+     * Authentication Id (each if flagged).
+     */
+    private void encodeDraft(final MALEncoder encoder) throws MALException {
+        final short pktType = getPacketType();
+        encodePrimaryHeader(encoder, pktType,
+                uriRepresentation.getApid((pktType == 0) ? from : to));
+
+        final SPPDraftEncoding.Writer out = new SPPDraftEncoding.Writer(encoder);
+        out.u8((VERSION_524_1_W_2 << 5) | getSDUType(interactionType, interactionStage));
+        out.u16(serviceArea.getValue());
+        out.u16(service.getValue());
+        out.u16(operation.getValue());
+        out.u8(areaVersion.getValue());
+        out.u64((transactionId != null) ? transactionId : 0L);
+
+        final boolean hasSupplements = (supplements != null) && !supplements.isEmpty();
+        final boolean hasAuthenticationId = (authenticationId != null)
+                && (authenticationId.getLength() > 0);
+        int flags = Boolean.TRUE.equals(isErrorMessage) ? DRAFT_IS_ERROR_FLAG : 0;
+        flags |= (from != null) ? DRAFT_FROM_FLAG : 0;
+        flags |= (to != null) ? DRAFT_TO_FLAG : 0;
+        flags |= hasSupplements ? DRAFT_SUPPLEMENTS_FLAG : 0;
+        flags |= hasAuthenticationId ? DRAFT_AUTHENTICATION_ID_FLAG : 0;
+        out.u8(flags);
+
+        encoder.encodeTime((timestamp != null) ? timestamp : Time.now());
+        if (UNSEGMENTED != segmentFlags) {
+            out.u32(segmentCounter);
+        }
+
+        final int beforeTail = out.count();
+        if (from != null) {
+            out.identifier(from);
+        }
+        if (to != null) {
+            out.identifier(to);
+        }
+        if (hasSupplements) {
+            out.supplements(supplements);
+        }
+        if (hasAuthenticationId) {
+            out.blob(authenticationId);
+        }
+        encodedTailLength = out.count() - beforeTail;
+    }
+
+    /**
+     * Returns the offset of the Segment Counter in an encoding of this header,
+     * the last one made.
+     *
+     * @param encoded The encoded segmented header.
+     * @return The offset of the Segment Counter.
+     */
+    int segmentCounterOffset(final byte[] encoded) {
+        if (version == VERSION_524_1_W_2) {
+            return encoded.length - encodedTailLength - 4;
+        }
+        return segmentCounterOffsetB1(encoded);
+    }
+
+    /**
+     * Returns the offset of the Segment Counter of a segmented Space Packet in
+     * the layout of CCSDS 524.1-B-1: after the flags octet and the source and
+     * destination identifiers that it announces.
+     *
+     * @param packet The packet.
+     * @return The offset of the Segment Counter.
+     */
+    static int segmentCounterOffsetB1(final byte[] packet) {
+        int extra = (packet[26] & 0x80) != 0 ? 1 : 0;
+        extra += (packet[26] & 0x40) != 0 ? 1 : 0;
+        return 27 + extra;
+    }
+
+    /**
+     * Returns the Version Number of the secondary header of a Space Packet.
+     *
+     * @param packet The packet.
+     * @return The Version Number.
+     * @throws MALException If the packet is too short to have one.
+     */
+    static int versionOf(final byte[] packet) throws MALException {
+        if (packet.length < 7) {
+            throw new MALException("The Space Packet of " + packet.length
+                    + " octets has no secondary header");
+        }
+        return (packet[6] >> 5) & 0x7;
+    }
+
+    /**
+     * Returns the Transaction Id of a Space Packet, which has a fixed offset in
+     * either layout.
+     *
+     * @param packet The packet.
+     * @return The Transaction Id.
+     * @throws MALException If the packet is too short, or its layout unknown.
+     */
+    static long transactionIdOf(final byte[] packet) throws MALException {
+        final int offset;
+        switch (versionOf(packet)) {
+            case VERSION_524_1_B_1:
+                offset = 18;
+                break;
+            case VERSION_524_1_W_2:
+                offset = 14;
+                break;
+            default:
+                throw new MALException("Unsupported secondary header Version Number: "
+                        + versionOf(packet));
+        }
+        if (packet.length < offset + 8) {
+            throw new MALException("Truncated secondary header");
+        }
+        return ByteBuffer.wrap(packet).getLong(offset);
     }
 
     /**
@@ -289,6 +479,14 @@ public class SPPMessageHeader extends MALMessageHeader {
 
         // MAL SPP Header
         short sduType = decoder.decodeUOctet().getValue();
+        final int headerVersion = (sduType >> 5) & 0x7;
+        if (headerVersion == VERSION_524_1_W_2) {
+            return decodeDraft(decoder, ccsdsHdrPt1, (short) (sduType & 0x1F));
+        }
+        if (headerVersion != VERSION_524_1_B_1) {
+            throw new MALException("Unsupported secondary header Version Number: " + headerVersion);
+        }
+        version = VERSION_524_1_B_1;
         serviceArea = decoder.decodeUShort();
         service = decoder.decodeUShort();
         operation = decoder.decodeUShort();
@@ -387,6 +585,49 @@ public class SPPMessageHeader extends MALMessageHeader {
         interactionStage = getInteractionStage(sduType);
         isErrorMessage = 0 != (moHdrPt1 & 0x8000);
 
+        return this;
+    }
+
+    /**
+     * Decodes the secondary header in the layout of CCSDS 524.1-W-2, after its
+     * first octet.
+     *
+     * @param decoder The decoder.
+     * @param ccsdsHdrPt1 The first two octets of the primary header.
+     * @param sduType The SDU Type.
+     * @return This header.
+     * @throws MALException If the header cannot be decoded.
+     */
+    private SPPMessageHeader decodeDraft(final MALDecoder decoder, final int ccsdsHdrPt1,
+            final short sduType) throws MALException {
+        version = VERSION_524_1_W_2;
+        final SPPDraftEncoding.Reader in = new SPPDraftEncoding.Reader(decoder);
+        serviceArea = new UShort(in.u16());
+        service = new UShort(in.u16());
+        operation = new UShort(in.u16());
+        areaVersion = new UOctet((short) in.u8());
+        transactionId = in.u64();
+        final int flags = in.u8();
+        timestamp = decoder.decodeTime();
+        if (UNSEGMENTED != segmentFlags) {
+            segmentCounter = in.u32();
+        }
+
+        // The APID identifies the source of telemetry and the destination of
+        // a telecommand.
+        final boolean isTC = 0 != (0x00001000 & ccsdsHdrPt1);
+        final Identifier deduced = uriRepresentation.getURI(primaryApidQualifier,
+                (short) (ccsdsHdrPt1 & 0x7FF), null);
+        from = (0 != (flags & DRAFT_FROM_FLAG)) ? in.identifier() : (isTC ? null : deduced);
+        to = (0 != (flags & DRAFT_TO_FLAG)) ? in.identifier() : (isTC ? deduced : null);
+        supplements = (0 != (flags & DRAFT_SUPPLEMENTS_FLAG))
+                ? in.supplements() : new NamedValueList();
+        authenticationId = (0 != (flags & DRAFT_AUTHENTICATION_ID_FLAG))
+                ? in.blob() : new Blob(new byte[0]);
+
+        interactionType = getInteractionType(sduType);
+        interactionStage = getInteractionStage(sduType);
+        isErrorMessage = 0 != (flags & DRAFT_IS_ERROR_FLAG);
         return this;
     }
 

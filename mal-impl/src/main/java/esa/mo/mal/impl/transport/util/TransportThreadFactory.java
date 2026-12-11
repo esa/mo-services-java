@@ -52,6 +52,9 @@ public class TransportThreadFactory implements ThreadFactory {
     private final ThreadGroup group;
     private final String namePrefix;
 
+    /**
+     * @param prefix The prefix of the names of the threads created.
+     */
     public TransportThreadFactory(String prefix) {
         // The Security Manager, which could name another group, is deprecated
         // for removal and disabled on current Java versions.
@@ -72,6 +75,15 @@ public class TransportThreadFactory implements ThreadFactory {
         return t;
     }
 
+    /**
+     * Creates the pool that dispatches received messages, sized by the
+     * properties {@value #INPUT_PROCESSORS_PROPERTY} (default 100),
+     * {@value #MIN_INPUT_PROCESSORS_PROPERTY} and
+     * {@value #IDLE_INPUT_PROCESSORS_PROPERTY}.
+     *
+     * @param properties The transport's properties; may be null.
+     * @return The pool.
+     */
     public static ExecutorService createDispatcherExecutor(final java.util.Map properties) {
         boolean needsTuning = false;
         int nThreads = 100;

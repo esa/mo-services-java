@@ -34,6 +34,12 @@ import org.ccsds.moims.mo.mal.MALException;
 public class EndpointRegistry {
 
     /**
+     * Creates an empty registry.
+     */
+    public EndpointRegistry() {
+    }
+
+    /**
      * Map of string MAL names to endpoints.
      */
     private final Map<String, Endpoint> endpointMalMap = new HashMap<>();

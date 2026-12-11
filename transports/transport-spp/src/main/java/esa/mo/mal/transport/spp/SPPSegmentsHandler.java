@@ -51,10 +51,25 @@ public class SPPSegmentsHandler {
 
     private final HashMap<Long, SPPSegmentsAssembler> segmentsAssemblerMap = new HashMap<>();
     private final SPPSegmentsAssembler.HeaderLength headerLength;
+    private final SegmentIndex segmentIndex;
     private final long timeoutNanos;
 
     /**
-     * Constructor.
+     * Returns the Segment Counter of a segmented Space Packet.
+     */
+    @FunctionalInterface
+    interface SegmentIndex {
+
+        /**
+         * @param packet The Space Packet.
+         * @return Its Segment Counter.
+         * @throws MALException If the header cannot be decoded.
+         */
+        long of(byte[] packet) throws MALException;
+    }
+
+    /**
+     * Constructor, for segments in the layout of CCSDS 524.1-B-1.
      *
      * @param headerLength The length of the headers of a segment.
      * @param timeoutNanos The age after which an incomplete message is
@@ -62,7 +77,23 @@ public class SPPSegmentsHandler {
      */
     SPPSegmentsHandler(final SPPSegmentsAssembler.HeaderLength headerLength,
             final long timeoutNanos) {
+        this(headerLength, packet -> ByteBuffer.wrap(packet)
+                .getInt(SPPMessageHeader.segmentCounterOffsetB1(packet)) & 0xFFFFFFFFL,
+                timeoutNanos);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param headerLength The length of the headers of a segment.
+     * @param segmentIndex The Segment Counter of a segment.
+     * @param timeoutNanos The age after which an incomplete message is
+     * discarded, in nanoseconds; zero or less never discards one.
+     */
+    SPPSegmentsHandler(final SPPSegmentsAssembler.HeaderLength headerLength,
+            final SegmentIndex segmentIndex, final long timeoutNanos) {
         this.headerLength = headerLength;
+        this.segmentIndex = segmentIndex;
         this.timeoutNanos = timeoutNanos;
     }
 
@@ -75,9 +106,13 @@ public class SPPSegmentsHandler {
         // Mask to remove the sequence Flags
         final long localSSC = buffer.getShort(2) & 0x3FFF;
 
-        int extra = (packet[26] & 0x80) != 0 ? 1 : 0; // Flags
-        extra += (packet[26] & 0x40) != 0 ? 1 : 0; // Flags
-        final long segmentIndex = buffer.getInt(27 + extra) & 0xFFFFFFFFL;
+        final long segmentIndex;
+        try {
+            segmentIndex = this.segmentIndex.of(packet);
+        } catch (MALException | RuntimeException ex) {
+            LOGGER.log(Level.WARNING, "Discarding a segment whose header cannot be decoded", ex);
+            return;
+        }
         LOGGER.log(Level.FINE, "Segment index: {0} - Local SSC: {1}",
                 new Object[]{segmentIndex, localSSC});
 

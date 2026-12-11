@@ -82,7 +82,7 @@ public final class PeerChannels implements InboundSink {
         this.settings = settings;
         this.inbound = settings.applyTo(ChainBuilder.overLink(new ReceiveOnlyLink(driver),
                 driver.capabilities()))
-                .stage(new CodecStage(decoding))
+                .stage(settings.encoding(new CodecStage(decoding)))
                 .directDelivery()
                 .deliveringTo(this::deliver)
                 .build();
@@ -178,7 +178,7 @@ public final class PeerChannels implements InboundSink {
             this.link = link;
             this.remoteURI = remoteURI;
             this.chain = settings.applyTo(ChainBuilder.overLink(link, driver.capabilities()))
-                    .stage(new CodecStage())
+                    .stage(settings.encoding(new CodecStage()))
                     .deliveringTo(x -> {
                         // Received packets enter the inbound chain, whatever
                         // link they arrive on.
@@ -193,7 +193,8 @@ public final class PeerChannels implements InboundSink {
         @Override
         public CompletableFuture<Void> send(final MALMessage message,
                 final CodecStage.Encoding encoding) throws MALException {
-            final Exchange exchange = chain.outbound(message.getHeader(), null);
+            // The message travels as the exchange's body, for a tap to show.
+            final Exchange exchange = chain.outbound(message.getHeader(), message);
             exchange.setAttr(CodecStage.ENCODING, encoding);
             return chain.send(exchange, settings.admissionTimeoutMillis());
         }

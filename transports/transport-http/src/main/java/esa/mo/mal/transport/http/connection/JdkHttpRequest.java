@@ -25,12 +25,10 @@ import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
-import esa.mo.mal.transport.http.util.UriHelper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsExchange;
 import java.io.DataInputStream;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.logging.Level;
 
 /**
@@ -40,8 +38,6 @@ import java.util.logging.Level;
 public class JdkHttpRequest implements IHttpRequest {
 
     protected final HttpExchange httpExchange;
-
-    private String[] asciiHeaders = new String[]{"X-MAL-From", "X-MAL-To", "Host", "request-target"};
 
     /**
      * Constructor.
@@ -73,7 +69,7 @@ public class JdkHttpRequest implements IHttpRequest {
 
     @Override
     public String getReferer() {
-        return getRequestHeader("X-MAL-From");
+        return getRequestHeader(MALHttpHeaders.FROM);
     }
 
     @SuppressWarnings("restriction")
@@ -87,10 +83,7 @@ public class JdkHttpRequest implements IHttpRequest {
             headerValue = "";
         }
 
-        if (Arrays.asList(asciiHeaders).contains(headerName)) {
-            headerValue = UriHelper.uriToUtf8(headerValue);
-        }
-        return headerValue;
+        return MALHttpHeaders.decodeValue(headerName, headerValue);
     }
 
     @Override

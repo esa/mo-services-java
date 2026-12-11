@@ -26,6 +26,12 @@ package esa.mo.mal.impl.transport.util;
 public class ByteArrayHelper {
 
     /**
+     * Not instantiated: the helpers are static.
+     */
+    private ByteArrayHelper() {
+    }
+
+    /**
      * Creates a string version of byte buffer in hex.
      *
      * @param data the packet.

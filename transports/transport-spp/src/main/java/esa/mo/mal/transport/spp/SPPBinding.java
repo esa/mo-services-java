@@ -61,7 +61,9 @@ import org.ccsds.moims.mo.mal.transport.chain.Link;
  *
  * <p>
  * The chain settings of {@link ChainSettings} apply under the prefix
- * {@value #CHAIN_PROPERTY_PREFIX}.
+ * {@value #CHAIN_PROPERTY_PREFIX}. Ordering and reliability carry their fields
+ * in the MAL header supplements, and so require the secondary header of CCSDS
+ * 524.1-W-2 ({@link #SECONDARY_HEADER_VERSION_PROPERTY}).
  */
 public final class SPPBinding implements TransportBinding {
 
@@ -71,18 +73,61 @@ public final class SPPBinding implements TransportBinding {
     public static final java.util.logging.Logger LOGGER = Logger.getLogger(
             "org.ccsds.moims.mo.mal.transport.spp");
 
+    /**
+     * Whether the body is encoded with the fixed-length binary encoding rather
+     * than the variable-length one.
+     */
     public static final String ENCODE_BODY_FIXED = "org.ccsds.moims.mo.malspp.isFixedBody";
+    /**
+     * Whether outgoing packets are telecommands (TC) rather than telemetry
+     * (TM).
+     */
     public static final String IS_TC_PACKET_PROPERTY = "org.ccsds.moims.mo.malspp.isTcPacket";
+    /**
+     * The largest Space Packet, in octets; a longer message is segmented.
+     */
     public static final String SEGMENT_MAX_SIZE_PROPERTY = "org.ccsds.moims.mo.malspp.segmentMaxSize";
+    /**
+     * The APID qualifier of this transport.
+     */
     public static final String APID_QUALIFIER_PROPERTY = "org.ccsds.moims.mo.malspp.apidQualifier";
+    /**
+     * The APID of this transport.
+     */
     public static final String APID_PROPERTY = "org.ccsds.moims.mo.malspp.apid";
+    /**
+     * Whether an endpoint URI ends with a sub-identifier; {@code false} to
+     * omit it.
+     */
     public static final String APPEND_ID_TO_URI = "org.ccsds.moims.mo.malspp.appendIdToUri";
+    /**
+     * Whether the secondary header carries the authentication identifier.
+     */
     public static final String AUTHENTICATION_ID_FLAG
             = "org.ccsds.moims.mo.malspp.authenticationIdFlag";
+    /**
+     * Whether the secondary header flags announce a domain (a MAL v2 field
+     * that this binding does not encode).
+     */
     public static final String DOMAIN_FLAG = "org.ccsds.moims.mo.malspp.domainFlag";
+    /**
+     * Whether the secondary header flags announce a network zone (a MAL v2
+     * field that this binding does not encode).
+     */
     public static final String NETWORK_ZONE_FLAG = "org.ccsds.moims.mo.malspp.networkZoneFlag";
+    /**
+     * Whether the secondary header flags announce a priority (a MAL v2 field
+     * that this binding does not encode).
+     */
     public static final String PRIORITY_FLAG = "org.ccsds.moims.mo.malspp.priorityFlag";
+    /**
+     * Whether the secondary header flags announce a session name (a MAL v2
+     * field that this binding does not encode).
+     */
     public static final String SESSION_NAME_FLAG = "org.ccsds.moims.mo.malspp.sessionNameFlag";
+    /**
+     * Whether the secondary header carries the timestamp.
+     */
     public static final String TIMESTAMP_FLAG = "org.ccsds.moims.mo.malspp.timestampFlag";
     /**
      * The time, in milliseconds, after which a segmented message that is
@@ -108,6 +153,16 @@ public final class SPPBinding implements TransportBinding {
      * The prefix of the chain settings (egress limits, ordering).
      */
     public static final String CHAIN_PROPERTY_PREFIX = "org.ccsds.moims.mo.malspp.";
+    /**
+     * The secondary header layout of the packets sent, by its Version Number:
+     * {@value SPPMessageHeader#VERSION_524_1_B_1} for CCSDS 524.1-B-1 (the
+     * default), {@value SPPMessageHeader#VERSION_524_1_W_2} for CCSDS
+     * 524.1-W-2 (draft 0.1), which carries the MAL header supplements and is
+     * required by the ordering and reliability settings. Packets of either
+     * layout are received. Set per transport, as the chain settings are.
+     */
+    public static final String SECONDARY_HEADER_VERSION_PROPERTY
+            = "org.ccsds.moims.mo.malspp.secondaryHeaderVersion";
 
     private final SPPConfiguration defaultConfiguration;
     private final SPPURIRepresentation uriRep;
@@ -131,6 +186,7 @@ public final class SPPBinding implements TransportBinding {
     private final long reassemblyTimeoutNanos;
     private final long resultTimeoutMillis;
     private final ChainSettings chainSettings;
+    private final int secondaryHeaderVersion;
     private PeerChannels chainChannels;
     private long lastExpirySweepNanos = System.nanoTime();
 
@@ -182,6 +238,17 @@ public final class SPPBinding implements TransportBinding {
         this.resultTimeoutMillis = millisProperty(properties, RESULT_TIMEOUT_PROPERTY,
                 DEFAULT_RESULT_TIMEOUT_MILLIS);
         this.chainSettings = ChainSettings.parse(properties, CHAIN_PROPERTY_PREFIX);
+        this.secondaryHeaderVersion = secondaryHeaderVersion(properties);
+        if ((chainSettings.ordering() || chainSettings.reliability())
+                && secondaryHeaderVersion != SPPMessageHeader.VERSION_524_1_W_2) {
+            // Both carry their sequence in the MAL header supplements, which
+            // only the secondary header of CCSDS 524.1-W-2 has.
+            throw new MALException("Properties " + CHAIN_PROPERTY_PREFIX + ChainSettings.ORDERING
+                    + " and " + CHAIN_PROPERTY_PREFIX + ChainSettings.RELIABILITY
+                    + " require the MAL header supplements, which the secondary header of"
+                    + " CCSDS 524.1-B-1 does not carry: set " + SECONDARY_HEADER_VERSION_PROPERTY
+                    + " to " + SPPMessageHeader.VERSION_524_1_W_2 + " (CCSDS 524.1-W-2)");
+        }
 
         MALElementStreamFactory lsf = null;
         try {
@@ -191,6 +258,40 @@ public final class SPPBinding implements TransportBinding {
             LOGGER.info("No separate stream encoder configured for SPP header");
         }
         configuredHeaderFactory = lsf;
+    }
+
+    /**
+     * Reads the secondary header version: the default when it is not set or
+     * blank.
+     *
+     * @param properties The transport properties, or null.
+     * @return {@link SPPMessageHeader#VERSION_524_1_B_1} or
+     * {@link SPPMessageHeader#VERSION_524_1_W_2}.
+     * @throws MALException If the value is neither.
+     */
+    static int secondaryHeaderVersion(final Map properties) throws MALException {
+        final Object value = (properties != null)
+                ? properties.get(SECONDARY_HEADER_VERSION_PROPERTY) : null;
+        if (value == null || value.toString().trim().isEmpty()) {
+            return SPPMessageHeader.VERSION_524_1_B_1;
+        }
+        switch (value.toString().trim()) {
+            case "0":
+                return SPPMessageHeader.VERSION_524_1_B_1;
+            case "1":
+                return SPPMessageHeader.VERSION_524_1_W_2;
+            default:
+                throw new MALException("Invalid value of " + SECONDARY_HEADER_VERSION_PROPERTY
+                        + ": " + value + " (0 for CCSDS 524.1-B-1, 1 for CCSDS 524.1-W-2)");
+        }
+    }
+
+    /**
+     * @return The secondary header layout of the packets sent, by its Version
+     * Number.
+     */
+    int secondaryHeaderVersion() {
+        return secondaryHeaderVersion;
     }
 
     @Override
@@ -206,6 +307,11 @@ public final class SPPBinding implements TransportBinding {
     @Override
     public char routingDelimiter() {
         return routingDelim;
+    }
+
+    @Override
+    public ChainSettings chainSettings() {
+        return chainSettings;
     }
 
     @Override
@@ -374,7 +480,7 @@ public final class SPPBinding implements TransportBinding {
     public MessageFactory messageFactory(final TransportContext transportContext,
             final String localName, final String routingName, final Map properties) {
         return new SPPMessageFactory(headerFactory(transportContext), defaultConfiguration,
-                defaultApidQualifier, uriRep, ssc, properties);
+                defaultApidQualifier, uriRep, ssc, secondaryHeaderVersion, properties);
     }
 
     /**
@@ -427,7 +533,7 @@ public final class SPPBinding implements TransportBinding {
             }
         } else {
             // find packet segment handler
-            final Long transactionId = ByteBuffer.wrap(packet).getLong(18);
+            final Long transactionId = SPPMessageHeader.transactionIdOf(packet);
             final QualifiedApid qAPID = new QualifiedApid(apidQualifier, apid);
             final byte[] sppRaw;
 
@@ -446,6 +552,7 @@ public final class SPPBinding implements TransportBinding {
                 if (segmentHandler == null) {
                     segmentHandler = new SPPSegmentsHandler(
                             p -> internalDecodeHeaderLength(apidQualifier, apid, p),
+                            p -> segmentIndexOf(apidQualifier, apid, p),
                             reassemblyTimeoutNanos);
                     map.put(transactionId, segmentHandler);
                 }
@@ -510,6 +617,49 @@ public final class SPPBinding implements TransportBinding {
         }
         return SPPMessageHeader.encodedLength(headerFactory(context), configuration,
                 apidQualifier, uriRep, packet);
+    }
+
+    /**
+     * Returns the Segment Counter of a segmented Space Packet received on an
+     * APID: at its fixed offset in the layout of CCSDS 524.1-B-1, and after the
+     * timestamp, whose length the time code format sets, in the layout of
+     * CCSDS 524.1-W-2.
+     *
+     * @param apidQualifier The APID qualifier.
+     * @param apid The APID.
+     * @param packet The Space Packet.
+     * @return The Segment Counter.
+     * @throws MALException If the header cannot be decoded.
+     */
+    private long segmentIndexOf(final int apidQualifier, final int apid, final byte[] packet)
+            throws MALException {
+        if (SPPMessageHeader.versionOf(packet) == SPPMessageHeader.VERSION_524_1_B_1) {
+            return ByteBuffer.wrap(packet).getInt(SPPMessageHeader.segmentCounterOffsetB1(packet))
+                    & 0xFFFFFFFFL;
+        }
+        return decodeHeader(apidQualifier, apid, packet).getSegmentCounter();
+    }
+
+    /**
+     * Decodes the headers of a Space Packet received on an APID.
+     *
+     * @param apidQualifier The APID qualifier.
+     * @param apid The APID.
+     * @param packet The Space Packet.
+     * @return The header.
+     * @throws MALException If the header cannot be decoded.
+     */
+    SPPMessageHeader decodeHeader(final int apidQualifier, final int apid, final byte[] packet)
+            throws MALException {
+        SPPConfiguration configuration = apidConfigurations.get(new QualifiedApid(apidQualifier, apid));
+        if (configuration == null) {
+            configuration = defaultConfiguration;
+        }
+        final MALElementStreamFactory hdrStreamFactory = headerFactory(context);
+        final MALElementInputStream enc = hdrStreamFactory.createInputStream(
+                new ByteArrayInputStream(packet));
+        return (SPPMessageHeader) enc.readHeader(new SPPMessageHeader(hdrStreamFactory,
+                configuration, null, apidQualifier, uriRep, null));
     }
 
     /**
@@ -578,12 +728,15 @@ public final class SPPBinding implements TransportBinding {
                 : transportContext.getStreamFactory();
     }
 
-    public static class QualifiedApid {
+    /**
+     * An APID with its qualifier, the key of the per-APID state.
+     */
+    private static final class QualifiedApid {
 
-        public final int apidQualifier;
-        public final int apid;
+        private final int apidQualifier;
+        private final int apid;
 
-        public QualifiedApid(int apidQualifier, int apid) {
+        QualifiedApid(int apidQualifier, int apid) {
             this.apidQualifier = apidQualifier;
             this.apid = apid;
         }

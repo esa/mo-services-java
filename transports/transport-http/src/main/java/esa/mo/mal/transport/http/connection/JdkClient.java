@@ -25,7 +25,6 @@ import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.SSLHelper;
-import esa.mo.mal.transport.http.util.UriHelper;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -34,7 +33,6 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
-import java.util.Arrays;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 
@@ -48,8 +46,6 @@ import javax.net.ssl.SSLContext;
 public class JdkClient implements IPostClient {
 
     protected HttpURLConnection connection;
-
-    private String[] asciiHeaders = new String[]{"X-MAL-From", "X-MAL-To", "Host", "request-target"};
 
     @Override
     public void initAndConnectClient(String remoteUrl, boolean useHttps,
@@ -80,7 +76,7 @@ public class JdkClient implements IPostClient {
 
     @Override
     public void setRequestReferer(String referer) { // US-ASCII encoding
-        setRequestHeader("X-MAL-From", referer);
+        setRequestHeader(MALHttpHeaders.FROM, referer);
     }
 
     @Override
@@ -91,9 +87,7 @@ public class JdkClient implements IPostClient {
             return;
         }
 
-        if (Arrays.asList(asciiHeaders).contains(headerName)) {
-            headerValue = UriHelper.uriToAscii(headerValue);
-        }
+        headerValue = MALHttpHeaders.encodeValue(headerName, headerValue);
         connection.setRequestProperty(headerName, headerValue);
     }
 
@@ -126,20 +120,13 @@ public class JdkClient implements IPostClient {
 
     @Override
     public String getResponseReferer() {
-        return getResponseHeader("X-MAL-From");
+        return getResponseHeader(MALHttpHeaders.FROM);
     }
 
     @Override
     public String getResponseHeader(String headerName) {
         String headerValue = connection.getHeaderField(headerName);
-        if (MALHttpHeaders.carriesNoValue(headerValue)) {
-            headerValue = "";
-        }
-
-        if (Arrays.asList(asciiHeaders).contains(headerName)) {
-            headerValue = UriHelper.uriToUtf8(headerValue);
-        }
-        return headerValue;
+        return MALHttpHeaders.decodeValue(headerName, headerValue);
     }
 
     @Override

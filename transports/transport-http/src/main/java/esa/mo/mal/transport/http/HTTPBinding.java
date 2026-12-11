@@ -39,6 +39,7 @@ import esa.mo.mal.transport.http.sending.HTTPMessageSenderNoEncoding;
 import esa.mo.mal.transport.http.sending.HTTPMessageSenderNoResponse;
 import esa.mo.mal.transport.http.sending.HTTPMessageSenderRequestResponse;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.HttpCompression;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.StatusCodeHelper;
 import java.io.ByteArrayInputStream;
@@ -120,6 +121,7 @@ public final class HTTPBinding implements TransportBinding {
      * Whether the communication should be secured via SSL/TLS
      */
     private final boolean useHttps;
+    private final int compressionLevel;
 
     /**
      * The Java KeyStore filename
@@ -247,7 +249,10 @@ public final class HTTPBinding implements TransportBinding {
         this.serviceDelim = serviceDelim;
         this.supportsRouting = supportsRouting;
         this.chainSettings = ChainSettings.parse(properties, PROPERTY_PREFIX);
-        RLOGGER.info("HTTP transport using transport chains (" + chainSettings.describe() + ")");
+        this.compressionLevel = HttpCompression.compressionLevel(properties);
+        RLOGGER.info("HTTP transport using transport chains (" + chainSettings.describe()
+                + ", compression " + ((compressionLevel == HttpCompression.NO_COMPRESSION)
+                        ? "off" : "gzip level " + compressionLevel) + ")");
 
         // decode configuration
         if (properties != null) {
@@ -453,6 +458,11 @@ public final class HTTPBinding implements TransportBinding {
     @Override
     public char serviceDelimiter() {
         return serviceDelim;
+    }
+
+    @Override
+    public ChainSettings chainSettings() {
+        return chainSettings;
     }
 
     @Override
@@ -824,6 +834,14 @@ public final class HTTPBinding implements TransportBinding {
      */
     public boolean useHttps() {
         return useHttps;
+    }
+
+    /**
+     * @return The level at which the bodies sent are compressed in gzip, or
+     * {@link HttpCompression#NO_COMPRESSION} (see {@link HttpCompression}).
+     */
+    public int compressionLevel() {
+        return compressionLevel;
     }
 
     /**

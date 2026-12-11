@@ -22,11 +22,10 @@ package esa.mo.mal.transport.http.connection;
 
 import esa.mo.mal.transport.http.api.IHttpResponse;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
-import esa.mo.mal.transport.http.util.UriHelper;
+import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.util.Arrays;
 
 /**
  * An implementation of the AbstractHttpResponse interface based on
@@ -35,8 +34,6 @@ import java.util.Arrays;
 public class JdkHttpResponse implements IHttpResponse {
 
     protected final HttpExchange httpExchange;
-
-    private String[] asciiHeaders = new String[]{"X-MAL-From", "X-MAL-To", "Host", "request-target"};
 
     protected int statusCode;
     protected byte[] data;
@@ -58,7 +55,7 @@ public class JdkHttpResponse implements IHttpResponse {
 
     @Override
     public void setReferer(String referer) {
-        setResponseHeader("X-MAL-From", referer);
+        setResponseHeader(MALHttpHeaders.FROM, referer);
     }
 
     @Override
@@ -69,9 +66,7 @@ public class JdkHttpResponse implements IHttpResponse {
             return;
         }
 
-        if (Arrays.asList(asciiHeaders).contains(headerName)) {
-            headerValue = UriHelper.uriToAscii(headerValue);
-        }
+        headerValue = MALHttpHeaders.encodeValue(headerName, headerValue);
         httpExchange.getResponseHeaders().set(headerName, headerValue);
     }
 

@@ -22,6 +22,7 @@ package esa.mo.mal.transport.http.api.jetty;
 
 import esa.mo.mal.transport.http.api.IHttpResponse;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import javax.servlet.AsyncContext;
@@ -56,7 +57,7 @@ public class JettyHttpResponse implements IHttpResponse {
 
     @Override
     public void setReferer(String referer) {
-        setResponseHeader("Referer", referer);
+        setResponseHeader(MALHttpHeaders.FROM, referer);
     }
 
     @Override
@@ -66,7 +67,7 @@ public class JettyHttpResponse implements IHttpResponse {
             // the MAL HTTP binding does not define.
             return;
         }
-        response.setHeader(headerName, headerValue);
+        response.setHeader(headerName, MALHttpHeaders.encodeValue(headerName, headerValue));
     }
 
     @Override

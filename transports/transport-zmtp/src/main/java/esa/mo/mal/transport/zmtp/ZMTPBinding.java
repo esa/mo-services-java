@@ -40,7 +40,6 @@ import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.util.Map;
-import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
@@ -104,12 +103,23 @@ import org.zeromq.ZMQ;
  */
 public final class ZMTPBinding implements TransportBinding {
 
+    /**
+     * The point-to-point communication pattern.
+     */
     public static final int ZMTP_COMMUNICATION_PATTERN_P2P = 1;
+    /**
+     * The multicast communication pattern.
+     */
     public static final int ZMTP_COMMUNICATION_PATTERN_MULTICAST = 2;
 
-    protected static final String LOCAL_URI_PROPERTY_KEY
+    /**
+     * This node's MAL URI, {@code malzmtp://host:port}. Optional: without it,
+     * the transport binds a free port, the first that ZeroMQ finds from 49152
+     * (with multicast on, the next port must then also be free).
+     */
+    static final String LOCAL_URI_PROPERTY_KEY
             = "org.ccsds.moims.mo.mal.transport.zmtp.localuri";
-    protected static final String MAPPING_DIRECTORY_FILE_KEY
+    static final String MAPPING_DIRECTORY_FILE_KEY
             = "org.ccsds.moims.mo.mal.transport.zmtp.mappingdirectoryfile";
     /**
      * Logger
@@ -128,6 +138,11 @@ public final class ZMTPBinding implements TransportBinding {
      * Extracted from localURI
      */
     private int localPort;
+
+    /**
+     * True if no local URI is set: the transport binds a free port.
+     */
+    private boolean freePort;
 
     /**
      * Holds ZMQ Context of the binding used to create sockets
@@ -203,13 +218,11 @@ public final class ZMTPBinding implements TransportBinding {
     private PeerChannels chainChannels;
     private ZMTPLinkDriver driver;
 
-    /*
-   * Constructor.
-   *
-   * @param supportsRouting True if routing is supported by the naming convention
-   * @param wrapBodyParts True is body parts should be wrapped in BLOBs
-   * @param properties The transport binding properties.
-   * @throws MALException On error.
+    /**
+     * @param supportsRouting True if the naming convention supports routing.
+     * @param properties The transport's properties.
+     * @param uriMapping The mapping of MAL URIs to ZMTP addresses.
+     * @throws MALException If a setting has an invalid value.
      */
     public ZMTPBinding(final boolean supportsRouting, final java.util.Map properties,
             final ZMTPURIMapping uriMapping) throws MALException {
@@ -246,24 +259,33 @@ public final class ZMTPBinding implements TransportBinding {
                     RLOGGER.log(Level.SEVERE, "Invalid URI: {0}", localURI);
                 }
             } else {
-                // default values - select random port
-                this.localPort = getRandomSocketPort();
-                this.localURI = "malzmtp://localhost:" + this.localPort;
-                RLOGGER.log(Level.INFO,
-                        "No local URI set. Generated a random URI: {0}", this.localURI);
+                useFreePort();
             }
         } else {
-            // default values - select random port
-            this.localPort = getRandomSocketPort();
-            this.localURI = "malzmtp://localhost:" + this.localPort;
-            RLOGGER.log(Level.INFO,
-                    "No local URI set. Generated a random URI: {0}", this.localURI);
+            useFreePort();
         }
+    }
+
+    /**
+     * Without a local URI, the transport binds a free port when it opens (see
+     * {@link ZMTPLinkDriver#listenOnFreePort}); its URI is
+     * {@code malzmtp://localhost:<port>}.
+     */
+    private void useFreePort() {
+        this.freePort = true;
+        this.localPort = 0;
+        this.localURI = "malzmtp://localhost:0";
+        RLOGGER.log(Level.INFO, "No local URI set: a free port is bound when the transport opens");
     }
 
     @Override
     public char serviceDelimiter() {
         return '/';
+    }
+
+    @Override
+    public ChainSettings chainSettings() {
+        return chainSettings;
     }
 
     @Override
@@ -285,6 +307,13 @@ public final class ZMTPBinding implements TransportBinding {
         driver = new ZMTPLinkDriver(zmqContext, false, uriMapping, localURI);
         chainChannels = new PeerChannels(transportContext, driver, chainSettings,
                 this::decodeReceived);
+        if (freePort) {
+            // The port must be known before the transport's address is, so the
+            // receiving socket is bound now; no peer can yet know the address.
+            localPort = driver.listenOnFreePort(chainChannels);
+            localURI = "malzmtp://localhost:" + localPort;
+            RLOGGER.log(Level.INFO, "No local URI set. Bound a free port: {0}", localURI);
+        }
     }
 
     @Override
@@ -295,7 +324,9 @@ public final class ZMTPBinding implements TransportBinding {
 
     @Override
     public void start() throws MALException {
-        chainChannels.start();
+        if (!freePort) {
+            chainChannels.start();
+        }
         RLOGGER.log(Level.INFO, "Started ZMTP transport chains at {0} ({1})",
                 new Object[]{localURI, uriMapping.getLocalPtpZmtpUri(localURI)});
         startMulticastDestination();
@@ -416,10 +447,6 @@ public final class ZMTPBinding implements TransportBinding {
         return lowLevelOutputStream.toByteArray();
     }
 
-    protected ZMTPHeaderStreamFactory getHeaderStreamFactory() {
-        return hdrStreamFactory;
-    }
-
     @Override
     public MessageFactory messageFactory(final TransportContext transportContext,
             final String localName, final String routingName, final Map properties) {
@@ -465,20 +492,6 @@ public final class ZMTPBinding implements TransportBinding {
         if (channels != null) {
             channels.onFrame(driver.inboundLink(), ByteBuffer.wrap(data));
         }
-    }
-
-    /**
-     * This method returns a random port number to be used for differentiating
-     * different MAL instances in the same host.
-     *
-     * @return the random, host unique port number
-     */
-    private int getRandomSocketPort() {
-        // By default the server ports will start on the 1024 range, So we can
-        // exclude the first 1000 range from being hit by nasty randomness
-        int min = 2024;
-        int max = 65536;
-        return new Random().nextInt(max - min) + min;
     }
 
     /**

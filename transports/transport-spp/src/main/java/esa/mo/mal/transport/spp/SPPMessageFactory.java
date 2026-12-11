@@ -47,6 +47,7 @@ final class SPPMessageFactory implements MessageFactory {
     private final Boolean forceTC;
     private final SPPURIRepresentation uriRep;
     private final SPPSourceSequenceCounter ssCounter;
+    private final int secondaryHeaderVersion;
     private final Map<SegmentIndex, SPPSegmentCounter> segmentCounterMap = new HashMap<>();
 
     /**
@@ -55,12 +56,14 @@ final class SPPMessageFactory implements MessageFactory {
      * @param apidQualifier The transport's APID qualifier.
      * @param uriRep The URI representation.
      * @param ssCounter The source sequence counter.
+     * @param secondaryHeaderVersion The secondary header layout of the
+     * messages, by its Version Number.
      * @param properties The endpoint's properties.
      */
     SPPMessageFactory(final MALElementStreamFactory hdrStreamFactory,
             final SPPConfiguration configuration, final int apidQualifier,
             final SPPURIRepresentation uriRep, final SPPSourceSequenceCounter ssCounter,
-            final Map properties) {
+            final int secondaryHeaderVersion, final Map properties) {
         this.hdrStreamFactory = hdrStreamFactory;
         this.configuration = new SPPConfiguration(configuration, properties);
         int aq = apidQualifier;
@@ -77,17 +80,20 @@ final class SPPMessageFactory implements MessageFactory {
         this.forceTC = tc;
         this.uriRep = uriRep;
         this.ssCounter = ssCounter;
+        this.secondaryHeaderVersion = secondaryHeaderVersion;
     }
 
     @Override
     public MALMessageHeader header(final MALMessageHeader h, final Map qosProperties) {
-        return new SPPMessageHeader(hdrStreamFactory,
+        final SPPMessageHeader header = new SPPMessageHeader(hdrStreamFactory,
                 new SPPConfiguration(configuration, qosProperties),
                 forceTC, apidQualifier, uriRep, ssCounter,
                 h.getFrom(), h.getAuthenticationId(), h.getTo(), h.getTimestamp(),
                 h.getInteractionType(), h.getInteractionStage(), h.getTransactionId(),
                 h.getServiceArea(), h.getService(), h.getOperation(), h.getAreaVersion(),
                 h.getIsErrorMessage(), h.getSupplements());
+        header.setVersion(secondaryHeaderVersion);
+        return header;
     }
 
     @Override

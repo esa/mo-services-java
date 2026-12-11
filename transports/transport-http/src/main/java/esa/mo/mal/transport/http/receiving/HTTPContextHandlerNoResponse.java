@@ -86,7 +86,7 @@ public class HTTPContextHandlerNoResponse extends HTTPContextHandlerNoEncoding {
 
         malMessageHeader = createMALHeaderFromHttp(request, uriTo, uriFrom);
 
-        data = request.readFullBody();
+        readBody(request);
     }
 
     /**

@@ -135,6 +135,11 @@ public final class RMIBinding implements TransportBinding {
     }
 
     @Override
+    public ChainSettings chainSettings() {
+        return chainSettings;
+    }
+
+    @Override
     public boolean supportsRouting() {
         return true;
     }

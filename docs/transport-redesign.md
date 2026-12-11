@@ -143,6 +143,13 @@ transport default  →  per-service override  →  (later) per-operation overrid
 * **Per-operation** — a finer override is a later extension that does not change
   the mechanism.
 
+**Status: deferred** (decided 2026-12-10). In 16.0 every setting applies to
+a whole transport. A per-service override can be added later without an API
+change: the receivers already deliver messages that carry no ordering or
+reliability fields (`OrderingStage`, `Reliability`), so a sender can decide per
+service, and only new properties and internal changes are needed. The egress
+limits and sniffing stay per connection, which services share.
+
 The capability model still applies on top of whatever the policy selects: a stage
 the transport already provides is **omitted** regardless of scope (so enabling
 reliability transport-wide is a no-op over a `RELIABLE` link and an inserted
@@ -303,7 +310,7 @@ Feature mapping
 | Message encoding (opt) | encode-side transform | Intra-message, end-to-end, parallel. See Compression. |
 | Encryption (opt)   | per-message, below encode | Transform/encode before encrypt. See Compression for the channel interaction. |
 | Ordering (opt)     | `orderSeq` supplement, per-flow reorder | Scoped to the flow, not the channel. Omitted if transport is ORDERED. See Ordering. |
-| Guaranteed delivery (opt) | reliability stage (ARQ) | Needs `DUPLEX`. Omitted if transport is RELIABLE; inserted for UDP/SPP. See Guaranteed delivery. |
+| Guaranteed delivery (opt) | reliability layer of the transport (ARQ) | Opt-in per transport; built into `ChainTransport`, not a stage. Over SPP, requires the secondary header of CCSDS 524.1-W-2 (see SPP secondary header of the draft). See Guaranteed delivery. |
 | Priority           | `Supplements` + egress scheduler | See Priority and Egress scheduling. |
 | Segmentation       | segment/reassemble stage  | SPP already segments; reuse the pattern. |
 | Channel compression (opt) | transport stream   | Inter-message, hop-by-hop, serial. Omitted if transport compresses; off when encryption is on. See Compression. |
@@ -398,8 +405,8 @@ when unordered, all three together otherwise.
 **Lossy links need reliability to actually deliver in order.** `orderSeq` lets
 the receiver **detect** a gap, but on a one-way/lossy link it cannot **fill**
 one, so ordered delivery degrades to best-effort (reorder what arrived) unless a
-reliability stage sits below to retransmit the gap. On a reliable link (TCP, or
-SPP + reliability) there are no gaps.
+reliability layer retransmits the gap (see Guaranteed delivery). On a reliable
+link (TCP), or with reliability on, there are no gaps.
 
 ### Egress, back-pressure and priority scheduling
 
@@ -490,90 +497,175 @@ logged), pending the `MALEndpoint` facade.
 
 ### Guaranteed delivery (reliability)
 
-Guaranteed delivery is an **optional, capability-gated stage**, enabled per the
-Feature policy (typically transport-wide). Over a `RELIABLE` link (TCP) it is
-**omitted**; over an unreliable one (UDP, SPP) a **reliability stage** is
-**inserted**.
+**Status: built (16.0), opt-in.** Enabled by the chain setting `reliability`
+(default false) of a transport; both ends need it. With it off, nothing on the
+wire changes. Implemented by `esa.mo.mal.impl.transport.Reliability`, used by
+`ChainTransport`.
 
-**One implementation, transport-agnostic.** The stage is written once in the
-framework against `StageContext`; it knows nothing about the binding. The same
-stage runs over any link, which is the composability payoff versus today, where
-each transport would reinvent ARQ.
+**Placement: the transport, not a chain stage.** The original plan was a
+`CHANNEL_SERIAL` stage in each chain, with a `StageContext` to originate
+acknowledgements and arm timers. It is instead one component per transport,
+between the endpoints and the channels, for three reasons found while building
+it:
 
-**It runs ARQ** (automatic repeat request):
+* on bindings with one-way links (RMI, ZMTP, the file transport) a message and
+  its acknowledgement travel over different channels, so the state of a flow
+  cannot live in either channel's chain;
+* a channel is replaced when its connection closes, and the messages awaiting
+  acknowledgement must survive that, to be sent again over the new channel;
+* the acknowledgement is an ordinary MAL message, created by an endpoint's
+  message factory (so that every binding addresses it correctly, Space Packet
+  APIDs included) and sent like any reply.
 
-* *Sender:* stamp a transmission sequence (the `orderSeq`, shared with ordering
-  when that is also on); keep a copy in a bounded **unacked window**; forward,
-  and arm a retransmit timer. On ACK, drop the copy; on timeout, retransmit.
-* *Receiver:* **ACK** each frame; **deduplicate** (a retransmit of an already-
-  delivered sequence is dropped but still ACKed); and, when ordering is on,
-  reorder, the gaps filled by retransmits.
+A link therefore need not be `DUPLEX`: the requirement is a transport that can
+send to the sender. A one-way deployment (a telemetry-only downlink) must not
+enable reliability; its sender would give up on every message.
 
-**`StageContext` is what makes this expressible.** A pure-transform `Stage`
-cannot do it: ACKs and retransmits are frames the stage *originates*, and
-retransmit timers fire with no message passing through. So the stage needs
-`inject()` (originate a frame toward the link) and `schedule()` (timers). ACKs
-are **`CONTROL` priority** (so the egress scheduler never starves them) and are
-**not themselves reliable** (you do not ACK an ACK). The stage is
-`CHANNEL_SERIAL` (it owns the window, the receive buffer and the counters).
+**Wire format.** The extension adds supplements to the MAL header and no
+framing of its own.
 
-**A back-channel is mandatory — reliability requires `DUPLEX`.** ARQ needs ACKs
-to return, so the builder **inserts reliability only on a `DUPLEX` link** and
-**fails the build with a clear error** if guaranteed delivery is requested on a
-one-way link (e.g. a telemetry-only SPP downlink). This is physics, not a design
-limit, and it is surfaced at configuration time rather than silently ignored.
+* *Data.* Each message carries `orderSeq` (UShort, its sequence in its flow,
+  modulo 65536, starting at 0) and `flowId` (ULong, a random identifier chosen
+  each time the sender starts the flow). A flow is `(from, to, area, service,
+  operation)`, as for ordering. `flowId` was not in the proposal: without it, a
+  receiver cannot tell a restarted sender (whose sequence starts again at 0)
+  from a retransmission, and would drop the restarted sender's messages as
+  duplicates while acknowledging them. Keying the receiver's state by `flowId`
+  also makes the acknowledgement independent of how a binding rewrites the
+  addresses of a received header.
+* *Acknowledgement.* A MAL message without a body: interaction SEND, from the
+  receiver of the flow to its sender, the flow's service area, service,
+  operation and area version, at CONTROL priority, with the supplements
+  `flowId`, `ackSeq` (UShort, the highest sequence received with all its
+  predecessors) and `ackMask` (ULong, bit *i* set when sequence
+  `ackSeq + 1 + i` has also been received). A message carrying `ackSeq` is
+  consumed by the receiving transport, never delivered, and not itself
+  acknowledged. A receiver acknowledges each message at once, or with
+  `ackdelay` once per interval for all messages received in it; a duplicate
+  is acknowledged again, since the earlier acknowledgement may have been lost.
+* *Retransmission.* A message unacknowledged after the retransmission timeout
+  is sent again with the same `orderSeq` and `flowId`, encoded anew. The timer
+  of an attempt starts once the message is written, so that a message queued
+  behind a slow link is not sent twice before it has left.
 
-**Bounded retries, configurable.** Retransmission is capped — unbounded retries
-against a dead peer would spin forever and never drain the window (blocking the
-sender's back-pressure). The Feature policy exposes, with sensible defaults:
+**Sender.** A message is sent only within `window` sequences of the oldest
+unacknowledged message of its flow; a further send waits. The window is a span
+of sequences, not a count of messages, and is at most 64: a count let the
+sender run more than 64 sequences past a message being retransmitted, beyond
+the reach of the acknowledgement mask, and those messages were then given up
+together (found by the random-loss test). A send whose first transmission fails
+throws as without reliability, and its sequence is reused. After `maxattempts`
+transmissions the sender gives up: the message is reported to the sending
+endpoint's listener as a `DELIVERY_FAILED` transmit error
+(`MALMessageListener.onTransmitError`), and the flow continues.
 
-* **RTO** — ACK wait before retransmit (fixed first; RTT-adaptive later);
-* **max attempts / total deadline** — when to give up;
-* **backoff** — exponential between retries.
+**Receiver.** A duplicate is dropped. With ordering on, a flow is delivered in
+sequence order: the transport orders it itself, and the chains then carry no
+ordering stage (the ordering stage would see neither the duplicates nor the
+gaps). A gap that lasts longer than the reorder timeout is skipped; with
+reliability on the reorder timeout defaults to the time the sender takes to
+give up (2 s + 4 s + 8 s + 16 s + 32 s = 62 s with the defaults), so that a
+message still being retransmitted is waited for, and it must be positive. A
+receiver that sees a flow for the first time starts it at 0, or at the received
+sequence if that is beyond the first `window` (it joined a flow already
+running, for example after its own restart; messages in flight at the restart
+are then lost). The MAL dispatches the messages of different transactions in
+parallel, so the order of a flow is kept at the endpoint only within one
+transaction.
 
-On giving up, the behaviour depends on whether ordering is also on:
+**Settings** (chain settings, each optional): `reliability` (false), `rto`
+(2000 ms), `maxattempts` (5), `backoff` (2, at least 1), `window` (32, at most
+64), `ackdelay` (0 ms); `reorderflows` and `reorderheld` bound the receiver's
+state as they bound the ordering stage's.
 
-* *reliable only (dedup):* fail just that message — `MALTransmitErrorException`,
-  synchronously if `send()` is still blocked on the window, else via the
-  `MALTransmitErrorListener`; the channel continues.
-* *reliable + ordered:* the abandoned message is an unfillable gap, so the
-  channel cannot deliver past it and is **reset** — as TCP does when it gives up.
+**Bindings.** Every binding whose header carries the MAL header supplements
+carries the extension unchanged: TCP, ZMTP, HTTP, RMI and the file transport
+are tested end to end. Over SPP, only the secondary header of CCSDS 524.1-W-2
+carries the supplements (see SPP secondary header of the draft); with the
+header of CCSDS 524.1-B-1, the default, the SPP binding rejects `reliability`
+and `ordering` at startup rather than run without them (it previously accepted
+`ordering` and dropped the sequence on the wire).
 
-**Proposed wire format (for approval; not implemented).** The extension is
-opt-in on both ends (a chain setting `reliability`, default false); with it off,
-nothing on the wire changes. It adds no framing of its own, so every binding
-carries it unchanged, Space Packets included (a prefix in front of a Space
-Packet would break routing by APID):
+**Compatibility.** A peer without the setting delivers acknowledgements to the
+application as unknown operations and never acknowledges, so the sender gives
+up on every message: a mismatch is visible at once rather than silent.
 
-* *Data.* Each message of a flow carries its `orderSeq` supplement (the
-  ordering stage's sequence, per flow, modulo 65536), which is the sequence the
-  reliability stage acknowledges. Enabling reliability therefore enables the
-  stamping of `orderSeq`.
-* *Acknowledgement.* An ordinary MAL message with no body, sent by the receiver
-  to the sender of the flow: interaction type SEND, `from` and `to` swapped
-  with respect to the flow, the flow's service area, service, operation and
-  area version, and two supplements: `ackSeq` (UShort, the highest sequence
-  received in order: cumulative) and `ackMask` (ULong, bit *i* set when sequence
-  `ackSeq + 1 + i` has also been received: selective, up to 64 ahead). A
-  message carrying `ackSeq` is consumed by the reliability stage and never
-  delivered to the application. It travels at CONTROL priority and is not
-  itself acknowledged. An acknowledgement is sent for every message received,
-  or (setting `ackdelay`) once per interval for all received in it.
-* *Retransmission.* A message unacknowledged after the retransmit timeout is
-  sent again with the same `orderSeq`, encoded anew (over SPP it therefore takes
-  new source sequence counts; the receiver discards a duplicate by its
-  `orderSeq` once decoded). Settings, each optional: `rto` (default 2000 ms),
-  `maxattempts` (default 5, then giving up as described above), `backoff`
-  (multiplier between attempts, default 2), `window` (unacknowledged messages
-  per flow before the sender waits, default 32).
-* *Return path.* Acknowledgements are sent like any reply, over the
-  transport's channel to the sender, so a link need not be DUPLEX; the
-  build-time requirement is instead a transport that can send to the sender. A
-  one-way deployment (a telemetry-only downlink) must not enable reliability.
-* *Compatibility.* Both ends need the setting. A peer without it delivers
-  `ackSeq` messages to the application as unknown operations and never
-  acknowledges, so the sender gives up on every message: misconfiguration is
-  visible at once rather than silent.
+### SPP secondary header of the draft
+
+Status: built, experimental. CCSDS 524.1-W-2 (draft 0.1, October 2026)
+revises the MAL Space Packet binding for MAL v2. Its secondary header carries
+the MAL header supplements, which the secondary header of CCSDS 524.1-B-1 has
+no field for; ordering and reliability need them. The SPP binding implements
+the subset of the draft that this requires.
+
+**Selection.** `org.ccsds.moims.mo.malspp.secondaryHeaderVersion`: `0` sends
+the header of CCSDS 524.1-B-1 (the default), `1` that of the draft. The setting
+is per transport, as the chain settings are, so that `ordering` and
+`reliability` cannot meet an endpoint that sends the other layout. A receiver
+decodes either layout: the Version Number, the first three bits of the
+secondary header, is `000` in CCSDS 524.1-B-1 and `001` in the draft.
+
+**Layout** (draft table 3-3; integers most significant octet first):
+
+| Field | Encoding | Presence |
+|---|---|---|
+| Primary header | as CCSDS 524.1-B-1: the APID of the source of telemetry, of the destination of a telecommand | always |
+| Version Number | `001` (3 bits) | always |
+| SDU Type | unsigned 5 bits, as CCSDS 524.1-B-1 | always |
+| Service Area, Service, Operation | unsigned 16 bits each | always |
+| Area Version | unsigned 8 bits | always |
+| Transaction Id | signed 64 bits | always |
+| Is Error Message, From Flag, To Flag, Supplements Flag, Authentication Id Flag | 1 bit each | always |
+| Spare | `000` | always |
+| Timestamp | MAL::Time in the configured time code format | always |
+| Segment Counter | unsigned 32 bits | segmented packets |
+| From, To | Identifier: signed 32-bit octet count, UTF-8 | if flagged |
+| Supplements | UInteger count, then per entry: name (Identifier), presence flag (1 octet), Attribute Tag (short form part less 1, 1 octet), value | if flagged |
+| Authentication Id | Blob: unsigned 64-bit octet count, octets | if flagged |
+
+Attribute values follow draft section 4 without Varint: Boolean, Octet and
+UOctet in 1 octet; Short, UShort, Integer, UInteger, Long, ULong, Float and
+Double at their full width; String and URI as a UInteger octet count and UTF-8;
+Time, FineTime and Duration in the time code formats of the header encoding;
+ObjectRef as its domain, key and object version (the draft encodes no type, so
+a decoded ObjectRef has none). A data message with ordering and reliability
+carries 40 octets of supplements (`orderSeq`, `flowId`); an acknowledgement 74
+(`flowId`, `ackSeq`, `ackMask`, `priority`).
+
+**Choices where the draft leaves one.** The flags follow the draft: Supplements
+and Authentication Id are sent when not empty. From and To are always sent
+(the draft allows leaving out what the APID and Packet Type identify), so that
+no mapping between URIs and APIDs is needed; a received header without them
+gets the end the APID identifies (the source of telemetry, the destination of a
+telecommand), and none for the other end. The timestamp has no flag in the
+draft's table (its conformance list calls it optional); it is always sent. The
+Segment Counter starts at 0 for each message, as in CCSDS 524.1-B-1, and the
+receiver reassembles by source sequence count less Segment Counter, as before.
+
+**Not built.** Varint (`VARINT_SUPPORTED` is false), the Identifier dictionary
+(a dictionary index is rejected), the out-of-band parameter
+`PACKET_DATA_FIELD_SIZE_LIMIT` (the segment size setting applies), the draft's
+reassembly by header fields, and the draft's body encoding (the body keeps the
+configured encoding, which the draft permits). Each can be added later without
+changing what is built.
+
+**Tests** (transport testbed): the octets of telecommand and telemetry headers
+built by hand from the draft; supplements of every Attribute type; segmented
+headers and their reassembly; headers without From and To, with an unknown
+Version Number or a dictionary index; round trips of requests and responses,
+segmented and reordered; the two layouts exchanging messages; and, over a link
+that drops, duplicates, reorders or loses packets at random or stays down,
+ordering alone, reliability alone and both.
+
+**Tests** (transport testbed). `FaultInjectingDriver` sits between a transport
+and its links and drops, duplicates or holds back frames on command, or takes
+the link down; `LinkFaults` controls it. With it, a consumer and a provider
+exchange messages through lost messages, lost acknowledgements, duplicated and
+overtaken frames, an outage shorter than the retransmissions, random loss in
+both directions (in order, nothing lost), a full window, and an outage that
+makes the sender give up and report the message. The receiver is also tested on
+its own for the sequence wrapping at 65536, a restarted sender, a skipped gap
+and the content of an acknowledgement.
 
 ### Encoding
 
@@ -637,6 +729,40 @@ Interactions and constraints:
   on one-way or very lossy SPP links prefer message encoding (self-contained), or
   periodic full-flush resets that bound loss propagation.
 
+**Status (16.0): channel compression built for TCP; gzip bodies for HTTP.**
+Both are off by default and configurable; message encoding is not built.
+
+* *TCP* (`org.ccsds.moims.mo.mal.transport.tcpip.compression` = `none` |
+  `deflate`, `compressionlevel` 1 to 9, default 6). Built in the TCP link
+  (`TCPIPLink`), below the chain, since the link is already the ordered stream
+  of one connection; a tap therefore sees the frames uncompressed. Wire format:
+  a compressing side begins its stream with the octets `00 00 00 01`, then
+  sends a zlib stream (RFC 1950) of its frames with a Z_SYNC_FLUSH after each
+  frame, so that the peer reads each frame at once while the compression
+  history carries across frames. Every MAL/TCP frame begins with its length,
+  and a length below 4 is invalid, so the marker cannot begin an uncompressed
+  stream: a receiver decompresses a stream that begins with it and reads any
+  other as before. Each direction of a connection is compressed or not on its
+  own. A receiver without compression support (15.x) rejects the marker as an
+  invalid frame length and closes the connection, so the setting needs a peer
+  on 16.0. The gzip magic octets were not used as the marker: a stream whose
+  first frame is about 530 MB long begins with them.
+* *HTTP* (`org.ccsds.moims.mo.mal.transport.http.compression` = `none` |
+  `gzip`, `compressionlevel`, default 6). The standard content coding
+  (`Content-Encoding: gzip`, RFC 9110), per request and per reply, so without
+  history across messages. With the setting on, a transport compresses each
+  request body and sends `Accept-Encoding: gzip`; it compresses a reply carried
+  on the open HTTP response when the request accepted gzip. A received body in
+  gzip is decompressed whatever the setting; another content coding is
+  rejected. The Jetty client's own decoding is turned off, so that both clients
+  behave alike (it no longer sends `Accept-Encoding: gzip` unasked). A 15.x
+  receiver ignores the content coding and cannot decode a compressed request,
+  so the setting also needs a peer on 16.0.
+* *Not built:* compression for the message transports (ZMTP, RMI, file, SPP),
+  which could only compress each message on its own and would need a marker in
+  each binding's frame, and the message encoding layer (dictionaries,
+  schema-aware delta).
+
 ### Observation (sniffing and auditing)
 
 A single **tap/observer** interface can be attached between any two steps of the
@@ -651,10 +777,30 @@ initial implementation (useful for debugging, including by Claude Code).
 **Auditing** — persistent, structured, possibly tamper-evident — becomes a
 second implementation of the same interface later, with no interface churn.
 
-Taps are controlled by clean properties (no legacy `.gen.` prefix, since the
-"generic" project is deleted), e.g.
-`org.ccsds.moims.mo.mal.transport.sniff=true`. Exact property names are defined
-during implementation.
+**Status: sniffing built (16.0).** The interface is
+`org.ccsds.moims.mo.mal.transport.chain.Tap`: `message(direction, exchange)`
+and `frame(direction, exchange)`. A tap observes and must not change the
+exchange; it is called concurrently for different messages, and an exception it
+throws is logged without stopping the message. `TapStage` takes the place of a
+transport's encoding stage (`CodecStage`) and calls the tap around it: an
+outgoing message before its encoding and its frame after, an incoming frame
+before its decoding and its message after. Every transport builds its chains
+through `ChainSettings.encoding(...)`, so the tap covers TCP, ZMTP, HTTP, RMI,
+SPP and the file transport alike. An outgoing exchange carries its message as
+its body, so that the tap can show it.
+
+`SniffTap` is the first implementation: it logs at INFO on the logger
+`org.ccsds.moims.mo.mal.transport.sniff`, a message as its header and body
+elements (an incoming body is decoded to be logged; one that cannot be is
+logged as such), a frame as its length and first octets in hexadecimal.
+Settings: `org.ccsds.moims.mo.mal.transport.sniff` (false) turns sniffing on
+for every transport, and `org.ccsds.moims.mo.mal.transport.sniffbytes` (256)
+bounds the octets logged per frame (0 logs only the length); the same names
+under a transport's prefix (for example
+`org.ccsds.moims.mo.mal.transport.tcpip.sniff`) override them for that
+transport. Over SPP a frame is one Space Packet, and a segmented message is
+logged once it is reassembled. Auditing would be a second `Tap`; selecting a
+tap other than the sniffer is not built.
 
 Forward-looking hooks (enabled, not built)
 ------------------------------------------
@@ -676,8 +822,8 @@ Module layout
 -------------
 
 * **api-mal** — the new transport and stage **interfaces** (`LinkDriver`,
-  `Link`, `Stage`, `Exchange`, capability descriptor). The encoding-selection
-  strategy and the tap/observer interface of this design are not built yet.
+  `Link`, `Stage`, `Exchange`, `Tap`, capability descriptor). The
+  encoding-selection strategy of this design is not built yet.
 * **mal-impl** — the **framework implementation**: the chain builder, the
   default stages and ordered egress (`esa.mo.mal.impl.transport.chain`), and the
   one MAL transport, `ChainTransport`, with its parts — endpoints, addressing,
@@ -987,12 +1133,13 @@ interval, which covers file systems that report no changes. An optional fixed
 address keeps a provider's URIs across restarts. The module's own text
 encoding (`esa.mo.mal.encoder.line`) no longer matched the encoding API and is
 removed; the string encoding (`encoding-string`) gives readable message files.
-The module is back in the build, with tests. Known limitation: a receiver
-starts reading its directory when its transport is initialised, before the
-application has created its endpoints and started their delivery, so a message
-waiting in the directory can be read in that interval and discarded (the
-endpoint reports "Discarding message"); the testbed's test of a message
-written before its receiver starts fails about once in ten runs because of it.
+The module is back in the build, with tests. A receiver starts reading its
+directory when its first endpoint starts message delivery (the binding's
+`deliveryStarted` hook), not when its transport is initialised: reading at
+initialisation discarded a message already waiting in the directory, because
+no endpoint could receive it yet. Remaining limitation: a receiver whose
+endpoints start delivery at different times can still discard a message for
+an endpoint that is not yet delivering, as every transport does.
 
 **Testbeds.** The profiles that compared chain mode with the released path
 (`ESA_*_CHAIN`, `ESA_RMI_MIXED`) are removed: the standard profiles now run the
@@ -1193,7 +1340,7 @@ Priority and Future ideas sections.)
    statistics from the link, or delivery acks suffice. Forward-looking; not in
    the core refactor.
 4. **[detail] Compression defaults per link.** Channel (streaming) compression
-   on ordered reliable links (TCP, or SPP + reliability) vs message encoding
+   on ordered reliable links (TCP, or reliability on) vs message encoding
    (self-contained) on one-way/lossy links — and whether both layers run
    together on a given link.
 5. **[detail] Dictionary management.** How a message-encoding dictionary is
@@ -1283,8 +1430,9 @@ Appendix: survey findings that ground this design
   The broker still forwards a publisher's supplements to subscribers, as
   end-to-end metadata such as priority requires. The SPP endpoint never shared a list (it uses
   each message's own) but ignored the endpoint's supplements; it now merges
-  them as the other endpoints do (the MAL/SPP header does not carry
-  supplements on the wire, so this affects only the local view of a message).
+  them as the other endpoints do (the secondary header of CCSDS 524.1-B-1 does
+  not carry supplements on the wire, so with it this affects only the local
+  view of a message; that of CCSDS 524.1-W-2 carries them).
   The ESA SPP transport now has end-to-end tests over an in-memory transport
   (`transport-spp`), which found and fixed: the body of every received message
   decoded from the start of the packet instead of after the header (since

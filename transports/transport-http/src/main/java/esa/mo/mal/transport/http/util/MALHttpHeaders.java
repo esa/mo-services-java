@@ -21,11 +21,25 @@
 package esa.mo.mal.transport.http.util;
 
 import esa.mo.mal.impl.transport.BodyEncoding;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * Helpers for reading the MAL header fields carried over HTTP headers.
  */
 public abstract class MALHttpHeaders {
+
+    /**
+     * The header that carries the URI From of a MAL message.
+     */
+    public static final String FROM = "X-MAL-From";
+
+    /**
+     * The headers that carry a URI, URL-encoded on the wire so that any URI
+     * can be carried as an HTTP header value.
+     */
+    private static final List<String> URI_HEADERS
+            = Arrays.asList(FROM, "X-MAL-To", "Host", "request-target");
 
     /**
      * The value that versions of this transport before 14.2 sent for a header
@@ -47,6 +61,33 @@ public abstract class MALHttpHeaders {
      */
     public static boolean carriesNoValue(final String headerValue) {
         return headerValue == null || LEGACY_EMPTY_VALUE.equals(headerValue);
+    }
+
+    /**
+     * Returns the value to send for a header: a URI header is URL-encoded,
+     * other headers are sent as given.
+     *
+     * @param headerName The name of the header.
+     * @param headerValue The value of the header.
+     * @return The value to send.
+     */
+    public static String encodeValue(final String headerName, final String headerValue) {
+        return URI_HEADERS.contains(headerName) ? UriHelper.uriToAscii(headerValue) : headerValue;
+    }
+
+    /**
+     * Returns the value of a received header: empty if it carries no value,
+     * URL-decoded if it is a URI header, otherwise as received.
+     *
+     * @param headerName The name of the header.
+     * @param headerValue The value read for it, possibly null.
+     * @return The value of the header.
+     */
+    public static String decodeValue(final String headerName, final String headerValue) {
+        if (carriesNoValue(headerValue)) {
+            return "";
+        }
+        return URI_HEADERS.contains(headerName) ? UriHelper.uriToUtf8(headerValue) : headerValue;
     }
 
     /**

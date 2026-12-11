@@ -54,6 +54,13 @@ import org.ccsds.moims.mo.mal.transport.chain.Link;
  * files can be read and written by hand).
  *
  * <p>
+ * The incoming directory is read once the first endpoint starts message
+ * delivery; message files written before then wait in the directory. A message
+ * file read before its own endpoint exists or delivers is discarded, as with
+ * other transports, so a receiver should create and start all its endpoints
+ * before messages for them arrive.
+ *
+ * <p>
  * URIs have the form {@code <protocol>://<address>/<endpoint>}. The address is
  * the process name ({@code <pid>@<host>}) unless set; a fixed address keeps the
  * URIs of a provider the same across restarts.
@@ -136,13 +143,12 @@ public final class FileBinding implements TransportBinding {
     private final ChainSettings chainSettings;
     private TransportContext context;
     private PeerChannels channels;
+    private boolean reading;
 
     /**
-     * Constructor.
-     *
-     * @param protocol The protocol string.
-     * @param properties The QoS properties.
-     * @throws MALException On error.
+     * @param properties The transport's properties (see the settings above);
+     * may be null.
+     * @throws MALException If a setting has an invalid value.
      */
     public FileBinding(final Map properties) throws MALException {
         this.incomingDirectory = directory(properties, INCOMING_DIRECTORY_NAME,
@@ -172,6 +178,11 @@ public final class FileBinding implements TransportBinding {
     }
 
     @Override
+    public ChainSettings chainSettings() {
+        return chainSettings;
+    }
+
+    @Override
     public boolean supportsRouting() {
         return false;
     }
@@ -194,13 +205,18 @@ public final class FileBinding implements TransportBinding {
         return address;
     }
 
+    /**
+     * Starts reading the incoming directory when the first endpoint starts
+     * message delivery, not when the transport starts: a message file waiting
+     * in the directory stays there until an endpoint can receive it.
+     */
     @Override
-    public void start() throws MALException {
-        final PeerChannels current;
-        synchronized (this) {
-            current = channels;
+    public synchronized void deliveryStarted() throws MALException {
+        if (reading || channels == null) {
+            return;
         }
-        current.start();
+        channels.start();
+        reading = true;
         RLOGGER.log(Level.INFO, "File transport {0}: reading {1}, writing {2}, {3} files read ({4})",
                 new Object[]{address, incomingDirectory, outgoingDirectory,
                     deleteFiles ? "deleting" : "keeping", chainSettings.describe()});

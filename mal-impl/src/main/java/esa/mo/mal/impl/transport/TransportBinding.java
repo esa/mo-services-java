@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.impl.transport;
 
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import org.ccsds.moims.mo.mal.MALException;
@@ -95,6 +96,17 @@ public interface TransportBinding {
     }
 
     /**
+     * Called each time an endpoint of the transport starts message delivery,
+     * once the endpoint accepts messages. A binding that holds messages until
+     * a receiver exists (for example in files) may defer reading them until
+     * then.
+     *
+     * @throws MALException If the binding cannot start reading.
+     */
+    default void deliveryStarted() throws MALException {
+    }
+
+    /**
      * Opens a channel to a peer.
      *
      * @param header The header of the message that needs the channel.
@@ -129,6 +141,14 @@ public interface TransportBinding {
      * @throws MALException On error.
      */
     void close() throws MALException;
+
+    /**
+     * @return The chain settings of the binding's channels, which also
+     * select the transport's reliability; null if the binding has none.
+     */
+    default ChainSettings chainSettings() {
+        return null;
+    }
 
     /**
      * @param context The transport the endpoint belongs to.

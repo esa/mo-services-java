@@ -88,6 +88,7 @@ public final class TCPIPLinkDriver implements LinkDriver {
     private final ServerSocket adoptedServer;
     private final int maxFrameBytes;
     private final boolean tcpNoDelay;
+    private final int compressionLevel;
     private final Set<TCPIPLink> links = ConcurrentHashMap.newKeySet();
     private volatile InboundSink sink;
     private volatile ServerSocket serverSocket;
@@ -100,13 +101,24 @@ public final class TCPIPLinkDriver implements LinkDriver {
 
     private TCPIPLinkDriver(final InetSocketAddress serverBind, final ServerSocket adoptedServer,
             final int maxFrameBytes, final boolean tcpNoDelay) {
+        this(serverBind, adoptedServer, maxFrameBytes, tcpNoDelay, TCPIPLink.NO_COMPRESSION);
+    }
+
+    private TCPIPLinkDriver(final InetSocketAddress serverBind, final ServerSocket adoptedServer,
+            final int maxFrameBytes, final boolean tcpNoDelay, final int compressionLevel) {
         if (maxFrameBytes < TCPIPLink.LENGTH_FIELD_BYTES) {
             throw new IllegalArgumentException("maxFrameBytes too small: " + maxFrameBytes);
+        }
+        if (compressionLevel != TCPIPLink.NO_COMPRESSION
+                && (compressionLevel < 1 || compressionLevel > 9)) {
+            throw new IllegalArgumentException("compression level not between 1 and 9: "
+                    + compressionLevel);
         }
         this.serverBind = serverBind;
         this.adoptedServer = adoptedServer;
         this.maxFrameBytes = maxFrameBytes;
         this.tcpNoDelay = tcpNoDelay;
+        this.compressionLevel = compressionLevel;
     }
 
     /**
@@ -145,7 +157,8 @@ public final class TCPIPLinkDriver implements LinkDriver {
      * @return A driver with the same role and the given limit.
      */
     public TCPIPLinkDriver withMaxFrameBytes(final int maxBytes) {
-        return new TCPIPLinkDriver(serverBind, adoptedServer, maxBytes, tcpNoDelay);
+        return new TCPIPLinkDriver(serverBind, adoptedServer, maxBytes, tcpNoDelay,
+                compressionLevel);
     }
 
     /**
@@ -155,7 +168,21 @@ public final class TCPIPLinkDriver implements LinkDriver {
      * @return A driver with the same role and limits and the given setting.
      */
     public TCPIPLinkDriver withTcpNoDelay(final boolean noDelay) {
-        return new TCPIPLinkDriver(serverBind, adoptedServer, maxFrameBytes, noDelay);
+        return new TCPIPLinkDriver(serverBind, adoptedServer, maxFrameBytes, noDelay,
+                compressionLevel);
+    }
+
+    /**
+     * @param level The level, from 1 (fastest) to 9 (smallest), at which every
+     * connection compresses what it sends (see {@link TCPIPLink}); received
+     * streams are decompressed whatever the setting.
+     * @return A driver with the same role and limits that compresses.
+     */
+    public TCPIPLinkDriver withCompression(final int level) {
+        if (level < 1 || level > 9) {
+            throw new IllegalArgumentException("compression level not between 1 and 9: " + level);
+        }
+        return new TCPIPLinkDriver(serverBind, adoptedServer, maxFrameBytes, tcpNoDelay, level);
     }
 
     @Override
@@ -290,7 +317,7 @@ public final class TCPIPLinkDriver implements LinkDriver {
         if (tcpNoDelay) {
             socket.setTcpNoDelay(true);
         }
-        final TCPIPLink link = new TCPIPLink(socket, maxFrameBytes, this);
+        final TCPIPLink link = new TCPIPLink(socket, maxFrameBytes, compressionLevel, this);
         links.add(link);
         if (closed) {
             link.close();
