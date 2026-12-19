@@ -103,8 +103,9 @@ public abstract class BaseBinaryDecoder extends Decoder {
      * Decodes a Blob whose body is preceded by a 64-bit length (see the matching
      * {@code writeStream} in the encoder). Bodies that fit in a single byte array
      * are returned as a byte-array-backed Blob; larger ones are spooled to a
-     * temporary file and returned as a file-backed Blob, so a Blob above 2 GB is
-     * never held in memory.
+     * temporary file and returned as a Blob that owns it (see
+     * {@link Blob#ofTemporaryFile}), so a Blob above 2 GB is never held in
+     * memory and its file does not outlive it.
      *
      * @return the decoded Blob.
      * @throws MALException if the Blob could not be decoded.
@@ -117,17 +118,25 @@ public abstract class BaseBinaryDecoder extends Decoder {
             return new Blob(sourceBuffer.readBytes((int) length));
         }
 
-        // Too large for a single byte array: spool the body to a temporary file.
+        // Too large for a single byte array: spool the body to a temporary file,
+        // owned by the returned Blob and deleted with it.
+        final File tmp;
         try {
-            final File tmp = File.createTempFile("mal-blob-", ".bin");
-            tmp.deleteOnExit();
-            try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(tmp))) {
-                getBufferHolder().getBuf().readBytesInto(os, length);
-            }
-            return new Blob(tmp);
+            tmp = File.createTempFile("mal-blob-", ".bin");
         } catch (IOException ex) {
             throw new MALException("Unable to spool a large Blob to a temporary file", ex);
         }
+        final Blob blob = Blob.ofTemporaryFile(tmp);
+        try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(tmp))) {
+            getBufferHolder().getBuf().readBytesInto(os, length);
+        } catch (MALException | RuntimeException ex) {
+            blob.release();
+            throw ex;
+        } catch (IOException ex) {
+            blob.release();
+            throw new MALException("Unable to spool a large Blob to a temporary file", ex);
+        }
+        return blob;
     }
 
     /**

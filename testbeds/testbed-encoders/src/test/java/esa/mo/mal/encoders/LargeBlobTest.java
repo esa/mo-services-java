@@ -31,7 +31,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.URI;
 import java.util.Random;
 import org.ccsds.moims.mo.mal.structures.Blob;
 import static org.junit.Assert.assertEquals;
@@ -124,10 +123,8 @@ public class LargeBlobTest {
                 System.out.println("[4] Decoded " + decoded + " in " + elapsedMs(start) + " ms");
                 assertEquals(label + ": decoded length", size, decoded.getLengthLong());
 
-                // Remove the temporary file the decoder spools large Blobs into
-                if (decoded.isURLBased()) {
-                    new File(URI.create(decoded.getURL())).delete();
-                }
+                // Delete the temporary file the decoder spools large Blobs into
+                decoded.release();
             }
         } finally {
             srcFile.delete();
