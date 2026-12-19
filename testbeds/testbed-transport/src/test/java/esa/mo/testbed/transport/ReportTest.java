@@ -38,6 +38,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
@@ -52,6 +53,7 @@ public class ReportTest {
 
     private static Map<String, Object> report;
     private static Path directory;
+    private static volatile long busySum;
 
     @BeforeClass
     public static void runShortSuite() throws Exception {
@@ -63,8 +65,31 @@ public class ReportTest {
         final Sweep sweep = new Sweep("threads", "Threads over one link.", "threads", new int[]{1, 2},
                 n -> Scenario.builder("threads-" + n).warmupMillis(100).measureMillis(500)
                         .flow(FlowSpec.builder("send").threads(n).build()).build(), "send");
-        report = PerformanceSuite.run(new LoopbackAdapter(), "test",
-                Collections.singletonList(scenario), Collections.singletonList(sweep), directory);
+        // The loopback flows hand each message from thread to thread: they are
+        // parked, or reading the clock, nearly all the time, and the CPU sampler
+        // records neither, so a run can end with no samples. A thread computing
+        // in Java code makes the profile's samples certain.
+        final AtomicBoolean running = new AtomicBoolean(true);
+        final Thread busy = new Thread(() -> {
+            final long[] values = new long[64];
+            long sum = 0;
+            while (running.get()) {
+                for (int i = 0; i < values.length; i++) {
+                    values[i] = (sum * i) ^ (sum >>> 3);
+                    sum += Long.bitCount(values[i]);
+                }
+            }
+            busySum = sum;
+        }, "report-test-busy");
+        busy.setDaemon(true);
+        busy.start();
+        try {
+            report = PerformanceSuite.run(new LoopbackAdapter(), "test",
+                    Collections.singletonList(scenario), Collections.singletonList(sweep), directory);
+        } finally {
+            running.set(false);
+            busy.join();
+        }
     }
 
     @Test
