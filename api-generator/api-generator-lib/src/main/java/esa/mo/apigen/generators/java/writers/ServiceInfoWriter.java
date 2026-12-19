@@ -154,36 +154,6 @@ public final class ServiceInfoWriter {
         constant(upper + "_OP", JavaNaming.MAL + operationTypeOf(operation),
                 operationValue(model, operation))
                 .comment("Operation instance for operation " + upper).write(out);
-
-        if (operation.getPattern() == esa.mo.apigen.model.InteractionPattern.PUBSUB) {
-            writeSubscriptionKeys(out, operation, upper);
-        }
-    }
-
-    /**
-     * The names a subscription is keyed by, as an array and as the list built from it.
-     */
-    private static void writeSubscriptionKeys(JavaSource out, Operation operation, String upper) {
-        String comment = "Key names instance for " + upper
-                + " operation of pubsub interaction pattern";
-        MessageBody keys = operation.getMessage(InteractionStage.SUBSCRIPTION_KEYS);
-        StringBuilder buf = new StringBuilder("{");
-        String separator = "";
-
-        if (keys != null) {
-            for (Field field : keys.getFields()) {
-                buf.append(separator).append("new ").append(JavaNaming.MAL_STRUCTURES)
-                        .append("Identifier(\"").append(field.getName()).append("\")");
-                separator = ",\n            ";
-            }
-        }
-
-        constant("_" + upper + "_OP_KEY_NAMES", JavaNaming.MAL_STRUCTURES + "Identifier []",
-                buf.append('}').toString()).scope("private").comment(comment).write(out);
-        constant(upper + "_OP_KEY_NAMES", JavaNaming.MAL_STRUCTURES + "IdentifierList",
-                "new " + JavaNaming.MAL_STRUCTURES + "IdentifierList(new java.util.ArrayList<>("
-                + "java.util.Arrays.asList(_" + upper + "_OP_KEY_NAMES)))")
-                .scope("private").comment(comment).write(out);
     }
 
     /**
@@ -209,7 +179,8 @@ public final class ServiceInfoWriter {
 
     /**
      * The stages an operation declares a body for, in the order the operation takes them as
-     * arguments. A publish-subscribe operation is described by what it publishes alone.
+     * arguments. A publish-subscribe operation is described by what it publishes, then by
+     * the keys its subscriptions are filtered on.
      */
     private static List<InteractionStage> bodyStagesOf(Operation operation) {
         List<InteractionStage> stages = new ArrayList<InteractionStage>();
@@ -237,6 +208,7 @@ public final class ServiceInfoWriter {
                 break;
             case PUBSUB:
                 stages.add(InteractionStage.PUBLISH_NOTIFY);
+                stages.add(InteractionStage.SUBSCRIPTION_KEYS);
                 break;
             default:
                 break;

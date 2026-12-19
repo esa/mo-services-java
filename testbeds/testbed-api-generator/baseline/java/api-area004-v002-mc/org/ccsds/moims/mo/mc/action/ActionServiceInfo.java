@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mc.action;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -12,9 +10,9 @@ import org.ccsds.moims.mo.mal.OperationField;
 import org.ccsds.moims.mo.mal.ServiceInfo;
 import org.ccsds.moims.mo.mal.ServiceKey;
 import org.ccsds.moims.mo.mal.UnknownException;
+import org.ccsds.moims.mo.mal.structures.Attribute;
 import org.ccsds.moims.mo.mal.structures.Element;
 import org.ccsds.moims.mo.mal.structures.Identifier;
-import org.ccsds.moims.mo.mal.structures.IdentifierList;
 import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mc.DuplicateException;
 import org.ccsds.moims.mo.mc.InvalidException;
@@ -88,21 +86,11 @@ public class ActionServiceInfo extends ServiceInfo {
             new UShort(2), 
             new OperationField[] {
                 new OperationField("progressEvent", false, null, "")}, 
+            new OperationField[] {
+                new OperationField("requestId", false, Attribute.LONG_SHORT_FORM, ""),
+                new OperationField("actionKey", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("actionCategory", false, Attribute.UOCTET_SHORT_FORM, "")}, 
             "The monitorExecution operation allows a consumer to be informed of the progress in the execution of an action or a set of actions.");
-
-    /**
-     * Key names instance for MONITOREXECUTION operation of pubsub interaction
-     * pattern.
-     */
-    private static final Identifier [] _MONITOREXECUTION_OP_KEY_NAMES = {new Identifier("requestId"),
-            new Identifier("actionKey"),
-            new Identifier("actionCategory")};
-
-    /**
-     * Key names instance for MONITOREXECUTION operation of pubsub interaction
-     * pattern.
-     */
-    private static final IdentifierList MONITOREXECUTION_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITOREXECUTION_OP_KEY_NAMES)));
 
     /**
      * Area elements.

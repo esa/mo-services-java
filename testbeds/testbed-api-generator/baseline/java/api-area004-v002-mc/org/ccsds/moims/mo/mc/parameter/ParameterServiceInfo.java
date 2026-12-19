@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mc.parameter;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -74,18 +72,10 @@ public class ParameterServiceInfo extends ServiceInfo {
                 new OperationField("timestamp", false, Attribute.TIME_SHORT_FORM, ""),
                 new OperationField("samplingTime", true, Attribute.TIME_SHORT_FORM, ""),
                 new OperationField("newValue", false, ParameterValueData.SHORT_FORM, "")}, 
+            new OperationField[] {
+                new OperationField("parameterKey", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("parameterVersion", false, Attribute.UINTEGER_SHORT_FORM, "")}, 
             "The monitorValue operation allows a consumer to subscribe for parameter value reports.");
-
-    /**
-     * Key names instance for MONITORVALUE operation of pubsub interaction pattern.
-     */
-    private static final Identifier [] _MONITORVALUE_OP_KEY_NAMES = {new Identifier("parameterKey"),
-            new Identifier("parameterVersion")};
-
-    /**
-     * Key names instance for MONITORVALUE operation of pubsub interaction pattern.
-     */
-    private static final IdentifierList MONITORVALUE_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORVALUE_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation GETVALUE.

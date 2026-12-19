@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mps.planningrequest;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -13,9 +11,9 @@ import org.ccsds.moims.mo.mal.MOErrorException;
 import org.ccsds.moims.mo.mal.OperationField;
 import org.ccsds.moims.mo.mal.ServiceInfo;
 import org.ccsds.moims.mo.mal.ServiceKey;
+import org.ccsds.moims.mo.mal.structures.Attribute;
 import org.ccsds.moims.mo.mal.structures.Element;
 import org.ccsds.moims.mo.mal.structures.Identifier;
-import org.ccsds.moims.mo.mal.structures.IdentifierList;
 import org.ccsds.moims.mo.mal.structures.ObjectRef;
 import org.ccsds.moims.mo.mal.structures.ObjectRefList;
 import org.ccsds.moims.mo.mal.structures.UShort;
@@ -193,24 +191,14 @@ public class PlanningRequestServiceInfo extends ServiceInfo {
             new UShort(4), 
             new OperationField[] {
                 new OperationField("requestStatusUpdate", false, RequestStatusUpdate.SHORT_FORM, "")}, 
+            new OperationField[] {
+                new OperationField("instanceID", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("definitionID", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("userID", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("userReference", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("status", false, Attribute.USHORT_SHORT_FORM, ""),
+                new OperationField("outputPlanID", false, Attribute.IDENTIFIER_SHORT_FORM, "")}, 
             "The monitorRequestStatus operation is used to subscribe to status updates for a filtered set of planning RequestInstances.  The operation uses the Publish-Subscribe interaction pattern, with the body of the notification message comprising a RequestStatusUpdate for a subscribed RequestInstance.");
-
-    /**
-     * Key names instance for MONITORREQUESTSTATUS operation of pubsub interaction
-     * pattern.
-     */
-    private static final Identifier [] _MONITORREQUESTSTATUS_OP_KEY_NAMES = {new Identifier("instanceID"),
-            new Identifier("definitionID"),
-            new Identifier("userID"),
-            new Identifier("userReference"),
-            new Identifier("status"),
-            new Identifier("outputPlanID")};
-
-    /**
-     * Key names instance for MONITORREQUESTSTATUS operation of pubsub interaction
-     * pattern.
-     */
-    private static final IdentifierList MONITORREQUESTSTATUS_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORREQUESTSTATUS_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation GETREQUEST.

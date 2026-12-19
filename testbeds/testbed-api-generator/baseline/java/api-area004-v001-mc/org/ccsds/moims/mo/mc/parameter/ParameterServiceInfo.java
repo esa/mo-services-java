@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mc.parameter;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.com.COMObject;
 import org.ccsds.moims.mo.com.COMService;
 import org.ccsds.moims.mo.com.DuplicateException;
@@ -81,17 +79,8 @@ public class ParameterServiceInfo extends COMService {
             new OperationField[] {
                 new OperationField("objId", true, ObjectId.SHORT_FORM, "The MAL EntityKey.firstSubKey shall contain the parameter name.\nThe MAL EntityKey.secondSubKey shall contain the ParameterIdentity object instance identifier.\nThe MAL EntityKey.thirdSubKey shall contain the ParameterDefinition object instance identifier.\nThe MAL EntityKey.fourthSubKey shall contain the new ParameterValueInstance object instance identifier.\nThe timestamp of the ParameterValueInstance report shall be taken from the publish message and shall be the time of the parameter value update.\nThe publish message shall include the ObjectId of the source link of the report.\nIf no source link is needed then the ObjectId shall be replaced with a NULL."),
                 new OperationField("newValue", true, ParameterValue.SHORT_FORM, "The second part of the publish message shall be the ParameterValueInstance object value.")}, 
+            new OperationField[] {}, 
             "The monitorValue operation allows a consumer to subscribe for parameter value reports.");
-
-    /**
-     * Key names instance for MONITORVALUE operation of pubsub interaction pattern.
-     */
-    private static final Identifier [] _MONITORVALUE_OP_KEY_NAMES = {};
-
-    /**
-     * Key names instance for MONITORVALUE operation of pubsub interaction pattern.
-     */
-    private static final IdentifierList MONITORVALUE_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORVALUE_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation GETVALUE.

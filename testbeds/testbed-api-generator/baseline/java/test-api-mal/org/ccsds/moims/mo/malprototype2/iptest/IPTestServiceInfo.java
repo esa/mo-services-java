@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.malprototype2.iptest;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -14,7 +12,6 @@ import org.ccsds.moims.mo.mal.ServiceInfo;
 import org.ccsds.moims.mo.mal.ServiceKey;
 import org.ccsds.moims.mo.mal.structures.Element;
 import org.ccsds.moims.mo.mal.structures.Identifier;
-import org.ccsds.moims.mo.mal.structures.IdentifierList;
 import org.ccsds.moims.mo.mal.structures.ObjectRef;
 import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.malprototype.structures.TestPublishDeregister;
@@ -68,17 +65,8 @@ public class IPTestServiceInfo extends ServiceInfo {
             new UShort(100), 
             new OperationField[] {
                 new OperationField("pub", true, TestUpdate.SHORT_FORM, "")}, 
+            new OperationField[] {}, 
             "This operation initiates a Pub/Sub interaction. It is not implemented by the service provider but by a broker.");
-
-    /**
-     * Key names instance for MONITOR operation of pubsub interaction pattern.
-     */
-    private static final Identifier [] _MONITOR_OP_KEY_NAMES = {};
-
-    /**
-     * Key names instance for MONITOR operation of pubsub interaction pattern.
-     */
-    private static final IdentifierList MONITOR_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITOR_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation MONITOR2.
@@ -99,17 +87,8 @@ public class IPTestServiceInfo extends ServiceInfo {
             new UShort(100), 
             new OperationField[] {
                 new OperationField("pub", true, TestUpdate.SHORT_FORM, "")}, 
+            new OperationField[] {}, 
             "This operation initiates a Pub/Sub interaction. It is not implemented by the service provider but by a broker.");
-
-    /**
-     * Key names instance for MONITOR2 operation of pubsub interaction pattern.
-     */
-    private static final Identifier [] _MONITOR2_OP_KEY_NAMES = {};
-
-    /**
-     * Key names instance for MONITOR2 operation of pubsub interaction pattern.
-     */
-    private static final IdentifierList MONITOR2_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITOR2_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation PUBLISHUPDATES.

@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mc.packet;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -13,7 +11,6 @@ import org.ccsds.moims.mo.mal.ServiceKey;
 import org.ccsds.moims.mo.mal.structures.Attribute;
 import org.ccsds.moims.mo.mal.structures.Element;
 import org.ccsds.moims.mo.mal.structures.Identifier;
-import org.ccsds.moims.mo.mal.structures.IdentifierList;
 import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mc.MCHelper;
 
@@ -63,17 +60,9 @@ public class PacketServiceInfo extends ServiceInfo {
             new OperationField[] {
                 new OperationField("timestamp", false, Attribute.TIME_SHORT_FORM, ""),
                 new OperationField("spacePacket", false, Attribute.BLOB_SHORT_FORM, "")}, 
+            new OperationField[] {
+                new OperationField("apid", false, Attribute.USHORT_SHORT_FORM, "")}, 
             "The deliverPacket operation allows a provider to publish space packets with associated metadata, and a consumer to receive a filtered set of those packets.");
-
-    /**
-     * Key names instance for DELIVERPACKET operation of pubsub interaction pattern.
-     */
-    private static final Identifier [] _DELIVERPACKET_OP_KEY_NAMES = {new Identifier("apid")};
-
-    /**
-     * Key names instance for DELIVERPACKET operation of pubsub interaction pattern.
-     */
-    private static final IdentifierList DELIVERPACKET_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_DELIVERPACKET_OP_KEY_NAMES)));
 
     /**
      * Area elements.

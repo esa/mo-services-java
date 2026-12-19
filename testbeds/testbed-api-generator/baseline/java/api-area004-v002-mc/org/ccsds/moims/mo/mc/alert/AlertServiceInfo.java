@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mc.alert;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -69,19 +67,11 @@ public class AlertServiceInfo extends ServiceInfo {
             new OperationField[] {
                 new OperationField("timestamp", false, Attribute.TIME_SHORT_FORM, ""),
                 new OperationField("arguments", true, NullableAttributeList.SHORT_FORM, "")}, 
+            new OperationField[] {
+                new OperationField("alertKey", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("alertVersion", false, Attribute.UINTEGER_SHORT_FORM, ""),
+                new OperationField("alertSeverity", false, Attribute.UOCTET_SHORT_FORM, "")}, 
             "The monitorAlert operation allows a consumer to subscribe for alerts.");
-
-    /**
-     * Key names instance for MONITORALERT operation of pubsub interaction pattern.
-     */
-    private static final Identifier [] _MONITORALERT_OP_KEY_NAMES = {new Identifier("alertKey"),
-            new Identifier("alertVersion"),
-            new Identifier("alertSeverity")};
-
-    /**
-     * Key names instance for MONITORALERT operation of pubsub interaction pattern.
-     */
-    private static final IdentifierList MONITORALERT_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORALERT_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation GETALERTCONFIGURATION.

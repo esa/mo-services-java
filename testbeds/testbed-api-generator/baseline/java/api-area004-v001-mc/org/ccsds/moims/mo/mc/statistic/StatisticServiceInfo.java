@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mc.statistic;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.com.COMObject;
 import org.ccsds.moims.mo.com.COMService;
 import org.ccsds.moims.mo.com.InvalidException;
@@ -21,7 +19,6 @@ import org.ccsds.moims.mo.mal.ServiceKey;
 import org.ccsds.moims.mo.mal.structures.Attribute;
 import org.ccsds.moims.mo.mal.structures.Element;
 import org.ccsds.moims.mo.mal.structures.Identifier;
-import org.ccsds.moims.mo.mal.structures.IdentifierList;
 import org.ccsds.moims.mo.mal.structures.LongList;
 import org.ccsds.moims.mo.mal.structures.UOctet;
 import org.ccsds.moims.mo.mal.structures.UShort;
@@ -133,19 +130,8 @@ public class StatisticServiceInfo extends COMService {
                 new OperationField("relatedId", true, Attribute.LONG_SHORT_FORM, "The MAL EntityKey.firstSubKey shall contain the statistic function name.\nThe MAL EntityKey.secondSubKey shall contain the StatisticLink object instance identifier.\nThe MAL EntityKey.thirdSubKey shall contain the ParameterIdentity object instance identifier.\nThe MAL EntityKey.fourthSubKey shall contain the new StatisticValueInstance object instance identifier.\nThe timestamp of the StatisticValueInstance report shall be taken from the publish message.\nThe related link of the update shall be held in the relatedId field."),
                 new OperationField("sourceId", true, ObjectId.SHORT_FORM, "The source link of the StatisticValueInstance shall be held in the sourceId field.\nIf no source link is needed then the sourceId shall be set to NULL."),
                 new OperationField("statisticValue", true, StatisticValue.SHORT_FORM, "The second part of the publish message shall be the StatisticValueInstance object value.")}, 
+            new OperationField[] {}, 
             "The monitorStatistics operation allows a consumer to subscribe for statistical evaluation value reports.\nIt should be noted that no evaluation reports will be generated if the service provider has been disabled via the enableService operation.");
-
-    /**
-     * Key names instance for MONITORSTATISTICS operation of pubsub interaction
-     * pattern.
-     */
-    private static final Identifier [] _MONITORSTATISTICS_OP_KEY_NAMES = {};
-
-    /**
-     * Key names instance for MONITORSTATISTICS operation of pubsub interaction
-     * pattern.
-     */
-    private static final IdentifierList MONITORSTATISTICS_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORSTATISTICS_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation ENABLESERVICE.

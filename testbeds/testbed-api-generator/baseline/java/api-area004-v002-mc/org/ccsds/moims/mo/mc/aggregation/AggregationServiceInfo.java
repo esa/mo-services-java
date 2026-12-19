@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mc.aggregation;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -73,18 +71,10 @@ public class AggregationServiceInfo extends ServiceInfo {
             new OperationField[] {
                 new OperationField("timestamp", false, Attribute.TIME_SHORT_FORM, ""),
                 new OperationField("values", false, ParameterValueDataList.SHORT_FORM, "")}, 
+            new OperationField[] {
+                new OperationField("aggregationKey", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("aggregationVersion", false, Attribute.UINTEGER_SHORT_FORM, "")}, 
             "The monitorValue operation allows a consumer to subscribe for aggregation value reports.");
-
-    /**
-     * Key names instance for MONITORVALUE operation of pubsub interaction pattern.
-     */
-    private static final Identifier [] _MONITORVALUE_OP_KEY_NAMES = {new Identifier("aggregationKey"),
-            new Identifier("aggregationVersion")};
-
-    /**
-     * Key names instance for MONITORVALUE operation of pubsub interaction pattern.
-     */
-    private static final IdentifierList MONITORVALUE_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORVALUE_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation GETVALUE.

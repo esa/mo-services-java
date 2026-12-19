@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mps.planexecutioncontrol;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -196,22 +194,12 @@ public class PlanExecutionControlServiceInfo extends ServiceInfo {
             new UShort(3), 
             new OperationField[] {
                 new OperationField("planUpdate", false, PlanUpdate.SHORT_FORM, "")}, 
+            new OperationField[] {
+                new OperationField("planID", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("precursor", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("status", false, Attribute.USHORT_SHORT_FORM, ""),
+                new OperationField("originator", false, Attribute.IDENTIFIER_SHORT_FORM, "")}, 
             "The monitorPlanExecution operation is used to subscribe to status updates for a filtered set of Plans that have been submitted to a plan execution function.  The operation uses the Publish-Subscribe interaction pattern, with the body of the notification message comprising a PlanUpdate for a subscribed Plan. The operation is equivalent to the monitorPlanStatus operation of the Plan Distribution Service, but only reports the status of plans currently being managed by a plan execution function.");
-
-    /**
-     * Key names instance for MONITORPLANEXECUTION operation of pubsub interaction
-     * pattern.
-     */
-    private static final Identifier [] _MONITORPLANEXECUTION_OP_KEY_NAMES = {new Identifier("planID"),
-            new Identifier("precursor"),
-            new Identifier("status"),
-            new Identifier("originator")};
-
-    /**
-     * Key names instance for MONITORPLANEXECUTION operation of pubsub interaction
-     * pattern.
-     */
-    private static final IdentifierList MONITORPLANEXECUTION_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORPLANEXECUTION_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation MONITORPLANEXECUTIONDETAIL.
@@ -232,22 +220,12 @@ public class PlanExecutionControlServiceInfo extends ServiceInfo {
             new UShort(4), 
             new OperationField[] {
                 new OperationField("detailUpdate", false, null, "")}, 
+            new OperationField[] {
+                new OperationField("planID", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("subPlan", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("tag", false, Attribute.STRING_SHORT_FORM, ""),
+                new OperationField("type", false, Attribute.IDENTIFIER_SHORT_FORM, "")}, 
             "The monitorPlanExecutionDetail operation is used to subscribe to updates that report changes in the detailed execution status for a filtered set of Plan contents at the level of planning activities, events and resources.  A planning function requires feedback at the level of planning activities and events to be able to reconstitute the status of planning requests, as well to support re-planning.  The operation uses the Publish-Subscribe interaction pattern. It is implementation dependent which details are reported on, but this may be any combination of planning activities, events, and resources.  The notification message body comprises a single structure of the abstract class PlanDetailUpdate, which corresponds to one of the concrete classes ActivityUpdate, EventUpdate, or ResourceUpdate.");
-
-    /**
-     * Key names instance for MONITORPLANEXECUTIONDETAIL operation of pubsub interaction
-     * pattern.
-     */
-    private static final Identifier [] _MONITORPLANEXECUTIONDETAIL_OP_KEY_NAMES = {new Identifier("planID"),
-            new Identifier("subPlan"),
-            new Identifier("tag"),
-            new Identifier("type")};
-
-    /**
-     * Key names instance for MONITORPLANEXECUTIONDETAIL operation of pubsub interaction
-     * pattern.
-     */
-    private static final IdentifierList MONITORPLANEXECUTIONDETAIL_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORPLANEXECUTIONDETAIL_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation ACTIVATESUBPLAN.
@@ -338,19 +316,9 @@ public class PlanExecutionControlServiceInfo extends ServiceInfo {
             new UShort(6), 
             new OperationField[] {
                 new OperationField("subPlanUpdate", false, SubPlanUpdate.SHORT_FORM, "")}, 
+            new OperationField[] {
+                new OperationField("subPlan", false, Attribute.IDENTIFIER_SHORT_FORM, "")}, 
             "The monitorSubPlanExecution operation is used to subscribe to status updates for a filtered set of SubPlans.  The operation uses the Publish-Subscribe interaction pattern, with the body of the notification message comprising a SubPlanUpdate for a subscribed sub-plan.");
-
-    /**
-     * Key names instance for MONITORSUBPLANEXECUTION operation of pubsub interaction
-     * pattern.
-     */
-    private static final Identifier [] _MONITORSUBPLANEXECUTION_OP_KEY_NAMES = {new Identifier("subPlan")};
-
-    /**
-     * Key names instance for MONITORSUBPLANEXECUTION operation of pubsub interaction
-     * pattern.
-     */
-    private static final IdentifierList MONITORSUBPLANEXECUTION_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORSUBPLANEXECUTION_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation SUSPENDACTIVITY.

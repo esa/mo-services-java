@@ -144,6 +144,8 @@ public class MALPubSubOperation extends MALOperation {
 
     private final OperationField[] pubSubNotifyStage;
 
+    private final OperationField[] subscriptionKeys;
+
     /**
      * Initialises the internal variables with the supplied values.
      *
@@ -153,16 +155,19 @@ public class MALPubSubOperation extends MALOperation {
      * @param capabilitySet Capability set of the operation.
      * @param fields PUB-SUB fields. transmitted by the PUBLISH/NOTIFY message
      * of a PUBLISH-SUBSCRIBE operation.
+     * @param subscriptionKeys The subscription keys of the operation, in the
+     * order of the key values of an update. NULL is taken as no keys.
      * @throws java.lang.IllegalArgumentException If any argument is null,
-     * except the operation stage arguments.
+     * except the operation stage arguments and the subscription keys.
      */
     public MALPubSubOperation(final ServiceKey serviceKey,
             final UShort number,
             final Identifier name,
             final UShort capabilitySet,
-            final OperationField[] fields)
+            final OperationField[] fields,
+            final OperationField[] subscriptionKeys)
             throws java.lang.IllegalArgumentException {
-        this(serviceKey, number, name, capabilitySet, fields, null);
+        this(serviceKey, number, name, capabilitySet, fields, subscriptionKeys, null);
     }
 
     /**
@@ -174,15 +179,19 @@ public class MALPubSubOperation extends MALOperation {
      * @param capabilitySet Capability set of the operation.
      * @param fields PUB-SUB fields. transmitted by the PUBLISH/NOTIFY message
      * of a PUBLISH-SUBSCRIBE operation.
+     * @param subscriptionKeys The subscription keys of the operation, in the
+     * order of the key values of an update. NULL is taken as no keys.
      * @param comment The operation comment.
      * @throws java.lang.IllegalArgumentException If any argument is null,
-     * except the operation stage arguments.
+     * except the operation stage arguments, the subscription keys and the
+     * comment.
      */
     public MALPubSubOperation(final ServiceKey serviceKey,
             final UShort number,
             final Identifier name,
             final UShort capabilitySet,
             final OperationField[] fields,
+            final OperationField[] subscriptionKeys,
             final String comment)
             throws java.lang.IllegalArgumentException {
         super(serviceKey, number, name, InteractionType.PUBSUB, capabilitySet, comment);
@@ -204,6 +213,40 @@ public class MALPubSubOperation extends MALOperation {
 
         this.pubSubPublishStage = publishFields;
         this.pubSubNotifyStage = notifyFields;
+        this.subscriptionKeys = (subscriptionKeys != null) ? subscriptionKeys : new OperationField[0];
+    }
+
+    /**
+     * Returns the subscription keys of the operation: the name, the type and
+     * the comment of each key, in the order of the key values of an update.
+     * A consumer can use them to name the key values it receives and to give
+     * the values of a subscription filter the type of their key.
+     *
+     * <p>
+     * The keys are not a stage of the operation: their values travel in the
+     * update header of a PUBLISH and NOTIFY message, and in the filters of a
+     * subscription. The type of a key is an attribute or an enumeration; the
+     * value of an enumeration key travels as a MAL UShort.
+     *
+     * @return The subscription keys, empty if the operation has none.
+     */
+    public OperationField[] getSubscriptionKeys() {
+        return subscriptionKeys.clone();
+    }
+
+    /**
+     * Returns the names of the subscription keys of the operation, in the
+     * order of the key values of an update.
+     *
+     * @return The names of the subscription keys, empty if the operation has
+     * none.
+     */
+    public IdentifierList getSubscriptionKeyNames() {
+        IdentifierList names = new IdentifierList();
+        for (OperationField key : subscriptionKeys) {
+            names.add(new Identifier(key.getFieldName()));
+        }
+        return names;
     }
 
     /**

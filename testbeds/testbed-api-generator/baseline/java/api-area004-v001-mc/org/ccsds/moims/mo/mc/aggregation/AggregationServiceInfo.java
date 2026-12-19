@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mc.aggregation;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.com.COMObject;
 import org.ccsds.moims.mo.com.COMService;
 import org.ccsds.moims.mo.com.DuplicateException;
@@ -79,17 +77,8 @@ public class AggregationServiceInfo extends COMService {
             new OperationField[] {
                 new OperationField("objId", true, ObjectId.SHORT_FORM, "The MAL EntityKey.firstSubKey shall contain the aggregation name.\nThe MAL EntityKey.secondSubKey shall contain the AggregationIdentity object instance identifier.\nThe MAL EntityKey.thirdSubKey shall contain the AggregationDefinition object instance identifier.\nThe MAL EntityKey.fourthSubKey shall contain the new AggregationValueInstance object instance identifier.\nThe timestamp of the AggregationValueInstance report shall be taken from the publish message.\nThe publish message shall include the ObjectId of the source link of the report.\nIf no source link is needed then the ObjectId shall be replaced with a NULL."),
                 new OperationField("newValue", true, AggregationValue.SHORT_FORM, "The second part of the publish message shall be the AggregationValue.")}, 
+            new OperationField[] {}, 
             "The monitorValue operation allows a consumer to subscribe for aggregation value reports.");
-
-    /**
-     * Key names instance for MONITORVALUE operation of pubsub interaction pattern.
-     */
-    private static final Identifier [] _MONITORVALUE_OP_KEY_NAMES = {};
-
-    /**
-     * Key names instance for MONITORVALUE operation of pubsub interaction pattern.
-     */
-    private static final IdentifierList MONITORVALUE_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORVALUE_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation GETVALUE.

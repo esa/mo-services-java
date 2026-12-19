@@ -23,6 +23,7 @@ The different versions and respective updates are the following:
 * Fixes a peer's newer connection being dropped when its older connection closes
 * Removes the compiler warnings of the main build (COMService is no longer deprecated)
 * Moves the transport tests to the new transport testbed, which can inject link faults (lost, duplicated and reordered frames, link outages)
+* Adds the subscription keys to MALPubSubOperation, so that a consumer can discover the name and type of each key (its constructors take the keys after the PUB-SUB fields, and the generated ServiceInfo no longer holds private key-name constants)
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI

@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mps.plandistribution;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -12,9 +10,9 @@ import org.ccsds.moims.mo.mal.MOErrorException;
 import org.ccsds.moims.mo.mal.OperationField;
 import org.ccsds.moims.mo.mal.ServiceInfo;
 import org.ccsds.moims.mo.mal.ServiceKey;
+import org.ccsds.moims.mo.mal.structures.Attribute;
 import org.ccsds.moims.mo.mal.structures.Element;
 import org.ccsds.moims.mo.mal.structures.Identifier;
-import org.ccsds.moims.mo.mal.structures.IdentifierList;
 import org.ccsds.moims.mo.mal.structures.ObjectRefList;
 import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mps.InvalidException;
@@ -144,22 +142,12 @@ public class PlanDistributionServiceInfo extends ServiceInfo {
             new UShort(2), 
             new OperationField[] {
                 new OperationField("planUpdate", false, PlanUpdate.SHORT_FORM, "")}, 
+            new OperationField[] {
+                new OperationField("planID", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("precursor", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("status", false, Attribute.USHORT_SHORT_FORM, ""),
+                new OperationField("originator", false, Attribute.IDENTIFIER_SHORT_FORM, "")}, 
             "The monitorPlanStatus operation is used to subscribe to status updates for a filtered set of Plans.  The operation uses the Publish-Subscribe interaction pattern, with the body of the notification message comprising a PlanUpdate for a subscribed Plan.");
-
-    /**
-     * Key names instance for MONITORPLANSTATUS operation of pubsub interaction
-     * pattern.
-     */
-    private static final Identifier [] _MONITORPLANSTATUS_OP_KEY_NAMES = {new Identifier("planID"),
-            new Identifier("precursor"),
-            new Identifier("status"),
-            new Identifier("originator")};
-
-    /**
-     * Key names instance for MONITORPLANSTATUS operation of pubsub interaction
-     * pattern.
-     */
-    private static final IdentifierList MONITORPLANSTATUS_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORPLANSTATUS_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation MONITORPLAN.
@@ -180,20 +168,12 @@ public class PlanDistributionServiceInfo extends ServiceInfo {
             new UShort(3), 
             new OperationField[] {
                 new OperationField("plan", false, Plan.SHORT_FORM, "")}, 
+            new OperationField[] {
+                new OperationField("planID", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("precursor", false, Attribute.IDENTIFIER_SHORT_FORM, ""),
+                new OperationField("status", false, Attribute.USHORT_SHORT_FORM, ""),
+                new OperationField("originator", false, Attribute.IDENTIFIER_SHORT_FORM, "")}, 
             "The monitorPlan operation is used by a consumer to subscribe to receive new Plans, or new versions of Plans, as they published.  The operation uses the Publish-Subscribe interaction pattern, with the body of the notification message comprising a Plan.");
-
-    /**
-     * Key names instance for MONITORPLAN operation of pubsub interaction pattern.
-     */
-    private static final Identifier [] _MONITORPLAN_OP_KEY_NAMES = {new Identifier("planID"),
-            new Identifier("precursor"),
-            new Identifier("status"),
-            new Identifier("originator")};
-
-    /**
-     * Key names instance for MONITORPLAN operation of pubsub interaction pattern.
-     */
-    private static final IdentifierList MONITORPLAN_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_MONITORPLAN_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation QUERYPLAN.

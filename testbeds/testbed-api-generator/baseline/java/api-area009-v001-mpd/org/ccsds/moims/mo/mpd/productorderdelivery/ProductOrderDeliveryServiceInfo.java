@@ -1,7 +1,5 @@
 package org.ccsds.moims.mo.mpd.productorderdelivery;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALOperation;
@@ -13,7 +11,6 @@ import org.ccsds.moims.mo.mal.ServiceKey;
 import org.ccsds.moims.mo.mal.structures.Attribute;
 import org.ccsds.moims.mo.mal.structures.Element;
 import org.ccsds.moims.mo.mal.structures.Identifier;
-import org.ccsds.moims.mo.mal.structures.IdentifierList;
 import org.ccsds.moims.mo.mal.structures.UShort;
 import org.ccsds.moims.mo.mpd.MPDHelper;
 import org.ccsds.moims.mo.mpd.structures.Product;
@@ -67,20 +64,10 @@ public class ProductOrderDeliveryServiceInfo extends ServiceInfo {
                 new OperationField("filename", false, Attribute.STRING_SHORT_FORM, "The filename of the mission data product."),
                 new OperationField("deliveredTo", false, Attribute.URI_SHORT_FORM, "The location's URI where the mission data product was delivered."),
                 new OperationField("success", false, Attribute.BOOLEAN_SHORT_FORM, "The status indicating the successful delivery of the mission data product.")}, 
+            new OperationField[] {
+                new OperationField("user", false, Attribute.IDENTIFIER_SHORT_FORM, "The user associated with the standing order of the product being notified."),
+                new OperationField("orderID", false, Attribute.LONG_SHORT_FORM, "The orderID of the standing order for the product being notified.")}, 
             "The notifyProductDelivery operation publishes a notification whenever a product has been delivered by file transfer in accordance with an existing standing order.");
-
-    /**
-     * Key names instance for NOTIFYPRODUCTDELIVERY operation of pubsub interaction
-     * pattern.
-     */
-    private static final Identifier [] _NOTIFYPRODUCTDELIVERY_OP_KEY_NAMES = {new Identifier("user"),
-            new Identifier("orderID")};
-
-    /**
-     * Key names instance for NOTIFYPRODUCTDELIVERY operation of pubsub interaction
-     * pattern.
-     */
-    private static final IdentifierList NOTIFYPRODUCTDELIVERY_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_NOTIFYPRODUCTDELIVERY_OP_KEY_NAMES)));
 
     /**
      * Operation number literal for operation DELIVERPRODUCTS.
@@ -101,20 +88,10 @@ public class ProductOrderDeliveryServiceInfo extends ServiceInfo {
             new UShort(2), 
             new OperationField[] {
                 new OperationField("product", false, Product.SHORT_FORM, "The mission data product.")}, 
+            new OperationField[] {
+                new OperationField("user", false, Attribute.IDENTIFIER_SHORT_FORM, "The user associated with the standing order of the product being notified."),
+                new OperationField("orderID", false, Attribute.LONG_SHORT_FORM, "The orderID of the standing order for the product being notified.")}, 
             "The deliverProducts operation publishes mission data products directly via the service interface for an existing standing order.");
-
-    /**
-     * Key names instance for DELIVERPRODUCTS operation of pubsub interaction
-     * pattern.
-     */
-    private static final Identifier [] _DELIVERPRODUCTS_OP_KEY_NAMES = {new Identifier("user"),
-            new Identifier("orderID")};
-
-    /**
-     * Key names instance for DELIVERPRODUCTS operation of pubsub interaction
-     * pattern.
-     */
-    private static final IdentifierList DELIVERPRODUCTS_OP_KEY_NAMES = new IdentifierList(new ArrayList<>(Arrays.asList(_DELIVERPRODUCTS_OP_KEY_NAMES)));
 
     /**
      * Area elements.
