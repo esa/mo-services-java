@@ -41,9 +41,9 @@ The deployment of standardized interoperable interfaces between operating Agenci
 
 ## Building Prerequisites
 
-1. Install Java SDK 11 (also works with other Java versions, 1.8 is the oldest version supported - Check GitHub Workflows)
+1. Install Java SDK 21 (the oldest version supported; the GitHub Workflows also build with Java 25)
 ```bash
-sudo apt-get install openjdk-11-jdk
+sudo apt-get install openjdk-21-jdk
 ```
 2. Install Apache Maven
 ```bash

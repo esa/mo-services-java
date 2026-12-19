@@ -5,6 +5,7 @@ These Release Notes include a short summary of the updates done for each version
 The different versions and respective updates are the following:
 
 ### Version 16.0 (not yet released)
+* Requires Java 21 (previously Java 8)
 * Replaces the transport layer with transport chains and removes the transport-generic library
 * Replaces the transport base classes with a single ChainTransport assembled from a binding per protocol (the transport factories, their properties and the wire format are unchanged)
 * Removes Transport, TCPIPTransport, RMITransport, ZMTPTransport, HTTPTransport, SPPBaseTransport, FileTransport, TCPIPEndpoint, ZMTPEndpoint and SPPEndpoint (a custom transport now supplies a TransportBinding)

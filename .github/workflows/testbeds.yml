@@ -4,60 +4,6 @@ permissions:
   contents: read
 jobs:
 
-  build-jdk8:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '8'
-          distribution: 'temurin'
-      - name: Cache Maven local repository
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-services-java-jdk8-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-maven-mo-services-java-jdk8-
-      - name: Run Maven install
-        run: mvn --batch-mode --update-snapshots -P ESA -DskipTests clean install
-
-  build-jdk11:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-      - name: Cache Maven local repository
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-services-java-jdk11-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-maven-mo-services-java-jdk11-
-      - name: Run Maven install
-        run: mvn --batch-mode --update-snapshots -P ESA -DskipTests clean install
-
-  build-jdk17:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-      - name: Cache Maven local repository
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-services-java-jdk17-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-maven-mo-services-java-jdk17-
-      - name: Run Maven install
-        run: mvn --batch-mode --update-snapshots -P ESA -DskipTests clean install
-
   build-jdk21:
     runs-on: ubuntu-latest
     steps:
@@ -93,54 +39,6 @@ jobs:
             ${{ runner.os }}-maven-mo-services-java-jdk25-
       - name: Run Maven install
         run: mvn --batch-mode --update-snapshots -P ESA -DskipTests install
-
-  build-testbeds-jdk11:
-    needs: build-jdk11
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-services-java-jdk11-${{ github.sha }}
-      - name: Run the testbeds install
-#        run: mvn --batch-mode --update-snapshots -pl '!testbed-malspp-framework,!testbed-malspp' -P ESA -DskipTests clean install # disable malspp for now
-        run: mvn --batch-mode --update-snapshots -P ESA -DskipTests clean install
-        working-directory: testbeds
-      - name: Cache Maven local repository
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
-
-  build-testbeds-jdk17:
-   needs: build-jdk17
-   runs-on: ubuntu-latest
-   steps:
-     - uses: actions/checkout@v5
-     - uses: actions/setup-java@v5
-       with:
-         java-version: '17'
-         distribution: 'temurin'
-     - name: Restore Maven local repository from cache
-       uses: actions/cache@v5
-       with:
-         path: ~/.m2/repository
-         key: ${{ runner.os }}-maven-mo-services-java-jdk17-${{ github.sha }}
-     - name: Run the testbeds install
-#        run: mvn --batch-mode --update-snapshots -pl '!testbed-malspp-framework,!testbed-malspp' -P ESA -DskipTests clean install # disable malspp for now
-       run: mvn --batch-mode --update-snapshots -P ESA -DskipTests clean install
-       working-directory: testbeds
-     - name: Cache Maven local repository
-       uses: actions/cache@v5
-       with:
-         path: ~/.m2/repository
-         key: ${{ runner.os }}-maven-mo-testbeds-jdk17-${{ github.sha }}
 
   build-testbeds-jdk21:
    needs: build-jdk21
@@ -189,44 +87,20 @@ jobs:
           path: ~/.m2/repository
           key: ${{ runner.os }}-maven-mo-testbeds-jdk25-${{ github.sha }}
 
-  testbed-mal-jdk11-rmi:
-    needs: build-testbeds-jdk11
+  testbed-mal-jdk21-tcpip:
+    needs: build-testbeds-jdk21
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
-          java-version: '11'
+          java-version: '21'
           distribution: 'temurin'
       - name: Restore Maven local repository from cache
         uses: actions/cache@v5
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
-      - name: Run the Testbed for MAL
-        run: mvn --batch-mode --update-snapshots -P ESA test
-        working-directory: testbeds/testbed-mal
-      - name: Upload report for MAL testbed
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: testbed-mal-jdk11-report-rmi
-          path: testbeds/testbed-mal/target/surefire-reports/
-
-  testbed-mal-jdk11-tcpip:
-    needs: build-testbeds-jdk11
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
+          key: ${{ runner.os }}-maven-mo-testbeds-jdk21-${{ github.sha }}
       - name: Run the Testbed for MAL
         run: mvn --batch-mode --update-snapshots -P ESA_TCPIP test
         working-directory: testbeds/testbed-mal
@@ -234,24 +108,24 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: testbed-mal-jdk11-report-tcpip
+          name: testbed-mal-jdk21-report-tcpip
           path: testbeds/testbed-mal/target/surefire-reports/
 
-  testbed-mal-jdk11-http:
-    needs: build-testbeds-jdk11
+  testbed-mal-jdk21-http:
+    needs: build-testbeds-jdk21
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
-          java-version: '11'
+          java-version: '21'
           distribution: 'temurin'
           java-package: jdk
       - name: Restore Maven local repository from cache
         uses: actions/cache@v5
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
+          key: ${{ runner.os }}-maven-mo-testbeds-jdk21-${{ github.sha }}
       - name: Run the Testbed for MAL
         run: mvn --batch-mode --update-snapshots -P ESA_HTTP test
         working-directory: testbeds/testbed-mal
@@ -259,23 +133,23 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: testbed-mal-jdk11-report-http
+          name: testbed-mal-jdk21-report-http
           path: testbeds/testbed-mal/target/surefire-reports/
 
-  testbed-mal-jdk11-zmtp:
-    needs: build-testbeds-jdk11
+  testbed-mal-jdk21-zmtp:
+    needs: build-testbeds-jdk21
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
-          java-version: '11'
+          java-version: '21'
           distribution: 'temurin'
       - name: Restore Maven local repository from cache
         uses: actions/cache@v5
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
+          key: ${{ runner.os }}-maven-mo-testbeds-jdk21-${{ github.sha }}
       - name: Run the Testbed for MAL
         run: mvn --batch-mode --update-snapshots -P ESA_ZMTP test
         working-directory: testbeds/testbed-mal
@@ -283,32 +157,81 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: testbed-mal-jdk11-report-zmtp
+          name: testbed-mal-jdk21-report-zmtp
           path: testbeds/testbed-mal/target/surefire-reports/
 
-  testbed-mal-jdk17:
-   needs: build-testbeds-jdk17
-   runs-on: ubuntu-latest
-   steps:
-     - uses: actions/checkout@v5
-     - uses: actions/setup-java@v5
-       with:
-         java-version: '17'
-         distribution: 'temurin'
-     - name: Restore Maven local repository from cache
-       uses: actions/cache@v5
-       with:
-         path: ~/.m2/repository
-         key: ${{ runner.os }}-maven-mo-testbeds-jdk17-${{ github.sha }}
-     - name: Run the Testbed for MAL
-       run: mvn --batch-mode --update-snapshots -P ESA test
-       working-directory: testbeds/testbed-mal
-     - name: Upload report for MAL testbed
-       if: always()
-       uses: actions/upload-artifact@v5
-       with:
-         name: testbed-mal-jdk17-report
-         path: testbeds/testbed-mal/target/surefire-reports/
+  testbed-mal-jdk25-tcpip:
+    needs: build-testbeds-jdk25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+      - name: Restore Maven local repository from cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-mo-testbeds-jdk25-${{ github.sha }}
+      - name: Run the Testbed for MAL
+        run: mvn --batch-mode --update-snapshots -P ESA_TCPIP test
+        working-directory: testbeds/testbed-mal
+      - name: Upload report for MAL testbed
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: testbed-mal-jdk25-report-tcpip
+          path: testbeds/testbed-mal/target/surefire-reports/
+
+  testbed-mal-jdk25-http:
+    needs: build-testbeds-jdk25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          java-package: jdk
+      - name: Restore Maven local repository from cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-mo-testbeds-jdk25-${{ github.sha }}
+      - name: Run the Testbed for MAL
+        run: mvn --batch-mode --update-snapshots -P ESA_HTTP test
+        working-directory: testbeds/testbed-mal
+      - name: Upload report for MAL testbed
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: testbed-mal-jdk25-report-http
+          path: testbeds/testbed-mal/target/surefire-reports/
+
+  testbed-mal-jdk25-zmtp:
+    needs: build-testbeds-jdk25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+      - name: Restore Maven local repository from cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-mo-testbeds-jdk25-${{ github.sha }}
+      - name: Run the Testbed for MAL
+        run: mvn --batch-mode --update-snapshots -P ESA_ZMTP test
+        working-directory: testbeds/testbed-mal
+      - name: Upload report for MAL testbed
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: testbed-mal-jdk25-report-zmtp
+          path: testbeds/testbed-mal/target/surefire-reports/
 
   testbed-mal-jdk21:
    needs: build-testbeds-jdk21
@@ -358,78 +281,6 @@ jobs:
           name: testbed-mal-jdk25-report
           path: testbeds/testbed-mal/target/surefire-reports/
 
-  testbed-com-jdk11:
-    needs: build-testbeds-jdk11
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
-      - name: Run the Testbed for COM
-        run: mvn --batch-mode --update-snapshots -P ESA test
-        working-directory: testbeds/testbed-com
-      - name: Upload report for COM testbed
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: testbed-com-jdk11-report
-          path: testbeds/testbed-com/target/surefire-reports/
-
-  testbed-mpd-jdk11:
-    needs: build-testbeds-jdk11
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
-      - name: Run the Testbed for MPD
-        run: mvn --batch-mode --update-snapshots -P ESA test
-        working-directory: testbeds/testbed-mpd
-      - name: Upload report for MPD testbed
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: testbed-mpd-jdk11-report
-          path: testbeds/testbed-mpd/target/surefire-reports/
-
-  testbed-mpd-jdk17:
-    needs: build-testbeds-jdk17
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk17-${{ github.sha }}
-      - name: Run the Testbed for MPD
-        run: mvn --batch-mode --update-snapshots -P ESA test
-        working-directory: testbeds/testbed-mpd
-      - name: Upload report for MPD testbed
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: testbed-mpd-jdk17-report
-          path: testbeds/testbed-mpd/target/surefire-reports/
-
   testbed-mpd-jdk21:
     needs: build-testbeds-jdk21
     runs-on: ubuntu-latest
@@ -478,30 +329,6 @@ jobs:
           name: testbed-mpd-jdk25-report
           path: testbeds/testbed-mpd/target/surefire-reports/
 
-  testbed-com-jdk17:
-   needs: build-testbeds-jdk17
-   runs-on: ubuntu-latest
-   steps:
-     - uses: actions/checkout@v5
-     - uses: actions/setup-java@v5
-       with:
-         java-version: '17'
-         distribution: 'temurin'
-     - name: Restore Maven local repository from cache
-       uses: actions/cache@v5
-       with:
-         path: ~/.m2/repository
-         key: ${{ runner.os }}-maven-mo-testbeds-jdk17-${{ github.sha }}
-     - name: Run the Testbed for COM
-       run: mvn --batch-mode --update-snapshots -P ESA test
-       working-directory: testbeds/testbed-com
-     - name: Upload report for COM testbed
-       if: always()
-       uses: actions/upload-artifact@v5
-       with:
-         name: testbed-com-jdk17-report
-         path: testbeds/testbed-com/target/surefire-reports/
-
   testbed-com-jdk21:
    needs: build-testbeds-jdk21
    runs-on: ubuntu-latest
@@ -549,56 +376,6 @@ jobs:
         with:
           name: testbed-com-jdk25-report
           path: testbeds/testbed-com/target/surefire-reports/
-
-  testbed-malspp-jdk11:
-    if: ${{ false }}  # disable for now
-    needs: build-testbeds-jdk11
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
-      - name: Run the Testbed for MAL/SPP
-        run: mvn --batch-mode --update-snapshots -P DLR test
-        working-directory: testbeds/testbed-malspp
-      - name: Upload report for MAL/SPP testbed
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: testbed-malspp-jdk11-report
-          path: testbeds/testbed-malspp/target/surefire-reports/
-
-  testbed-malspp-jdk17:
-   if: ${{ false }}  # disable for now
-   needs: build-testbeds-jdk17
-   runs-on: ubuntu-latest
-   steps:
-     - uses: actions/checkout@v5
-     - uses: actions/setup-java@v5
-       with:
-         java-version: '17'
-         distribution: 'temurin'
-     - name: Restore Maven local repository from cache
-       uses: actions/cache@v5
-       with:
-         path: ~/.m2/repository
-         key: ${{ runner.os }}-maven-mo-testbeds-jdk17-${{ github.sha }}
-     - name: Run the Testbed for MAL/SPP
-       run: mvn --batch-mode --update-snapshots -P DLR test
-       working-directory: testbeds/testbed-malspp
-     - name: Upload report for MAL/SPP testbed
-       if: always()
-       uses: actions/upload-artifact@v5
-       with:
-         name: testbed-malspp-jdk17-report
-         path: testbeds/testbed-malspp/target/surefire-reports/
 
   testbed-malspp-jdk21:
    if: ${{ false }}  # disable for now
@@ -650,42 +427,6 @@ jobs:
           name: testbed-malspp-jdk25-report
           path: testbeds/testbed-malspp/target/surefire-reports/
 
-  testbed-encoders-jdk11:
-    needs: build-testbeds-jdk11
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
-      - name: Run the Testbed for Encoders
-        run: mvn --batch-mode --update-snapshots test
-        working-directory: testbeds/testbed-encoders
-
-  testbed-encoders-jdk17:
-    needs: build-testbeds-jdk17
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk17-${{ github.sha }}
-      - name: Run the Testbed for Encoders
-        run: mvn --batch-mode --update-snapshots test
-        working-directory: testbeds/testbed-encoders
-
   testbed-encoders-jdk21:
     needs: build-testbeds-jdk21
     runs-on: ubuntu-latest
@@ -722,32 +463,6 @@ jobs:
         run: mvn --batch-mode --update-snapshots test
         working-directory: testbeds/testbed-encoders
 
-  testbed-transport-jdk11:
-    needs: build-testbeds-jdk11
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
-      - name: Run the Testbed for Transports (contract tests and performance smoke suite)
-        run: mvn --batch-mode --update-snapshots test
-        working-directory: testbeds/testbed-transport
-      - name: Upload the performance reports
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: testbed-transport-jdk11-report
-          path: |
-            testbeds/testbed-transport/target/transport-performance/
-            testbeds/testbed-transport/target/surefire-reports/
-
   testbed-transport-jdk21:
     needs: build-testbeds-jdk21
     runs-on: ubuntu-latest
@@ -774,59 +489,31 @@ jobs:
             testbeds/testbed-transport/target/transport-performance/
             testbeds/testbed-transport/target/surefire-reports/
 
-  testbed-api-generator-jdk11:
-    needs: build-testbeds-jdk11
+  testbed-transport-jdk25:
+    needs: build-testbeds-jdk25
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
-          java-version: '11'
+          java-version: '25'
           distribution: 'temurin'
       - name: Restore Maven local repository from cache
         uses: actions/cache@v5
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk11-${{ github.sha }}
-      # The golden trees compare the new generators against a baseline captured from the
-      # old ones. It is committed at testbeds/testbed-api-generator/baseline, so they run
-      # here rather than skipping; see DESIGN.md section 10.8.
-      - name: Run the Testbed for the API generator
+          key: ${{ runner.os }}-maven-mo-testbeds-jdk25-${{ github.sha }}
+      - name: Run the Testbed for Transports (contract tests and performance smoke suite)
         run: mvn --batch-mode --update-snapshots test
-        working-directory: testbeds/testbed-api-generator
-      - name: Upload report for the API generator testbed
+        working-directory: testbeds/testbed-transport
+      - name: Upload the performance reports
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: testbed-api-generator-jdk11-report
-          path: testbeds/testbed-api-generator/target/surefire-reports/
-
-  testbed-api-generator-jdk17:
-    needs: build-testbeds-jdk17
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-      - name: Restore Maven local repository from cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-mo-testbeds-jdk17-${{ github.sha }}
-      # The golden trees compare the new generators against a baseline captured from the
-      # old ones. It is committed at testbeds/testbed-api-generator/baseline, so they run
-      # here rather than skipping; see DESIGN.md section 10.8.
-      - name: Run the Testbed for the API generator
-        run: mvn --batch-mode --update-snapshots test
-        working-directory: testbeds/testbed-api-generator
-      - name: Upload report for the API generator testbed
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: testbed-api-generator-jdk17-report
-          path: testbeds/testbed-api-generator/target/surefire-reports/
+          name: testbed-transport-jdk25-report
+          path: |
+            testbeds/testbed-transport/target/transport-performance/
+            testbeds/testbed-transport/target/surefire-reports/
 
   testbed-api-generator-jdk21:
     needs: build-testbeds-jdk21
