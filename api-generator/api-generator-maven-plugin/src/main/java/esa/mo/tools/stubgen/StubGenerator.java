@@ -42,11 +42,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.apache.maven.plugin.AbstractMojo;
-import org.apache.maven.plugin.MojoExecutionException;
-import org.apache.maven.plugins.annotations.LifecyclePhase;
-import org.apache.maven.plugins.annotations.Mojo;
-import org.apache.maven.plugins.annotations.Parameter;
 
 /**
  * Generates stubs and skeletons for CCSDS MO Service specifications.
@@ -54,37 +49,58 @@ import org.apache.maven.plugins.annotations.Parameter;
  * Every specification, reference or not, is read and linked into one model before any is
  * generated, so that a reference across two files resolves whichever is read first. Only
  * the areas of the files in {@link #xmlDirectory} are generated.
+ * <p>
+ * Independent of Maven, so that it runs from the command line; {@link GenerateMojo} runs it
+ * as the {@code generate} goal.
  */
-@Mojo(name = "generate", defaultPhase = LifecyclePhase.GENERATE_SOURCES, threadSafe = true)
-public class StubGenerator extends AbstractMojo {
+public class StubGenerator {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
 
     /**
-     * The directory for XML files
+     * Receives the progress and problem reports of a generation.
      */
-    @Parameter(defaultValue = "${basedir}/src/main/xml", required = true)
-    protected File xmlDirectory;
-    /**
-     * The directory for XML reference files
-     */
-    @Parameter(defaultValue = "${basedir}/src/main/xml-ref", required = true)
-    protected File xmlRefDirectory;
-    /**
-     * The working directory to create the generated java source files.
-     */
-    @Parameter(defaultValue = "${project.build.directory}/generated-sources/stub", required = true)
-    protected File outputDirectory;
-    /**
-     * The target language to create.
-     */
-    @Parameter
-    protected String[] targetLanguages;
-    /**
-     * Force generation
-     */
-    @Parameter(defaultValue = "false")
-    protected boolean forceGeneration;
+    public interface Log {
+
+        /**
+         * @param message A progress report.
+         */
+        void info(String message);
+
+        /**
+         * @param message A problem that does not stop the generation.
+         */
+        void warn(String message);
+
+        /**
+         * @param message A problem that stops the generation.
+         */
+        void error(String message);
+    }
+
+    private static final Log CONSOLE = new Log() {
+        @Override
+        public void info(final String message) {
+            System.out.println("[INFO] " + message);
+        }
+
+        @Override
+        public void warn(final String message) {
+            System.err.println("[WARNING] " + message);
+        }
+
+        @Override
+        public void error(final String message) {
+            System.err.println("[ERROR] " + message);
+        }
+    };
+
+    private File xmlDirectory;
+    private File xmlRefDirectory;
+    private File outputDirectory;
+    private String[] targetLanguages;
+    private boolean forceGeneration;
+    private Log log = CONSOLE;
 
     /**
      * The main entry point when running from the command line.
@@ -145,8 +161,8 @@ public class StubGenerator extends AbstractMojo {
             printHelp(System.out);
         } else {
             try {
-                gen.execute();
-            } catch (MojoExecutionException ex) {
+                gen.generate();
+            } catch (IOException ex) {
                 System.err.println("ERROR: Exception thrown : " + ex.getMessage());
             }
         }
@@ -220,15 +236,29 @@ public class StubGenerator extends AbstractMojo {
         this.forceGeneration = forceGeneration;
     }
 
-    @Override
-    public void execute() throws MojoExecutionException {
+    /**
+     * Sets the receiver of the progress and problem reports; the console by default.
+     *
+     * @param log The receiver.
+     */
+    public void setLog(final Log log) {
+        this.log = log;
+    }
+
+    /**
+     * Generates the target languages from the XML files, unless no input file is newer
+     * than the output directory and the generation is not forced.
+     *
+     * @throws IOException If a file could not be read or the output not written.
+     */
+    public void generate() throws IOException {
         if (!xmlDirectory.exists()) {
-            getLog().error("XML directory is not valid");
+            log.error("XML directory is not valid");
             return;
         }
 
         if ((targetLanguages == null) || (targetLanguages.length == 0)) {
-            getLog().error("No generators selected - could not process files");
+            log.error("No generators selected - could not process files");
             return;
         }
 
@@ -236,12 +266,12 @@ public class StubGenerator extends AbstractMojo {
         final List<File> files = listFiles(xmlDirectory);
 
         if (!forceGeneration && (outputDirectory.lastModified() >= latestTimestamp(refFiles, files))) {
-            getLog().info("No change in input files detected, generation skipped");
+            log.info("No change in input files detected, generation skipped");
             return;
         }
 
         if (forceGeneration) {
-            getLog().info("Generation being forced");
+            log.info("Generation being forced");
         }
 
         // A file named in both directories is read once, and generated.
@@ -269,19 +299,19 @@ public class StubGenerator extends AbstractMojo {
         for (String targetLanguage : targetLanguages) {
             final Generator generator = generatorFor(targetLanguage);
             if (generator == null) {
-                getLog().warn("Could not find generator for language: " + targetLanguage);
+                log.warn("Could not find generator for language: " + targetLanguage);
                 continue;
             }
 
-            getLog().info("Generating " + generator.getShortName());
+            log.info("Generating " + generator.getShortName());
             final long started = System.currentTimeMillis();
             try {
                 generator.generate(model, areas, outputDirectory.toPath());
             } catch (IOException ex) {
-                throw new MojoExecutionException(
+                throw new IOException(
                         "Exception thrown while generating " + generator.getShortName(), ex);
             }
-            getLog().info("Processed all Areas in " + (System.currentTimeMillis() - started)
+            log.info("Processed all Areas in " + (System.currentTimeMillis() - started)
                     + " ms (" + areas.size() + " area(s))");
         }
 
@@ -352,7 +382,7 @@ public class StubGenerator extends AbstractMojo {
         return latest;
     }
 
-    private static Specification read(final File file) throws MojoExecutionException {
+    private static Specification read(final File file) throws IOException {
         try {
             final Reader in = new InputStreamReader(new FileInputStream(file), UTF8);
             try {
@@ -361,9 +391,9 @@ public class StubGenerator extends AbstractMojo {
                 in.close();
             }
         } catch (IOException ex) {
-            throw new MojoExecutionException("Could not read " + file.getPath(), ex);
+            throw new IOException("Could not read " + file.getPath(), ex);
         } catch (ImportException ex) {
-            throw new MojoExecutionException("Could not read " + file.getPath() + ": " + ex.getMessage(), ex);
+            throw new IOException("Could not read " + file.getPath() + ": " + ex.getMessage(), ex);
         }
     }
 }
