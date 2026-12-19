@@ -24,6 +24,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.ref.Cleaner;
 import java.nio.charset.Charset;
 import java.util.Arrays;
 import java.util.logging.Level;
@@ -50,6 +51,8 @@ public abstract class BaseBinaryDecoder extends Decoder {
     // few bytes of Integer.MAX_VALUE with "Requested array size exceeds VM
     // limit", so a byte-array-backed Blob is capped here and larger ones spool.
     private static final int MAX_ARRAY_SIZE = Integer.MAX_VALUE - 8;
+    // Deletes the temporary file of a spooled Blob once the Blob is collected.
+    private static final Cleaner TEMPORARY_FILES = Cleaner.create();
 
     protected final BinaryTimeHandler timeHandler;
 
@@ -103,9 +106,9 @@ public abstract class BaseBinaryDecoder extends Decoder {
      * Decodes a Blob whose body is preceded by a 64-bit length (see the matching
      * {@code writeStream} in the encoder). Bodies that fit in a single byte array
      * are returned as a byte-array-backed Blob; larger ones are spooled to a
-     * temporary file and returned as a Blob that owns it (see
-     * {@link Blob#ofTemporaryFile}), so a Blob above 2 GB is never held in
-     * memory and its file does not outlive it.
+     * temporary file and returned as a file-backed Blob, so a Blob above 2 GB is
+     * never held in memory. The file is deleted once the Blob is garbage
+     * collected, and at the latest when the JVM exits normally.
      *
      * @return the decoded Blob.
      * @throws MALException if the Blob could not be decoded.
@@ -118,24 +121,25 @@ public abstract class BaseBinaryDecoder extends Decoder {
             return new Blob(sourceBuffer.readBytes((int) length));
         }
 
-        // Too large for a single byte array: spool the body to a temporary file,
-        // owned by the returned Blob and deleted with it.
+        // Too large for a single byte array: spool the body to a temporary file.
         final File tmp;
         try {
             tmp = File.createTempFile("mal-blob-", ".bin");
         } catch (IOException ex) {
             throw new MALException("Unable to spool a large Blob to a temporary file", ex);
         }
-        final Blob blob = Blob.ofTemporaryFile(tmp);
+        tmp.deleteOnExit();
         try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(tmp))) {
             getBufferHolder().getBuf().readBytesInto(os, length);
         } catch (MALException | RuntimeException ex) {
-            blob.release();
+            tmp.delete();
             throw ex;
         } catch (IOException ex) {
-            blob.release();
+            tmp.delete();
             throw new MALException("Unable to spool a large Blob to a temporary file", ex);
         }
+        final Blob blob = new Blob(tmp);
+        TEMPORARY_FILES.register(blob, tmp::delete);
         return blob;
     }
 

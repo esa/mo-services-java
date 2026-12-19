@@ -25,7 +25,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.ref.Cleaner;
 import java.net.MalformedURLException;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -42,12 +41,10 @@ public class Blob implements Attribute {
 
     private static final long serialVersionUID = Attribute.BLOB_SHORT_FORM;
     private static final int T_BUFFER_SIZE = 4096;
-    private static final Cleaner TEMPORARY_FILES = Cleaner.create();
     private byte[] value;
     private int length;
     private String uvalue;
     private URL urlValue;
-    private transient Cleaner.Cleanable temporaryFile;
 
     /**
      * Default constructor.
@@ -106,33 +103,6 @@ public class Blob implements Attribute {
         this.length = 0;
         this.uvalue = file.toURI().toString();
         this.urlValue = null;
-    }
-
-    /**
-     * Creates a Blob that owns a temporary file. The file is deleted when
-     * {@link #release()} is called, otherwise once the Blob has been garbage
-     * collected, and at the latest when the JVM exits normally. Content that
-     * must outlive the Blob shall be copied out of the file.
-     *
-     * @param file The temporary file.
-     * @return The Blob.
-     * @throws java.lang.IllegalArgumentException If the argument is null.
-     */
-    public static Blob ofTemporaryFile(final File file) throws java.lang.IllegalArgumentException {
-        final Blob blob = new Blob(file);
-        file.deleteOnExit();
-        blob.temporaryFile = TEMPORARY_FILES.register(blob, file::delete);
-        return blob;
-    }
-
-    /**
-     * Deletes the temporary file owned by this Blob, if any. The Blob content
-     * is no longer readable afterwards. Has no effect on other Blobs.
-     */
-    public void release() {
-        if (temporaryFile != null) {
-            temporaryFile.clean();
-        }
     }
 
     @Override

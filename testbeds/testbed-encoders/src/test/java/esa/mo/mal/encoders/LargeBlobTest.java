@@ -31,9 +31,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.URI;
 import java.util.Random;
 import org.ccsds.moims.mo.mal.structures.Blob;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import org.junit.FixMethodOrder;
 import org.junit.Test;
 import org.junit.runners.MethodSorters;
@@ -49,6 +51,7 @@ public class LargeBlobTest {
     private static final long KB = 1024;
     private static final long MB = 1024 * KB;
     private static final long GB = 1024 * MB;
+    private static final long GC_TIMEOUT_MS = 10_000;
 
     @Test
     public void blob1_512KB() throws Exception {
@@ -79,8 +82,9 @@ public class LargeBlobTest {
      * Generates a random file of the given size, wraps it in a Blob, encodes it
      * with the fixed binary encoder, decodes it back and checks the decoded Blob
      * has the same length. The round-trip is streamed, so it works for files
-     * larger than the heap. Source, encoded and any spooled temporary files are
-     * cleaned up afterwards.
+     * larger than the heap. A Blob too large for a byte array is spooled to a
+     * temporary file by the decoder, which must delete the file once the Blob
+     * is garbage collected. Source and encoded files are cleaned up afterwards.
      *
      * @param label a human-readable size label, for messages.
      * @param size the Blob size in bytes.
@@ -116,20 +120,45 @@ public class LargeBlobTest {
                     + elapsedMs(start) + " ms");
 
             // 4. Decode and check the content length survived the round-trip
-            start = System.nanoTime();
-            try (InputStream fis = new BufferedInputStream(new FileInputStream(encodedFile))) {
-                FixedBinaryDecoder decoder = new FixedBinaryDecoder(fis, new BinaryTimeHandler(), false);
-                Blob decoded = (Blob) new Blob().decode(decoder);
-                System.out.println("[4] Decoded " + decoded + " in " + elapsedMs(start) + " ms");
-                assertEquals(label + ": decoded length", size, decoded.getLengthLong());
+            File spooled = decodeAndCheck(label, size, encodedFile);
 
-                // Delete the temporary file the decoder spools large Blobs into
-                decoded.release();
+            // 5. The decoded Blob is now unreachable: its spooled file must go
+            if (spooled != null) {
+                start = System.nanoTime();
+                long deadline = System.currentTimeMillis() + GC_TIMEOUT_MS;
+                while (spooled.exists() && System.currentTimeMillis() < deadline) {
+                    System.gc();
+                    Thread.sleep(50);
+                }
+                assertFalse(label + ": spooled file still exists", spooled.exists());
+                System.out.println("[5] Spooled file deleted in " + elapsedMs(start) + " ms");
             }
         } finally {
             srcFile.delete();
             encodedFile.delete();
             dir.delete();
+        }
+    }
+
+    /**
+     * Decodes the Blob in the given file and checks its length. Kept apart so
+     * that the decoded Blob is unreachable once it returns.
+     *
+     * @param label a human-readable size label, for messages.
+     * @param size the expected Blob size in bytes.
+     * @param encodedFile the encoded Blob.
+     * @return the temporary file the decoder spooled the Blob to, or null if
+     * the Blob is held in memory.
+     * @throws Exception if the decoding fails.
+     */
+    private static File decodeAndCheck(String label, long size, File encodedFile) throws Exception {
+        long start = System.nanoTime();
+        try (InputStream fis = new BufferedInputStream(new FileInputStream(encodedFile))) {
+            FixedBinaryDecoder decoder = new FixedBinaryDecoder(fis, new BinaryTimeHandler(), false);
+            Blob decoded = (Blob) new Blob().decode(decoder);
+            System.out.println("[4] Decoded " + decoded + " in " + elapsedMs(start) + " ms");
+            assertEquals(label + ": decoded length", size, decoded.getLengthLong());
+            return decoded.isURLBased() ? new File(URI.create(decoded.getURL())) : null;
         }
     }
 
