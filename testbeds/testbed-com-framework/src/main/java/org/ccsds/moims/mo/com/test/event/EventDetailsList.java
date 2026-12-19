@@ -64,7 +64,7 @@ public class EventDetailsList extends java.util.ArrayList<EventDetails> {
 
         logMessage(loggingClassName + ":eventExists index " + index);
         if (bFound) {
-            return new Integer(index + 1).toString();
+            return Integer.valueOf(index + 1).toString();
         } else {
             return null;
         }

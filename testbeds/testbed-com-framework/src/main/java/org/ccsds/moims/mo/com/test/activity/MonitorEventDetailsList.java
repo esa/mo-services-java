@@ -114,7 +114,7 @@ class MonitorEventDetails {
         objectDetails = aObjectDetails;
         element = aElement;
         Attribute attVal = aUpdateHeader.getKeyValues().get(0).getValue();
-        objectNumber = new Integer(attVal.toString()).intValue();
+        objectNumber = Integer.parseInt(attVal.toString());
 
         // If source is a relay remove any prefix 
         if (source.indexOf("Relay") != -1) {

@@ -121,7 +121,7 @@ public class ArchiveEventPublisher {
                 new UInteger(0));
         /*
     final EntityKeyList lst = new EntityKeyList();
-    lst.add(new EntityKey(new Identifier("*"), new Long(0), new Long(0), new Long(0)));
+    lst.add(new EntityKey(new Identifier("*"), Long.valueOf(0), Long.valueOf(0), Long.valueOf(0)));
          */
         IdentifierList keys = new IdentifierList();
         keys.add(new Identifier("K1"));
@@ -155,7 +155,7 @@ public class ArchiveEventPublisher {
         subkey = subkey | ((long) service << 32);
         subkey = subkey | ((long) area << 48);
 
-        return new Long(subkey);
+        return Long.valueOf(subkey);
     }
 
     /**
@@ -171,7 +171,7 @@ public class ArchiveEventPublisher {
             new Identifier(eventObjectNumber.toString()),
             generateSubKey(COMHelper.COM_AREA_NUMBER.getValue(),
                     ArchiveHelper.ARCHIVE_SERVICE_NUMBER.getValue(), COMHelper.COM_AREA_VERSION.getValue(), 0),
-            new Long(++eventInstCount),
+            Long.valueOf(++eventInstCount),
             generateSubKey(sourceObjectType.getArea().getValue(), sourceObjectType.getServiceNumber().getValue(),
                     sourceObjectType.getAreaVersion().getValue(), sourceObjectType.getNumber().getValue()));
     final Time timestamp = new Time(System.currentTimeMillis());

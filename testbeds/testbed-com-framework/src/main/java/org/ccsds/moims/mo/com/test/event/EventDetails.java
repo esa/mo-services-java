@@ -95,7 +95,7 @@ public class EventDetails {
         Long myLong3 = (Long) Attribute.attribute2JavaType(attVal3);
         bValid = COMChecker.equalsCheck(strObject, "Header.Key.Fourth",
                 myLong3,
-                COMTestHelper.getEventTestObjectTypeAsKey((new Integer(sourceObjNumber)).intValue()), bValid);
+                COMTestHelper.getEventTestObjectTypeAsKey(Integer.parseInt(sourceObjNumber)), bValid);
         // Check source URI
         COMChecker.equalsCheck(strObject, "Header.UpdateType", updateHeader.getSource().toString(),
                 EventTestServiceInfo.EVENTTEST_SERVICE_NAME.toString(), bValid);
@@ -182,7 +182,7 @@ public class EventDetails {
                 bValid = COMChecker.equalsCheck(strObject, "Element.enumField",
                         ou.getEnumField().toString(), enumField, bValid);
                 bValid = COMChecker.equalsCheck(strObject, "Element.duration",
-                        ou.getDurationField().getInSeconds(), new Integer(durationField).intValue(), bValid);
+                        ou.getDurationField().getInSeconds(), Integer.parseInt(durationField), bValid);
                 // Check each element in numericListField
                 ShortList list = ou.getNumericListField();
                 LoggingBase.logMessage(loggingClassName + ":updateElementValid list RX " + list);

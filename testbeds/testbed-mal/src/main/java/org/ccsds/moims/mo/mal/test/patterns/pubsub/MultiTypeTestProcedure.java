@@ -125,7 +125,7 @@ public class MultiTypeTestProcedure extends LoggingBase {
                 HeaderTestProcedure.DOMAIN, values.getAsNullableAttributeList()));
 
         TestUpdateList updateList = new TestUpdateList();
-        updateList.add(new TestUpdate(new Integer(0)));
+        updateList.add(new TestUpdate(Integer.valueOf(0)));
 
         UInteger expectedErrorCode = new UInteger(999);
         TestPublishUpdate testPublishUpdate = new TestPublishUpdate(

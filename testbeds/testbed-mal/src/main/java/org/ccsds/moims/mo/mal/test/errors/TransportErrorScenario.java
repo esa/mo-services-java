@@ -49,7 +49,7 @@ public class TransportErrorScenario {
 
     public static final SessionType SESSION = SessionType.LIVE;
     public static final Identifier SESSION_NAME = new Identifier("LIVE");
-    public static final Integer PRIORITY = new Integer(1);
+    public static final Integer PRIORITY = Integer.valueOf(1);
     public static final QoSLevel QOS_LEVEL = QoSLevel.ASSURED;
 
     private ErrorTestStub errorTest;

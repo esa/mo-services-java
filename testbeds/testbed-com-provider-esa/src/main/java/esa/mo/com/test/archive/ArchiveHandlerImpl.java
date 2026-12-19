@@ -580,7 +580,7 @@ public class ArchiveHandlerImpl extends ArchiveInheritanceSkeleton {
                 if (!(obj.getElement() instanceof Composite)) {
                     // For atributes 
                     if (obj.getElement() instanceof Integer) {
-                        numericVal = new Long(((Integer) obj.getElement()).longValue());
+                        numericVal = Long.valueOf(((Integer) obj.getElement()).longValue());
                         numericFilterVal = ((Union) compositeFilter.getFieldValue()).getIntegerValue().longValue();
                         filterType = FilterType.NUMERIC;
                         LoggingBase.logMessage(CLS + ":matchesFilter:integer:" + numericVal + ":" + numericFilterVal);
@@ -639,7 +639,7 @@ public class ArchiveHandlerImpl extends ArchiveInheritanceSkeleton {
                         numericFilterVal = ((UInteger) compositeFilter.getFieldValue()).getValue();
                         filterType = FilterType.NUMERIC;
                     } else if (compositeFilter.getFieldName().equals("integerField")) {
-                        numericVal = new Long(((TestObjectPayload) obj.getElement()).getIntegerField().longValue());
+                        numericVal = Long.valueOf(((TestObjectPayload) obj.getElement()).getIntegerField().longValue());
                         numericFilterVal = ((Union) compositeFilter.getFieldValue()).getIntegerValue().longValue();
                         filterType = FilterType.NUMERIC;
                         LoggingBase.logMessage(CLS + ":matchesFilter:integer:" + numericVal + ":" + numericFilterVal);
@@ -651,7 +651,7 @@ public class ArchiveHandlerImpl extends ArchiveInheritanceSkeleton {
                         filterType = FilterType.STRING;
                     } else if (compositeFilter.getFieldName().equals("compositeField.integerField")) {
                         if (((TestObjectPayload) obj.getElement()).getCompositeField() != null) {
-                            numericVal = new Long(((TestObjectPayload) obj.getElement()).getCompositeField().getIntegerField().longValue());
+                            numericVal = Long.valueOf(((TestObjectPayload) obj.getElement()).getCompositeField().getIntegerField().longValue());
                             numericFilterVal = ((Union) compositeFilter.getFieldValue()).getIntegerValue().longValue();
                             filterType = FilterType.NUMERIC;
                         } else {
@@ -1069,7 +1069,7 @@ public class ArchiveHandlerImpl extends ArchiveInheritanceSkeleton {
             LoggingBase.logMessage(CLS + ":retrieve:Raise ERR - domain");
             throw new InvalidException(null);
         }
-        if (instIds.contains(new Long(0))) {
+        if (instIds.contains(Long.valueOf(0))) {
             LoggingBase.logMessage(CLS + ":retrieve:retrieve All");
             retrieveAll = true;
         }
@@ -1169,7 +1169,7 @@ public class ArchiveHandlerImpl extends ArchiveInheritanceSkeleton {
         LoggingBase.logMessage(CLS + ":returnQueryResults:RET" + ":" + bodyRequired + ":" + returnedLists
                 + ":" + returnObjectType + ":" + interaction);
         if (bodyRequired == null) {
-            bodyRequired = new Boolean(false);
+            bodyRequired = Boolean.valueOf(false);
         }
         returnQueryResults(bodyRequired, returnedLists, returnObjectType, interaction);
         waitForShortTime();
@@ -1224,7 +1224,7 @@ public class ArchiveHandlerImpl extends ArchiveInheritanceSkeleton {
                 ArrayList<Archive.ArchiveObjectList> domainObjectTypeList = createDomainObjectTypeLists(objs);
                 sortObjects(domainObjectTypeList, archiveQueryList.get(i));
                 // Now update count
-                countResults.add(new Long(objs.size()));
+                countResults.add(Long.valueOf(objs.size()));
 
             } catch (InvalidException ex) {
                 LoggingBase.logMessage(CLS + ":query:exception caught:" + i + ":" + ex);
@@ -1423,7 +1423,7 @@ public class ArchiveHandlerImpl extends ArchiveInheritanceSkeleton {
                             archiveDetailsList.get(i).getProvider());
 
                     newArcDetails.add(newDetails);
-                    instIds.add(new Long(lastInstanceId));
+                    instIds.add(Long.valueOf(lastInstanceId));
                 } else {
                     instIds.add(archiveDetailsList.get(i).getInstId());
                     if (archiveDetailsList.get(i).getInstId() > lastInstanceId) {
@@ -1490,7 +1490,7 @@ public class ArchiveHandlerImpl extends ArchiveInheritanceSkeleton {
             LoggingBase.logMessage(CLS + ":update:Raise ERR - domain");
             throw new InvalidException(null);
         }
-        if (instIds.contains(new Long(0))) {
+        if (instIds.contains(Long.valueOf(0))) {
             LoggingBase.logMessage(CLS + ":update:instance has wildcard");
             UIntegerList errorList = new UIntegerList();
             for (int i = 0; i < instIds.size(); i++) {
@@ -1544,7 +1544,7 @@ public class ArchiveHandlerImpl extends ArchiveInheritanceSkeleton {
             LoggingBase.logMessage(CLS + ":delete:Raise ERR - domain");
             throw new InvalidException(null);
         }
-        if (instIds.contains(new Long(0))) {
+        if (instIds.contains(Long.valueOf(0))) {
             LoggingBase.logMessage(CLS + ":delete:delete All");
             deleteAll = true;
         }

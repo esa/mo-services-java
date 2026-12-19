@@ -147,7 +147,7 @@ public class EventTestHandlerImpl implements EventTestHandler {
         } catch (MALInteractionException | MOErrorException ex) {
             throw new MALException(ex.getMessage(), ex);
         }
-        return new Long(instCount++);
+        return Long.valueOf(instCount++);
     }
 
     @Override
@@ -232,7 +232,7 @@ public class EventTestHandlerImpl implements EventTestHandler {
                 new UInteger(0));
         /*
     final EntityKeyList lst = new EntityKeyList();
-    lst.add(new EntityKey(new Identifier("*"), new Long(0), new Long(0), new Long(0)));
+    lst.add(new EntityKey(new Identifier("*"), Long.valueOf(0), Long.valueOf(0), Long.valueOf(0)));
          */
         IdentifierList keys = new IdentifierList();
         keys.add(new Identifier("K1"));
@@ -257,7 +257,7 @@ public class EventTestHandlerImpl implements EventTestHandler {
         subkey = subkey | ((long) service << 32);
         subkey = subkey | ((long) area << 48);
 
-        return new Long(subkey);
+        return Long.valueOf(subkey);
     }
 
     protected void publishTestObjectCreation(String description, String sourceDomain,

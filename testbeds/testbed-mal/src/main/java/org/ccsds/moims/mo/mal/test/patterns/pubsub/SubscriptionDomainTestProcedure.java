@@ -100,7 +100,7 @@ public class SubscriptionDomainTestProcedure extends LoggingBase {
         keyValues.add(new Identifier("myValue"));
 
         updateList = new TestUpdateList();
-        updateList.add(new TestUpdate(new Integer(0)));
+        updateList.add(new TestUpdate(Integer.valueOf(0)));
 
         IdentifierList keyNames = new IdentifierList();
         keyNames.add(Helper.key1);

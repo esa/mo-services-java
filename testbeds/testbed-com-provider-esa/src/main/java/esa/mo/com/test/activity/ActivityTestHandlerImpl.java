@@ -82,7 +82,7 @@ public class ActivityTestHandlerImpl extends ActivityTestInheritanceSkeleton {
 
             /*
       final EntityKeyList lst = new EntityKeyList();
-      lst.add(new EntityKey(new Identifier("*"), new Long(0), new Long(0), new Long(0)));
+      lst.add(new EntityKey(new Identifier("*"), Long.valueOf(0), Long.valueOf(0), Long.valueOf(0)));
              */
             IdentifierList keys = new IdentifierList();
             keys.add(new Identifier("K1"));
@@ -244,7 +244,7 @@ public class ActivityTestHandlerImpl extends ActivityTestInheritanceSkeleton {
         subkey = subkey | ((long) service << 32);
         subkey = subkey | ((long) area << 48);
 
-        return new Long(subkey);
+        return Long.valueOf(subkey);
     }
 
     // Calculates number of update phases in an update list
@@ -266,7 +266,7 @@ public class ActivityTestHandlerImpl extends ActivityTestInheritanceSkeleton {
         ActivityAcceptance aa = new ActivityAcceptance(success);
 
         ObjectKey key = new ObjectKey(new IdentifierList(),
-                new Long(interaction.getMessageHeader().getTransactionId()));
+                Long.valueOf(interaction.getMessageHeader().getTransactionId()));
 
         if (interaction.getMessageHeader().getTransactionId() == null) {
             LoggingBase.logMessage("ActivityTestRelayHandlerImpl:getTransactionId = NULL");
@@ -284,7 +284,7 @@ public class ActivityTestHandlerImpl extends ActivityTestInheritanceSkeleton {
             generateSubKey(COMHelper._COM_AREA_NUMBER, 
                     ActivityTrackingHelper._ACTIVITYTRACKING_SERVICE_NUMBER, 
                     COMHelper._COM_AREA_VERSION, 0),
-            new Long(instanceIdentifier++),
+            Long.valueOf(instanceIdentifier++),
             generateSubKey(COMHelper._COM_AREA_NUMBER, 
                     ActivityTrackingHelper._ACTIVITYTRACKING_SERVICE_NUMBER, 
                     COMHelper._COM_AREA_VERSION, COMTestHelper.OBJ_NO_ASE_OPERATION_ACTIVITY));
@@ -328,7 +328,7 @@ public class ActivityTestHandlerImpl extends ActivityTestInheritanceSkeleton {
     final EntityKey ekey = new EntityKey(
             new Identifier(COMTestHelper.OBJ_NO_ASE_EXECUTION_STR),
             generateSubKey(COMHelper._COM_AREA_NUMBER, ActivityTrackingHelper._ACTIVITYTRACKING_SERVICE_NUMBER, COMHelper._COM_AREA_VERSION, 0),
-            new Long(instanceIdentifier++),
+            Long.valueOf(instanceIdentifier++),
             generateSubKey(COMHelper._COM_AREA_NUMBER, ActivityTrackingHelper._ACTIVITYTRACKING_SERVICE_NUMBER, COMHelper._COM_AREA_VERSION, COMTestHelper.OBJ_NO_ASE_OPERATION_ACTIVITY));
          */
 

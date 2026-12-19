@@ -145,7 +145,7 @@ public class PublishRegisterTestProcedure extends LoggingBase {
         updateHeaders.add(new UpdateHeader(new Identifier("source"), DOMAIN, values));
 
         TestUpdateList updateList = new TestUpdateList();
-        updateList.add(new TestUpdate(new Integer(0)));
+        updateList.add(new TestUpdate(Integer.valueOf(0)));
 
         UInteger expectedErrorCode;
         NullableAttributeList failedEntityKeys;

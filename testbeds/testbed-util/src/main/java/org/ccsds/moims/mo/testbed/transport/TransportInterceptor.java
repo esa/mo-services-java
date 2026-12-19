@@ -144,17 +144,17 @@ public class TransportInterceptor {
     // is supported QoS check
     public void resetSupportedQoSCount(QoSLevel qos) {
         LoggingBase.logMessage("resetSupportedQoSCount: " + qos);
-        isSupportedQoSRequestCounts.put(qos, new Integer(0));
-        isSupportedQoSResponseCounts.put(qos, new Integer(0));
+        isSupportedQoSRequestCounts.put(qos, Integer.valueOf(0));
+        isSupportedQoSResponseCounts.put(qos, Integer.valueOf(0));
     }
 
     public void incrementSupportedQoSRequestCount(QoSLevel qos) {
         LoggingBase.logMessage("incrementSupportedQoSRequestCount: " + qos);
         Integer count = (Integer) isSupportedQoSRequestCounts.get(qos);
         if (count == null) {
-            count = new Integer(0);
+            count = Integer.valueOf(0);
         }
-        isSupportedQoSRequestCounts.put(qos, new Integer(count.intValue() + 1));
+        isSupportedQoSRequestCounts.put(qos, Integer.valueOf(count.intValue() + 1));
     }
 
     public int getSupportedQoSRequestCount(QoSLevel qos) {
@@ -168,9 +168,9 @@ public class TransportInterceptor {
     public void incrementSupportedQoSResponseCount(QoSLevel qos) {
         Integer count = (Integer) isSupportedQoSResponseCounts.get(qos);
         if (count == null) {
-            count = new Integer(0);
+            count = Integer.valueOf(0);
         }
-        isSupportedQoSResponseCounts.put(qos, new Integer(count.intValue() + 1));
+        isSupportedQoSResponseCounts.put(qos, Integer.valueOf(count.intValue() + 1));
     }
 
     public int getSupportedQoSResponseCount(QoSLevel qos) {
@@ -183,16 +183,16 @@ public class TransportInterceptor {
 
     // is supported IP check
     public void resetSupportedIpCount(InteractionType ip) {
-        isSupportedIpRequestCounts.put(ip, new Integer(0));
-        isSupportedIpResponseCounts.put(ip, new Integer(0));
+        isSupportedIpRequestCounts.put(ip, Integer.valueOf(0));
+        isSupportedIpResponseCounts.put(ip, Integer.valueOf(0));
     }
 
     public void incrementSupportedIpRequestCount(InteractionType ip) {
         Integer count = (Integer) isSupportedIpRequestCounts.get(ip);
         if (count == null) {
-            count = new Integer(0);
+            count = Integer.valueOf(0);
         }
-        isSupportedIpRequestCounts.put(ip, new Integer(count.intValue() + 1));
+        isSupportedIpRequestCounts.put(ip, Integer.valueOf(count.intValue() + 1));
     }
 
     public int getSupportedIpRequestCount(InteractionType ip) {
@@ -206,9 +206,9 @@ public class TransportInterceptor {
     public void incrementSupportedIpResponseCount(InteractionType ip) {
         Integer count = (Integer) isSupportedIpResponseCounts.get(ip);
         if (count == null) {
-            count = new Integer(0);
+            count = Integer.valueOf(0);
         }
-        isSupportedIpResponseCounts.put(ip, new Integer(count.intValue() + 1));
+        isSupportedIpResponseCounts.put(ip, Integer.valueOf(count.intValue() + 1));
     }
 
     public int getSupportedIpResponseCount(InteractionType ip) {
@@ -221,17 +221,17 @@ public class TransportInterceptor {
 
     // transmit check
     public void resetTransmitCount(InteractionType ip) {
-        transmitRequestCounts.put(ip, new Integer(0));
-        transmitResponseCounts.put(ip, new Integer(0));
+        transmitRequestCounts.put(ip, Integer.valueOf(0));
+        transmitResponseCounts.put(ip, Integer.valueOf(0));
     }
 
     public void incrementTransmitRequestCount(InteractionType ip) {
 
         Integer count = (Integer) transmitRequestCounts.get(ip);
         if (count == null) {
-            count = new Integer(0);
+            count = Integer.valueOf(0);
         }
-        transmitRequestCounts.put(ip, new Integer(count.intValue() + 1));
+        transmitRequestCounts.put(ip, Integer.valueOf(count.intValue() + 1));
     }
 
     public int getTransmitRequestCount(InteractionType ip) {
@@ -245,9 +245,9 @@ public class TransportInterceptor {
     public void incrementTransmitResponseCount(InteractionType ip) {
         Integer count = (Integer) transmitResponseCounts.get(ip);
         if (count == null) {
-            count = new Integer(0);
+            count = Integer.valueOf(0);
         }
-        transmitResponseCounts.put(ip, new Integer(count.intValue() + 1));
+        transmitResponseCounts.put(ip, Integer.valueOf(count.intValue() + 1));
     }
 
     public int getTransmitResponseCount(InteractionType ip) {
@@ -283,7 +283,7 @@ public class TransportInterceptor {
 
     // receive check
     public void resetReceiveCount(InteractionType ip) {
-        receiveCounts.put(ip, new Integer(0));
+        receiveCounts.put(ip, Integer.valueOf(0));
         lastReceivedMessage.clear();
     }
 
@@ -298,9 +298,9 @@ public class TransportInterceptor {
     public void incrementReceiveCount(InteractionType ip) {
         Integer count = (Integer) receiveCounts.get(ip);
         if (count == null) {
-            count = new Integer(0);
+            count = Integer.valueOf(0);
         }
-        receiveCounts.put(ip, new Integer(count.intValue() + 1));
+        receiveCounts.put(ip, Integer.valueOf(count.intValue() + 1));
     }
 
     public int getReceiveCount(InteractionType ip) {

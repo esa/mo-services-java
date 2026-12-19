@@ -274,16 +274,16 @@ public class IPTestHandlerImpl extends IPTestInheritanceSkeleton {
                         // Needs the sleep or will have issues with the http transport
                         interaction.sendAcknowledgement("");
                         Thread.sleep(Configuration.MAL_PERIOD_LONG);
-                        interaction.sendUpdate(new Integer(1));
-                        interaction.sendUpdate(new Integer(2));
+                        interaction.sendUpdate(Integer.valueOf(1));
+                        interaction.sendUpdate(Integer.valueOf(2));
                         Thread.sleep(Configuration.MAL_PERIOD_LONG);
                         interaction.sendResponse("");
                         break;
                     case 5:
                         interaction.sendAcknowledgement("");
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
-                        interaction.sendUpdate(new Integer(1));
-                        interaction.sendUpdate(new Integer(2));
+                        interaction.sendUpdate(Integer.valueOf(1));
+                        interaction.sendUpdate(Integer.valueOf(2));
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
                         interaction.sendUpdateError(new InternalException(new Union("Error triggered by the test procedure")));
                         break;
@@ -291,8 +291,8 @@ public class IPTestHandlerImpl extends IPTestInheritanceSkeleton {
                         // Needs the sleep or will have issues with the http transport
                         interaction.sendAcknowledgement("");
                         Thread.sleep(Configuration.MAL_PERIOD_LONG);
-                        interaction.sendUpdate(new Integer(1));
-                        interaction.sendUpdate(new Integer(2));
+                        interaction.sendUpdate(Integer.valueOf(1));
+                        interaction.sendUpdate(Integer.valueOf(2));
                         Thread.sleep(Configuration.MAL_PERIOD_LONG);
                         interaction.sendError(new InternalException(new Union("Error triggered by the test procedure")));
                         break;
@@ -314,40 +314,40 @@ public class IPTestHandlerImpl extends IPTestInheritanceSkeleton {
                     case 10:
                         interaction.sendAcknowledgement("");
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
-                        interaction.sendUpdate(new Integer(1));
-                        interaction.sendUpdate(new Integer(2));
+                        interaction.sendUpdate(Integer.valueOf(1));
+                        interaction.sendUpdate(Integer.valueOf(2));
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
                         interaction.sendResponse("");
                         break;
                     case 11:
                         interaction.sendAcknowledgement("");
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
-                        interaction.sendUpdate(new Integer(1));
-                        interaction.sendUpdate(new Integer(2));
+                        interaction.sendUpdate(Integer.valueOf(1));
+                        interaction.sendUpdate(Integer.valueOf(2));
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
                         interaction.sendResponse("");
                         break;
                     case 12:
                         interaction.sendAcknowledgement("");
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
-                        interaction.sendUpdate(new Integer(1));
-                        interaction.sendUpdate(new Integer(2));
+                        interaction.sendUpdate(Integer.valueOf(1));
+                        interaction.sendUpdate(Integer.valueOf(2));
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
                         interaction.sendUpdateError(new InternalException(new Union("Error triggered by the test procedure")));
                         break;
                     case 13:
                         interaction.sendAcknowledgement("");
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
-                        interaction.sendUpdate(new Integer(1));
-                        interaction.sendUpdate(new Integer(2));
+                        interaction.sendUpdate(Integer.valueOf(1));
+                        interaction.sendUpdate(Integer.valueOf(2));
                         Thread.sleep(Configuration.MAL_PERIOD_SHORT);
                         interaction.sendUpdateError(new InternalException(new Union("Error triggered by the test procedure")));
                         break;
                     case 14:
                         interaction.sendAcknowledgement("");
                         Thread.sleep(Configuration.MAL_PERIOD_LONG);
-                        interaction.sendUpdate(new Integer(1));
-                        interaction.sendUpdate(new Integer(2));
+                        interaction.sendUpdate(Integer.valueOf(1));
+                        interaction.sendUpdate(Integer.valueOf(2));
                         Thread.sleep(Configuration.MAL_PERIOD_LONG);
                         interaction.sendError(new InternalException(new Union("Error triggered by the test procedure")));
                         break;

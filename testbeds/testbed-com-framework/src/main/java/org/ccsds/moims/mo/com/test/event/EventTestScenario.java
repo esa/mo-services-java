@@ -176,7 +176,7 @@ public class EventTestScenario extends LoggingBase {
         logMessage(loggingClassName + ":createInstanceOfObjectBInDomainWithDescriptionWithParentObject domain = "
                 + domain + " desc = " + description + "parentInstId = " + parentInstId);
         long retValue = LocalMALInstance.instance().eventTestStub().createinstance(
-                COMTestHelper.TEST_OBJECT_B, domain, description, new Long(parentInstId));
+                COMTestHelper.TEST_OBJECT_B, domain, description, Long.valueOf(parentInstId));
         return retValue;
     }
 
@@ -196,9 +196,9 @@ public class EventTestScenario extends LoggingBase {
                 + instanceId + " enumField = " + enumField + " durationField = " + durationField);
 
         LocalMALInstance.instance().eventTestStub().updateInstance(
-                new Long(instanceId),
+                Long.valueOf(instanceId),
                 BasicEnum.FOURTH, // TBD waiting for fromInstance
-                new Duration(new Integer(durationField).intValue()),
+                new Duration(Integer.parseInt(durationField)),
                 arrayToShortList(numericListField));
         return true;
     }
@@ -219,7 +219,7 @@ public class EventTestScenario extends LoggingBase {
                 + instanceId + " uOctetField = " + uOctetField + " octetField = " + octetField);
 
         LocalMALInstance.instance().eventTestStub().updateInstanceComposite(
-                new Long(instanceId),
+                Long.valueOf(instanceId),
                 new UOctet((short) Integer.parseInt(uOctetField)),
                 Byte.decode(octetField),
                 Double.parseDouble(doubleField));
@@ -240,7 +240,7 @@ public class EventTestScenario extends LoggingBase {
         logMessage(loggingClassName + ":deleteInstanceOfObjectAInDomainWithDescription domain = "
                 + domain);
         LocalMALInstance.instance().eventTestStub().deleteInstance(COMTestHelper.TEST_OBJECT_A,
-                domain, new Long(instanceId));
+                domain, Long.valueOf(instanceId));
         return true;
 
     }
@@ -258,7 +258,7 @@ public class EventTestScenario extends LoggingBase {
         logMessage(loggingClassName + ":deleteInstanceOfObjectBInDomainWithDescription domain = "
                 + domain);
         LocalMALInstance.instance().eventTestStub().deleteInstance(COMTestHelper.TEST_OBJECT_B,
-                domain, new Long(instanceId));
+                domain, Long.valueOf(instanceId));
         return true;
 
     }
@@ -532,7 +532,7 @@ public class EventTestScenario extends LoggingBase {
     private ShortList arrayToShortList(String strVals[]) {
         ShortList list = new ShortList();
         for (int i = 0; i < strVals.length; i++) {
-            list.add(new Short(strVals[i]));
+            list.add(Short.valueOf(strVals[i]));
         }
         return list;
     }

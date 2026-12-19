@@ -171,7 +171,7 @@ public class ActivityRelayNode {
                 new UInteger(0));
         /*
     final EntityKeyList lst = new EntityKeyList();
-    lst.add(new EntityKey(new Identifier("*"), new Long(0), new Long(0), new Long(0)));
+    lst.add(new EntityKey(new Identifier("*"), Long.valueOf(0), Long.valueOf(0), Long.valueOf(0)));
          */
         IdentifierList keys = new IdentifierList();
         keys.add(new Identifier("K1"));
@@ -201,7 +201,7 @@ public class ActivityRelayNode {
         /*
     EntityKeyList ekl = new EntityKeyList();
     EntityRequestList erl = new EntityRequestList();
-    ekl.add(new EntityKey(ALL_ID, new Long(ALL_INT), new Long(ALL_INT), new Long(ALL_INT)));
+    ekl.add(new EntityKey(ALL_ID, Long.valueOf(ALL_INT), Long.valueOf(ALL_INT), Long.valueOf(ALL_INT)));
     erl.add(new EntityRequest(null, Boolean.TRUE, Boolean.TRUE, Boolean.TRUE, Boolean.FALSE, ekl));
          */
 
@@ -277,7 +277,7 @@ public class ActivityRelayNode {
                 COMHelper._COM_AREA_VERSION,
                 0)
         ));
-        keyValues.add(new Union(new Long(instIdBaseOffset + (instanceIdentifier++))));
+        keyValues.add(new Union(Long.valueOf(instIdBaseOffset + (instanceIdentifier++))));
         keyValues.add(new Union(ActivityTestHandlerImpl.generateSubKey(
                 COMHelper._COM_AREA_NUMBER,
                 ActivityTrackingServiceInfo._ACTIVITYTRACKING_SERVICE_NUMBER,

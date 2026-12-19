@@ -217,10 +217,10 @@ public class TestAccessControl extends LoggingBase implements MALAccessControl {
             MsgDetails other = (MsgDetails) o;
 
             if (interaction == other.interaction) {
-                return new Integer(stage).compareTo(new Integer(other.stage));
+                return Integer.compare(stage, other.stage);
             }
 
-            return new Integer(interaction).compareTo(new Integer(other.interaction));
+            return Integer.compare(interaction, other.interaction);
         }
     }
 }
