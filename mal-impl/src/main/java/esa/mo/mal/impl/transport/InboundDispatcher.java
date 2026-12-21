@@ -28,14 +28,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.logging.Level;
-import org.ccsds.moims.mo.mal.MALInvokeOperation;
-import org.ccsds.moims.mo.mal.MALProgressOperation;
-import org.ccsds.moims.mo.mal.MALPubSubOperation;
-import org.ccsds.moims.mo.mal.MALRequestOperation;
-import org.ccsds.moims.mo.mal.MALSubmitOperation;
-import org.ccsds.moims.mo.mal.structures.InteractionType;
-import org.ccsds.moims.mo.mal.structures.UOctet;
-import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
 /**
  * Hands received messages to the MAL: one thread takes them in the order they
@@ -112,7 +104,7 @@ final class InboundDispatcher {
         final Long transactionId = message.getHeader().getTransactionId();
         ChainTransport.LOGGER.log(Level.FINE, "Queuing message : {0}", transactionId);
 
-        if (isReply(message.getHeader())) {
+        if (InteractionStages.isReply(message.getHeader())) {
             queue(message, replyQueues, replyDispatchers);
         } else {
             queue(message, transactionQueues, dispatchers);
@@ -141,53 +133,6 @@ final class InboundDispatcher {
                     all.remove();
                 }
             }
-        }
-    }
-
-    /**
-     * Whether a message replies to an interaction that this process initiated,
-     * as a consumer, a subscriber or a publisher. The MAL hands a reply to the
-     * consumer side that waits for it, never to a provider handler.
-     *
-     * @param header The header of the message.
-     * @return true for a reply; false for a message that initiates an
-     * interaction, which a provider or a broker handles.
-     */
-    static boolean isReply(final MALMessageHeader header) {
-        final UOctet oStage = header.getInteractionStage();
-        if (oStage == null) {
-            return false; // A SEND has no stage and no reply
-        }
-
-        final short stage = oStage.getValue();
-        switch (header.getInteractionType().getValue()) {
-            case InteractionType.SUBMIT_VALUE:
-                return stage == MALSubmitOperation._SUBMIT_ACK_STAGE;
-            case InteractionType.REQUEST_VALUE:
-                return stage == MALRequestOperation._REQUEST_RESPONSE_STAGE;
-            case InteractionType.INVOKE_VALUE:
-                return stage == MALInvokeOperation._INVOKE_ACK_STAGE
-                        || stage == MALInvokeOperation._INVOKE_RESPONSE_STAGE;
-            case InteractionType.PROGRESS_VALUE:
-                return stage == MALProgressOperation._PROGRESS_ACK_STAGE
-                        || stage == MALProgressOperation._PROGRESS_UPDATE_STAGE
-                        || stage == MALProgressOperation._PROGRESS_RESPONSE_STAGE;
-            case InteractionType.PUBSUB_VALUE:
-                switch (stage) {
-                    case MALPubSubOperation._REGISTER_ACK_STAGE:
-                    case MALPubSubOperation._PUBLISH_REGISTER_ACK_STAGE:
-                    case MALPubSubOperation._DEREGISTER_ACK_STAGE:
-                    case MALPubSubOperation._PUBLISH_DEREGISTER_ACK_STAGE:
-                    case MALPubSubOperation._NOTIFY_STAGE:
-                        return true;
-                    case MALPubSubOperation._PUBLISH_STAGE:
-                        // A broker returns its error to the publisher in this stage
-                        return Boolean.TRUE.equals(header.getIsErrorMessage());
-                    default:
-                        return false;
-                }
-            default:
-                return false;
         }
     }
 

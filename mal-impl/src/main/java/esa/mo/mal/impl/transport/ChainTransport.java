@@ -91,10 +91,12 @@ public final class ChainTransport implements MALTransport, TransportContext {
     public static final String DELIVERY_TIMEOUT_PROPERTY
             = "org.ccsds.moims.mo.mal.transport.gen.deliverytimeout";
     /**
-     * Whether a peer that was connected before, and whose connection was lost,
-     * is connected to again when a message is sent to it. Optional; defaults
-     * to true. A broker may disable it so that it does not try to reach
-     * consumers that went away.
+     * Whether a consumer that was connected before, and whose connection was
+     * lost, is connected to again when a reply or a notification is sent to
+     * it. Optional; defaults to true. A provider or a broker may disable it so
+     * that it does not try to reach consumers that went away. The messages
+     * that start an interaction, such as a request to a provider, always
+     * connect.
      */
     public static final String CONNECT_WHEN_CONSUMER_OFFLINE_PROPERTY
             = "org.ccsds.moims.mo.mal.transport.gen.connectwhenconsumeroffline";

@@ -65,12 +65,18 @@ final class PeerTable {
      * connection does not hold up sending to other peers.
      */
     private final Map<String, Object> connectLocks = new ConcurrentHashMap<>();
-    private final Set<String> connectionAttempts = ConcurrentHashMap.newKeySet();
+    /**
+     * The root URIs of the peers that this transport was connected to, by
+     * either side.
+     */
+    private final Set<String> connectedPeers = ConcurrentHashMap.newKeySet();
 
     /**
      * @param addressing The transport's addressing.
-     * @param connectWhenConsumerOffline Whether a peer whose connection was
-     * lost is connected to again when a message is sent to it.
+     * @param connectWhenConsumerOffline Whether a consumer that was connected
+     * before, and whose connection was lost, is connected to again when a
+     * reply is sent to it. The messages that start an interaction always
+     * connect.
      * @param opener Opens a channel to a peer.
      * @param peerLost Told the root URI of each peer that is lost.
      */
@@ -101,10 +107,11 @@ final class PeerTable {
             if (channel != null && !channel.isClosed()) {
                 return channel;
             }
-            final boolean firstTime = connectionAttempts.add(remoteRootURI);
-            if (!connectWhenConsumerOffline && !firstTime) {
-                LOGGER.log(Level.FINE, "Could not locate an outgoing data channel and "
-                        + "the connectWhenConsumerOffline property prevents establishing a new one");
+            if (!connectWhenConsumerOffline && InteractionStages.isReply(header)
+                    && connectedPeers.contains(remoteRootURI)) {
+                LOGGER.log(Level.FINE, "The connection to the consumer {0} was lost and the "
+                        + "connectWhenConsumerOffline property prevents establishing a new one",
+                        remoteRootURI);
                 throw new MALTransmitErrorException(header, new DestinationUnknownException(null), null);
             }
             LOGGER.log(Level.INFO, "Establishing connection to: {0}", remoteRootURI);
@@ -117,6 +124,7 @@ final class PeerTable {
                 throw new MALTransmitErrorException(header, new DestinationUnknownException(null), null);
             }
             channels.put(remoteRootURI, channel);
+            connectedPeers.add(remoteRootURI);
             return channel;
         }
     }
@@ -132,6 +140,7 @@ final class PeerTable {
     void registerIncoming(final ChainChannel source, final MALMessageHeader header) {
         final String sourceRootURI = addressing.getRootURI(new URI(header.getFrom().getValue()));
         source.setRemoteURI(sourceRootURI);
+        connectedPeers.add(sourceRootURI);
         channels.compute(sourceRootURI, (uri, current)
                 -> (current == null || current.isClosed()) ? source : current);
     }

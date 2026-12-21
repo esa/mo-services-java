@@ -132,26 +132,26 @@ public class InboundDispatcherTest {
      */
     @Test
     public void repliesAreToldApartFromTheMessagesThatStartAnInteraction() {
-        assertFalse(InboundDispatcher.isReply(
+        assertFalse(InteractionStages.isReply(
                 message(InteractionType.SEND, null, 1).getHeader()));
-        assertFalse(InboundDispatcher.isReply(
+        assertFalse(InteractionStages.isReply(
                 message(InteractionType.REQUEST, MALRequestOperation.REQUEST_STAGE, 1).getHeader()));
-        assertFalse(InboundDispatcher.isReply(
+        assertFalse(InteractionStages.isReply(
                 message(InteractionType.PROGRESS, MALProgressOperation.PROGRESS_STAGE, 1).getHeader()));
-        assertFalse(InboundDispatcher.isReply(
+        assertFalse(InteractionStages.isReply(
                 message(InteractionType.PUBSUB, MALPubSubOperation.REGISTER_STAGE, 1).getHeader()));
-        assertFalse(InboundDispatcher.isReply(
+        assertFalse(InteractionStages.isReply(
                 message(InteractionType.PUBSUB, MALPubSubOperation.PUBLISH_STAGE, 1).getHeader()));
 
-        assertTrue(InboundDispatcher.isReply(
+        assertTrue(InteractionStages.isReply(
                 message(InteractionType.REQUEST, MALRequestOperation.REQUEST_RESPONSE_STAGE, 1).getHeader()));
-        assertTrue(InboundDispatcher.isReply(
+        assertTrue(InteractionStages.isReply(
                 message(InteractionType.PROGRESS, MALProgressOperation.PROGRESS_UPDATE_STAGE, 1).getHeader()));
-        assertTrue(InboundDispatcher.isReply(
+        assertTrue(InteractionStages.isReply(
                 message(InteractionType.PUBSUB, MALPubSubOperation.NOTIFY_STAGE, 1).getHeader()));
 
         // A broker returns its error to the publisher in the PUBLISH stage
-        assertTrue(InboundDispatcher.isReply(
+        assertTrue(InteractionStages.isReply(
                 header(InteractionType.PUBSUB, MALPubSubOperation.PUBLISH_STAGE, 1, true)));
     }
 

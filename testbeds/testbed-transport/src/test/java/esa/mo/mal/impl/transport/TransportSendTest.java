@@ -33,6 +33,7 @@ import org.ccsds.moims.mo.mal.DeliveryFailedException;
 import org.ccsds.moims.mo.mal.DestinationUnknownException;
 import org.ccsds.moims.mo.mal.InternalException;
 import org.ccsds.moims.mo.mal.MALException;
+import org.ccsds.moims.mo.mal.MALRequestOperation;
 import org.ccsds.moims.mo.mal.MOErrorException;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
 import org.ccsds.moims.mo.mal.structures.Blob;
@@ -193,15 +194,26 @@ public class TransportSendTest {
     }
 
     @Test(timeout = 10000)
-    public void aLostPeerIsNotReconnectedWhenThatIsDisabled() throws Exception {
+    public void aLostConsumerIsNotReconnectedWhenThatIsDisabled() throws Exception {
+        binding = new TestBinding();
+        transport = transport(binding, ChainTransport.CONNECT_WHEN_CONSUMER_OFFLINE_PROPERTY);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        ep.sendMessage(reply(ep, PEER + "/a"));
+        transport.closeConnection(PEER, null);
+        assertError(DestinationUnknownException.class,
+                () -> ep.sendMessage(reply(ep, PEER + "/a")));
+        assertEquals(1, binding.opened.size());
+    }
+
+    @Test(timeout = 10000)
+    public void aLostProviderIsReconnectedEvenWhenThatIsDisabled() throws Exception {
         binding = new TestBinding();
         transport = transport(binding, ChainTransport.CONNECT_WHEN_CONSUMER_OFFLINE_PROPERTY);
         final MALEndpoint ep = transport.createEndpoint("ep", null, null);
         ep.sendMessage(message(ep, PEER + "/a"));
         transport.closeConnection(PEER, null);
-        assertError(DestinationUnknownException.class,
-                () -> ep.sendMessage(message(ep, PEER + "/a")));
-        assertEquals(1, binding.opened.size());
+        ep.sendMessage(message(ep, PEER + "/a"));
+        assertEquals(2, binding.opened.size());
     }
 
     @Test(timeout = 10000)
@@ -268,6 +280,16 @@ public class TransportSendTest {
     private static MALMessage message(final MALEndpoint ep, final String to) throws MALException {
         return ep.createMessage(new Blob(new byte[0]), new URI(to), Time.now(),
                 InteractionType.SEND, null, 1L, new UShort(1), new UShort(1), new UShort(1),
+                new UOctet((short) 1), false, new NamedValueList(), null);
+    }
+
+    /**
+     * @return A response to a request that the peer, a consumer, sent.
+     */
+    private static MALMessage reply(final MALEndpoint ep, final String to) throws MALException {
+        return ep.createMessage(new Blob(new byte[0]), new URI(to), Time.now(),
+                InteractionType.REQUEST, MALRequestOperation.REQUEST_RESPONSE_STAGE, 1L,
+                new UShort(1), new UShort(1), new UShort(1),
                 new UOctet((short) 1), false, new NamedValueList(), null);
     }
 
