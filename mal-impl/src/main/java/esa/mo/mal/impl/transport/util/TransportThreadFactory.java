@@ -76,15 +76,17 @@ public class TransportThreadFactory implements ThreadFactory {
     }
 
     /**
-     * Creates the pool that dispatches received messages, sized by the
+     * Creates a pool that dispatches received messages, sized by the
      * properties {@value #INPUT_PROCESSORS_PROPERTY} (default 100),
      * {@value #MIN_INPUT_PROCESSORS_PROPERTY} and
      * {@value #IDLE_INPUT_PROCESSORS_PROPERTY}.
      *
      * @param properties The transport's properties; may be null.
+     * @param name The prefix of the names of the pool's threads.
      * @return The pool.
      */
-    public static ExecutorService createDispatcherExecutor(final java.util.Map properties) {
+    public static ExecutorService createDispatcherExecutor(final java.util.Map properties,
+            final String name) {
         boolean needsTuning = false;
         int nThreads = 100;
         int lMinInputProcessorThreads = nThreads;
@@ -113,7 +115,7 @@ public class TransportThreadFactory implements ThreadFactory {
         }
 
         ExecutorService executorService = Executors.newFixedThreadPool(nThreads,
-                new TransportThreadFactory("Transport_Dispatcher"));
+                new TransportThreadFactory(name));
 
         // see if we can tune the thread pool
         if (needsTuning) {
