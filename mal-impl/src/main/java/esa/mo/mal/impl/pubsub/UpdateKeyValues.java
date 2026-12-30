@@ -20,7 +20,7 @@
  */
 package esa.mo.mal.impl.pubsub;
 
-import org.ccsds.moims.mo.mal.MALException;
+import org.ccsds.moims.mo.mal.structures.Attribute;
 import org.ccsds.moims.mo.mal.structures.Identifier;
 import org.ccsds.moims.mo.mal.structures.IdentifierList;
 import org.ccsds.moims.mo.mal.structures.NamedValue;
@@ -131,13 +131,14 @@ public final class UpdateKeyValues {
     }
 
     /**
-     * Generates notify key values
+     * Generates notify key values. A selected key that the provider does not
+     * have gets a NULL, so that the other values stay in the position of their
+     * selected key.
      *
      * @param selectedKeys   List with selected key objects.
      * @return  The key value list.
-     * @throws MALException When a selected key was not found.
      */
-    public NullableAttributeList generateNotifyKeyValues(IdentifierList selectedKeys) throws MALException {
+    public NullableAttributeList generateNotifyKeyValues(IdentifierList selectedKeys) {
         NullableAttributeList newKeyValues = new NullableAttributeList();
 
         // NULL means that All Keys were selected!
@@ -150,19 +151,16 @@ public final class UpdateKeyValues {
         }
 
         for (Identifier selectedKey : selectedKeys) {
-            boolean found = false;
+            Attribute value = null;
 
             for (NamedValue namedValue : this.getKeyValues()) {
                 if (selectedKey.equals(namedValue.getName())) {
-                    newKeyValues.add(new NullableAttribute(namedValue.getValue()));
-                    found = true;
+                    value = namedValue.getValue();
                     break;
                 }
             }
 
-            if (!found) {
-                throw new MALException("The selectedKey was not found! selectedKey name: " + selectedKey);
-            }
+            newKeyValues.add(new NullableAttribute(value));
         }
 
         return newKeyValues;

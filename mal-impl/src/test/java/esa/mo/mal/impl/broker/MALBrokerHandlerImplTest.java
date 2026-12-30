@@ -141,12 +141,28 @@ public class MALBrokerHandlerImplTest {
 
         publish(handler, new UShort(3));
 
-        // The broker has no connection to the consumers of this test, and it
-        // removes a consumer that it cannot reach when it has an update for it
-        assertTrue("The update is not for the first consumer",
-                isRegistered(handler, "maltcp://10.0.0.1:1025/896229975"));
-        assertFalse("The update is for the second consumer",
-                isRegistered(handler, "maltcp://10.0.0.1:2048/111111111"));
+        assertFalse(hadUpdateFor(handler, "maltcp://10.0.0.1:1025/896229975"));
+        assertTrue(hadUpdateFor(handler, "maltcp://10.0.0.1:2048/111111111"));
+    }
+
+    /**
+     * A subscription that selects a key that the provider does not have does
+     * not take the updates away from any consumer.
+     */
+    @Test
+    public void testUnknownSelectedKeyDoesNotAffectAnyConsumer() throws Exception {
+        MALBrokerHandlerImpl handler = new MALBrokerHandlerImpl();
+        IdentifierList selectedKeys = new IdentifierList();
+        selectedKeys.add(new Identifier("unknown"));
+
+        register(handler, "maltcp://10.0.0.1:1025/896229975",
+                new Subscription(new Identifier("SUB-A"), null, selectedKeys, null));
+        register(handler, "maltcp://10.0.0.1:2048/111111111", "SUB-B");
+
+        publish(handler, new UShort(3));
+
+        assertTrue(hadUpdateFor(handler, "maltcp://10.0.0.1:1025/896229975"));
+        assertTrue(hadUpdateFor(handler, "maltcp://10.0.0.1:2048/111111111"));
     }
 
     /**
@@ -210,6 +226,15 @@ public class MALBrokerHandlerImplTest {
      */
     private boolean isRegistered(MALBrokerHandlerImpl handler, String consumerURI) {
         return handler.hasSubscriptions(BROKER_URI, consumerURI);
+    }
+
+    /**
+     * Returns true if the broker had an update for the consumer. The broker has
+     * no connection to the consumers of these tests, and it removes a consumer
+     * that it cannot reach when it has an update for it.
+     */
+    private boolean hadUpdateFor(MALBrokerHandlerImpl handler, String consumerURI) {
+        return !isRegistered(handler, consumerURI);
     }
 
     /**
