@@ -63,6 +63,7 @@ public class MALBrokerHandlerImplTest {
     private static final String BROKER_URI = "maltcp://10.0.0.1:1024/broker";
     private static final String PROVIDER_URI = "maltcp://10.0.0.1:1024/provider";
     private static final Identifier KEY_NAME = new Identifier("key");
+    private static final int OPERATION = 1;
 
     /**
      * A consumer that disconnects has all of its subscriptions removed, not
@@ -176,12 +177,34 @@ public class MALBrokerHandlerImplTest {
      */
     @Test
     public void testPublishWithoutRegisterIsRefused() {
+        assertPublishIsRefused(new MALBrokerHandlerImpl());
+    }
+
+    /**
+     * A provider that deregistered is like one that never registered.
+     */
+    @Test
+    public void testPublishAfterDeregisterIsRefused() throws Exception {
         MALBrokerHandlerImpl handler = new MALBrokerHandlerImpl();
 
-        MALInteractionException ex = assertThrows(MALInteractionException.class,
-                () -> publish(handler, new UShort(3)));
+        registerProvider(handler);
+        handler.handlePublishDeregister(new InteractionStub(headerFrom(PROVIDER_URI)));
 
-        assertEquals(MALHelper.INCORRECT_STATE_ERROR_NUMBER, ex.getStandardError().getErrorNumber());
+        assertPublishIsRefused(handler);
+    }
+
+    /**
+     * A provider registers and deregisters each of its operations on its own.
+     */
+    @Test
+    public void testDeregisterKeepsTheOtherOperations() throws Exception {
+        MALBrokerHandlerImpl handler = new MALBrokerHandlerImpl();
+        int otherOperation = OPERATION + 1;
+
+        registerProvider(handler);
+        handler.handlePublishDeregister(new InteractionStub(headerFrom(PROVIDER_URI, otherOperation)));
+
+        publish(handler, new UShort(3));
     }
 
     /**
@@ -226,10 +249,21 @@ public class MALBrokerHandlerImplTest {
                 new PublishBodyStub(new UpdateHeader(null, null, keyValues)));
     }
 
+    private void assertPublishIsRefused(MALBrokerHandlerImpl handler) {
+        MALInteractionException ex = assertThrows(MALInteractionException.class,
+                () -> publish(handler, new UShort(3)));
+
+        assertEquals(MALHelper.INCORRECT_STATE_ERROR_NUMBER, ex.getStandardError().getErrorNumber());
+    }
+
     /**
      * Returns the header of a message from the given URI to the broker.
      */
     private static MALMessageHeader headerFrom(String uri) {
+        return headerFrom(uri, OPERATION);
+    }
+
+    private static MALMessageHeader headerFrom(String uri, int operation) {
         return new MALMessageHeader(
                 new Identifier(uri),
                 new Blob("".getBytes()),
@@ -240,7 +274,7 @@ public class MALBrokerHandlerImplTest {
                 0L,
                 new UShort(1),
                 new UShort(1),
-                new UShort(1),
+                new UShort(operation),
                 new UOctet((short) 1),
                 Boolean.FALSE,
                 new NamedValueList());

@@ -28,12 +28,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
 /**
  * Hands received messages to the MAL: one thread takes them in the order they
  * were received and queues each by transaction, and a pool dispatches the
  * queues, so that the messages of one transaction are dispatched in the order
- * received while different transactions are dispatched in parallel.
+ * received while different transactions are dispatched in parallel. All the
+ * messages of a publisher to its broker are in one queue.
  * <p>
  * The replies to the interactions that this process initiated, as a consumer,
  * a subscriber or a publisher, are dispatched by a pool of their own. A
@@ -49,6 +51,7 @@ final class InboundDispatcher {
     private final ExecutorService dispatchers;
     private final ExecutorService replyDispatchers;
     private final Map<Long, IncomingMessageDispatcher> transactionQueues = new HashMap<>();
+    private final Map<String, IncomingMessageDispatcher> publisherQueues = new HashMap<>();
     private final Map<Long, IncomingMessageDispatcher> replyQueues = new HashMap<>();
 
     /**
@@ -96,31 +99,35 @@ final class InboundDispatcher {
 
     /**
      * Queues a message for dispatch behind the earlier messages of its
-     * transaction.
+     * transaction. The messages of a publisher to its broker are queued behind
+     * each other: a deregistration has a transaction of its own, but must not
+     * overtake the updates that were published before it.
      *
      * @param message The message.
      */
     void queue(final TransportMessage message) {
-        final Long transactionId = message.getHeader().getTransactionId();
+        final MALMessageHeader header = message.getHeader();
+        final Long transactionId = header.getTransactionId();
         ChainTransport.LOGGER.log(Level.FINE, "Queuing message : {0}", transactionId);
 
-        if (InteractionStages.isReply(message.getHeader())) {
-            queue(message, replyQueues, replyDispatchers);
+        if (InteractionStages.isReply(header)) {
+            queue(message, transactionId, replyQueues, replyDispatchers);
+        } else if (InteractionStages.isFromPublisher(header)) {
+            final String publisher = header.getFrom().getValue() + "_" + header.getOperation().getValue();
+            queue(message, publisher, publisherQueues, dispatchers);
         } else {
-            queue(message, transactionQueues, dispatchers);
+            queue(message, transactionId, transactionQueues, dispatchers);
         }
     }
 
-    private void queue(final TransportMessage message,
-            final Map<Long, IncomingMessageDispatcher> queues, final ExecutorService pool) {
-        final Long transactionId = message.getHeader().getTransactionId();
-
+    private <K> void queue(final TransportMessage message, final K key,
+            final Map<K, IncomingMessageDispatcher> queues, final ExecutorService pool) {
         synchronized (queues) {
-            final IncomingMessageDispatcher queue = queues.get(transactionId);
+            final IncomingMessageDispatcher queue = queues.get(key);
             if (queue == null) {
                 final IncomingMessageDispatcher created = new IncomingMessageDispatcher(dispatch,
                         message);
-                queues.put(transactionId, created);
+                queues.put(key, created);
                 pool.submit(created);
             } else if (queue.addMessage(message)) {
                 // The queue had finished: it runs again.

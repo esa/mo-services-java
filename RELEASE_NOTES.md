@@ -27,6 +27,7 @@ The different versions and respective updates are the following:
 * Fixes the broker losing the updates of all the subscribers when a subscription filter has a value of another type than the key
 * Fixes the broker losing the updates of all the subscribers when a subscription selects an unknown key (that subscriber now gets NULL for the key)
 * Fixes the broker not returning the INCORRECT_STATE error to a provider that publishes without registering
+* Fixes the broker keeping the registration of a provider that deregistered; the deregistration is handled after the updates that the provider published before it
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI

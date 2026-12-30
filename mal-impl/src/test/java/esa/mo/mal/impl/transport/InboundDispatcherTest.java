@@ -82,7 +82,7 @@ public class InboundDispatcherTest {
             }
         };
 
-        final InboundDispatcher inbound = new InboundDispatcher(oneDispatcherThread(), mal);
+        final InboundDispatcher inbound = new InboundDispatcher(dispatcherThreads(1), mal);
         try {
             inbound.receive(message(InteractionType.REQUEST, MALRequestOperation.REQUEST_STAGE, 1), null);
             inbound.receive(message(InteractionType.REQUEST, MALRequestOperation.REQUEST_RESPONSE_STAGE, 2),
@@ -127,6 +127,52 @@ public class InboundDispatcherTest {
     }
 
     /**
+     * A provider deregisters in another transaction than it publishes. The
+     * deregistration must not overtake the updates published before it, as the
+     * broker refuses the updates of a provider that is not registered.
+     */
+    @Test
+    public void aDeregistrationWaitsForTheEarlierUpdatesOfItsProvider() throws Exception {
+        final List<Integer> handled = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch requestDispatched = new CountDownLatch(1);
+        final CountDownLatch bothHandled = new CountDownLatch(2);
+
+        final Consumer<TransportMessage> mal = message -> {
+            if (message.getHeader().getInteractionType().getValue() == InteractionType.REQUEST_VALUE) {
+                requestDispatched.countDown();
+                return;
+            }
+
+            final int stage = message.getHeader().getInteractionStage().getValue();
+            if (stage == MALPubSubOperation._PUBLISH_STAGE) {
+                // The other thread dispatches the later messages in the meantime
+                try {
+                    requestDispatched.await(WAIT_SECONDS, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            handled.add(stage);
+            bothHandled.countDown();
+        };
+
+        final InboundDispatcher inbound = new InboundDispatcher(dispatcherThreads(2), mal);
+        try {
+            inbound.receive(message(InteractionType.PUBSUB, MALPubSubOperation.PUBLISH_STAGE, 1), null);
+            inbound.receive(message(InteractionType.PUBSUB, MALPubSubOperation.PUBLISH_DEREGISTER_STAGE, 2),
+                    null);
+            inbound.receive(message(InteractionType.REQUEST, MALRequestOperation.REQUEST_STAGE, 3), null);
+
+            assertTrue("Not every message was dispatched",
+                    bothHandled.await(2 * WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(List.of((int) MALPubSubOperation._PUBLISH_STAGE,
+                    (int) MALPubSubOperation._PUBLISH_DEREGISTER_STAGE), handled);
+        } finally {
+            inbound.shutdown();
+        }
+    }
+
+    /**
      * The messages that start an interaction go to the providers and brokers;
      * the others reply to an interaction that this process started.
      */
@@ -155,13 +201,36 @@ public class InboundDispatcherTest {
                 header(InteractionType.PUBSUB, MALPubSubOperation.PUBLISH_STAGE, 1, true)));
     }
 
+    /**
+     * A publisher registers, publishes and deregisters. An error in the PUBLISH
+     * stage comes from its broker.
+     */
+    @Test
+    public void theMessagesOfAPublisherAreToldApart() {
+        assertTrue(InteractionStages.isFromPublisher(
+                message(InteractionType.PUBSUB, MALPubSubOperation.PUBLISH_REGISTER_STAGE, 1).getHeader()));
+        assertTrue(InteractionStages.isFromPublisher(
+                message(InteractionType.PUBSUB, MALPubSubOperation.PUBLISH_STAGE, 1).getHeader()));
+        assertTrue(InteractionStages.isFromPublisher(
+                message(InteractionType.PUBSUB, MALPubSubOperation.PUBLISH_DEREGISTER_STAGE, 1).getHeader()));
+
+        assertFalse(InteractionStages.isFromPublisher(
+                header(InteractionType.PUBSUB, MALPubSubOperation.PUBLISH_STAGE, 1, true)));
+        assertFalse(InteractionStages.isFromPublisher(
+                message(InteractionType.PUBSUB, MALPubSubOperation.REGISTER_STAGE, 1).getHeader()));
+        assertFalse(InteractionStages.isFromPublisher(
+                message(InteractionType.PUBSUB, null, 1).getHeader()));
+        assertFalse(InteractionStages.isFromPublisher(
+                message(InteractionType.SEND, null, 1).getHeader()));
+    }
+
     private static boolean isRequest(final TransportMessage message) {
         return message.getHeader().getInteractionStage().getValue() == MALRequestOperation._REQUEST_STAGE;
     }
 
-    private static Map<String, String> oneDispatcherThread() {
+    private static Map<String, String> dispatcherThreads(final int threads) {
         final Map<String, String> properties = new HashMap<>();
-        properties.put(TransportThreadFactory.INPUT_PROCESSORS_PROPERTY, "1");
+        properties.put(TransportThreadFactory.INPUT_PROCESSORS_PROPERTY, String.valueOf(threads));
         return properties;
     }
 

@@ -166,7 +166,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         report(providerKey);
         final Map<String, PublisherSource> subs = this.getProviderRegistrations(providerKey);
 
-        if (subs.remove(hdr.getFrom().getValue()) != null) {
+        if (subs.remove(getPublisherKey(hdr)) != null) {
             MALBrokerImpl.LOGGER.log(Level.FINE, "Removing publisher! Details: {0}", hdr);
         }
 
@@ -326,7 +326,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
 
     private PublisherSource getPublisherSource(final String providerKey, final MALMessageHeader hdr, final boolean create) {
         final Map<String, PublisherSource> subs = this.getProviderRegistrations(providerKey);
-        String key = hdr.getFrom().getValue() + "_" + hdr.getOperation().getValue();
+        String key = getPublisherKey(hdr);
         PublisherSource publisher = subs.get(key);
 
         if ((publisher == null) && create) {
@@ -336,6 +336,10 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         }
 
         return publisher;
+    }
+
+    private static String getPublisherKey(final MALMessageHeader hdr) {
+        return hdr.getFrom().getValue() + "_" + hdr.getOperation().getValue();
     }
 
     private void handleConsumerCommunicationError(final String brokerKey, final String consumerURI) {

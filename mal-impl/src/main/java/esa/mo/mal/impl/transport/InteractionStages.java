@@ -85,4 +85,29 @@ final class InteractionStages {
                 return false;
         }
     }
+
+    /**
+     * Whether a message goes from a publisher to its broker: a registration,
+     * an update or a deregistration.
+     *
+     * @param header The header of the message.
+     * @return true for a message of a publisher to its broker.
+     */
+    static boolean isFromPublisher(final MALMessageHeader header) {
+        final UOctet oStage = header.getInteractionStage();
+        if (oStage == null || header.getInteractionType().getValue() != InteractionType.PUBSUB_VALUE) {
+            return false;
+        }
+
+        switch (oStage.getValue()) {
+            case MALPubSubOperation._PUBLISH_REGISTER_STAGE:
+            case MALPubSubOperation._PUBLISH_DEREGISTER_STAGE:
+                return true;
+            case MALPubSubOperation._PUBLISH_STAGE:
+                // An error in this stage comes from the broker
+                return !Boolean.TRUE.equals(header.getIsErrorMessage());
+            default:
+                return false;
+        }
+    }
 }
