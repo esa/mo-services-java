@@ -67,6 +67,8 @@ public class BrokerMatcher {
 
     /**
      * Compares two Attribute Key Values taking into account wildcard values.
+     * Values of different types do not match, except for the text of an
+     * Identifier, a String and a URI.
      *
      * @param consumer The consumer key value.
      * @param provider The provider key value.
@@ -108,22 +110,16 @@ public class BrokerMatcher {
             return first.equals(second);
         }
 
-        // Are we not handling strings?
-        if (!Attribute.isStringAttribute(consumer) && !Attribute.isStringAttribute(provider)) {
-            if ((consumer instanceof Union) || (provider instanceof Union)) {
-                // Sometimes the nulls are wrapped in a Union type!
-                // We need to check that...
-                if (((Union) consumer).isNull() || ((Union) provider).isNull()) {
-                    return true;
-                }
-            }
-
-            Object first = consumer.attribute2JavaType();
-            Object second = provider.attribute2JavaType();
-            return first.equals(second);
+        // Values of different types do not match
+        if (!consumer.getTypeId().equals(provider.getTypeId())) {
+            return false;
         }
 
-        // Weird case with different data types:
+        // Sometimes the nulls are wrapped in a Union type!
+        if ((consumer instanceof Union) && (((Union) consumer).isNull() || ((Union) provider).isNull())) {
+            return true;
+        }
+
         return consumer.equals(provider);
     }
 

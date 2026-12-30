@@ -20,8 +20,21 @@
  */
 package esa.mo.mal.impl.broker;
 
+import java.math.BigInteger;
+import java.util.List;
+import org.ccsds.moims.mo.mal.structures.Attribute;
+import org.ccsds.moims.mo.mal.structures.Blob;
+import org.ccsds.moims.mo.mal.structures.Duration;
+import org.ccsds.moims.mo.mal.structures.FineTime;
 import org.ccsds.moims.mo.mal.structures.Identifier;
 import org.ccsds.moims.mo.mal.structures.IdentifierList;
+import org.ccsds.moims.mo.mal.structures.Time;
+import org.ccsds.moims.mo.mal.structures.UInteger;
+import org.ccsds.moims.mo.mal.structures.ULong;
+import org.ccsds.moims.mo.mal.structures.UOctet;
+import org.ccsds.moims.mo.mal.structures.URI;
+import org.ccsds.moims.mo.mal.structures.UShort;
+import org.ccsds.moims.mo.mal.structures.Union;
 import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -647,5 +660,70 @@ public class BrokerMatcherTest {
         boolean expResult = false;
         boolean result = BrokerMatcher.domainMatchesWildcardDomain(consumerDomain, providerDomain);
         assertEquals(expResult, result);
+    }
+
+    /**
+     * Returns the given number as a value of each attribute type. The texts are
+     * different, because an Identifier, a String and a URI match if they have
+     * the same text.
+     */
+    private static List<Attribute> valuesOfEachType(int number) {
+        return List.of(new Blob(new byte[]{(byte) number}), new Union(number == 3), new Duration(number),
+                new Union((float) number), new Union((double) number), new Identifier("identifier" + number),
+                new Union((byte) number), new UOctet((short) number), new Union((short) number),
+                new UShort(number), new Union(number), new UInteger(number), new Union((long) number),
+                new ULong(BigInteger.valueOf(number)), new Union("string" + number), new Time(number),
+                new FineTime(number), new URI("uri" + number));
+    }
+
+    @Test
+    public void testMatchKeyValues_ValuesOfDifferentTypesDoNotMatch() {
+        List<Attribute> consumerValues = valuesOfEachType(3);
+        List<Attribute> providerValues = valuesOfEachType(3);
+
+        for (int i = 0; i < consumerValues.size(); i++) {
+            for (int j = 0; j < providerValues.size(); j++) {
+                Attribute consumer = consumerValues.get(i);
+                Attribute provider = providerValues.get(j);
+                assertEquals("Type " + consumer.getTypeId().getSFP() + " with type " + provider.getTypeId().getSFP(),
+                        i == j, BrokerMatcher.matchKeyValues(consumer, provider));
+            }
+        }
+
+        Attribute wrappedNull = new Union((Long) null);
+        assertFalse(BrokerMatcher.matchKeyValues(wrappedNull, new UShort(3)));
+        assertFalse(BrokerMatcher.matchKeyValues(new UShort(3), wrappedNull));
+    }
+
+    @Test
+    public void testMatchKeyValues_DifferentValuesDoNotMatch() {
+        List<Attribute> consumerValues = valuesOfEachType(3);
+        List<Attribute> providerValues = valuesOfEachType(4);
+
+        for (int i = 0; i < consumerValues.size(); i++) {
+            assertFalse(consumerValues.get(i) + " with " + providerValues.get(i),
+                    BrokerMatcher.matchKeyValues(consumerValues.get(i), providerValues.get(i)));
+        }
+    }
+
+    @Test
+    public void testMatchKeyValues_WildcardsMatchValuesOfAnyType() {
+        for (Attribute wildcard : List.of(new Identifier("*"), new Union("*"), new URI("*"), new Union(0L))) {
+            assertTrue(BrokerMatcher.matchKeyValues(wildcard, null));
+
+            for (Attribute provider : valuesOfEachType(3)) {
+                assertTrue(wildcard + " with " + provider, BrokerMatcher.matchKeyValues(wildcard, provider));
+            }
+        }
+    }
+
+    @Test
+    public void testMatchKeyValues_NullOnlyMatchesNull() {
+        assertTrue(BrokerMatcher.matchKeyValues(null, null));
+
+        for (Attribute value : valuesOfEachType(3)) {
+            assertFalse(BrokerMatcher.matchKeyValues(value, null));
+            assertFalse(BrokerMatcher.matchKeyValues(null, value));
+        }
     }
 }

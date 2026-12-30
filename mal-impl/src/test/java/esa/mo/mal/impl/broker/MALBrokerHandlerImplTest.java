@@ -24,15 +24,27 @@ import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALOperation;
 import org.ccsds.moims.mo.mal.provider.MALInteraction;
+import org.ccsds.moims.mo.mal.structures.Attribute;
+import org.ccsds.moims.mo.mal.structures.AttributeList;
+import org.ccsds.moims.mo.mal.structures.AttributeTypeList;
 import org.ccsds.moims.mo.mal.structures.Blob;
 import org.ccsds.moims.mo.mal.structures.Identifier;
+import org.ccsds.moims.mo.mal.structures.IdentifierList;
 import org.ccsds.moims.mo.mal.structures.InteractionType;
 import org.ccsds.moims.mo.mal.structures.NamedValueList;
+import org.ccsds.moims.mo.mal.structures.NullableAttribute;
+import org.ccsds.moims.mo.mal.structures.NullableAttributeList;
 import org.ccsds.moims.mo.mal.structures.Subscription;
+import org.ccsds.moims.mo.mal.structures.SubscriptionFilter;
+import org.ccsds.moims.mo.mal.structures.SubscriptionFilterList;
 import org.ccsds.moims.mo.mal.structures.Time;
 import org.ccsds.moims.mo.mal.structures.UOctet;
 import org.ccsds.moims.mo.mal.structures.UShort;
+import org.ccsds.moims.mo.mal.structures.Union;
+import org.ccsds.moims.mo.mal.structures.UpdateHeader;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
+import org.ccsds.moims.mo.mal.transport.MALPublishBody;
+import org.ccsds.moims.mo.mal.transport.MALPublishRegisterBody;
 import org.ccsds.moims.mo.mal.transport.MALRegisterBody;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -40,11 +52,13 @@ import org.junit.Test;
 
 /**
  * Tests the removal of the subscriptions of consumers that the transport
- * reports as gone.
+ * reports as gone, and which consumers a published update is for.
  */
 public class MALBrokerHandlerImplTest {
 
     private static final String BROKER_URI = "maltcp://10.0.0.1:1024/broker";
+    private static final String PROVIDER_URI = "maltcp://10.0.0.1:1024/provider";
+    private static final Identifier KEY_NAME = new Identifier("key");
 
     /**
      * A consumer that disconnects has all of its subscriptions removed, not
@@ -115,12 +129,68 @@ public class MALBrokerHandlerImplTest {
     }
 
     /**
+     * A filter with a value of another type than the key matches no update, and
+     * does not take the updates away from the other consumers.
+     */
+    @Test
+    public void testFilterOfAnotherTypeDoesNotAffectOtherConsumers() throws Exception {
+        MALBrokerHandlerImpl handler = new MALBrokerHandlerImpl();
+
+        register(handler, "maltcp://10.0.0.1:1025/896229975", subscriptionWithFilter("SUB-A", new Union(3L)));
+        register(handler, "maltcp://10.0.0.1:2048/111111111", subscriptionWithFilter("SUB-B", new UShort(3)));
+
+        publish(handler, new UShort(3));
+
+        // The broker has no connection to the consumers of this test, and it
+        // removes a consumer that it cannot reach when it has an update for it
+        assertTrue("The update is not for the first consumer",
+                isRegistered(handler, "maltcp://10.0.0.1:1025/896229975"));
+        assertFalse("The update is for the second consumer",
+                isRegistered(handler, "maltcp://10.0.0.1:2048/111111111"));
+    }
+
+    /**
      * Registers a subscription for a consumer against the broker.
      */
     private void register(MALBrokerHandlerImpl handler,
             String consumerURI, String subscriptionId) throws Exception {
-        MALMessageHeader header = new MALMessageHeader(
-                new Identifier(consumerURI),
+        register(handler, consumerURI, new Subscription(new Identifier(subscriptionId)));
+    }
+
+    private void register(MALBrokerHandlerImpl handler,
+            String consumerURI, Subscription subscription) throws Exception {
+        handler.handleRegister(new InteractionStub(headerFrom(consumerURI)), new RegisterBodyStub(subscription));
+    }
+
+    /**
+     * Returns a subscription to the updates whose key has the given value.
+     */
+    private static Subscription subscriptionWithFilter(String subscriptionId, Attribute value) {
+        SubscriptionFilterList filters = new SubscriptionFilterList();
+        filters.add(new SubscriptionFilter(KEY_NAME, new AttributeList(value)));
+        return new Subscription(new Identifier(subscriptionId), null, null, filters);
+    }
+
+    /**
+     * Registers a provider against the broker, and publishes an update of it.
+     */
+    private void publish(MALBrokerHandlerImpl handler, Attribute keyValue) throws Exception {
+        IdentifierList keyNames = new IdentifierList();
+        keyNames.add(KEY_NAME);
+        NullableAttributeList keyValues = new NullableAttributeList();
+        keyValues.add(new NullableAttribute(keyValue));
+
+        InteractionStub interaction = new InteractionStub(headerFrom(PROVIDER_URI));
+        handler.handlePublishRegister(interaction, new PublishRegisterBodyStub(keyNames));
+        handler.handlePublish(interaction, new PublishBodyStub(new UpdateHeader(null, null, keyValues)));
+    }
+
+    /**
+     * Returns the header of a message from the given URI to the broker.
+     */
+    private static MALMessageHeader headerFrom(String uri) {
+        return new MALMessageHeader(
+                new Identifier(uri),
                 new Blob("".getBytes()),
                 new Identifier(BROKER_URI),
                 Time.now(),
@@ -133,9 +203,6 @@ public class MALBrokerHandlerImplTest {
                 new UOctet((short) 1),
                 Boolean.FALSE,
                 new NamedValueList());
-
-        handler.handleRegister(new InteractionStub(header),
-                new RegisterBodyStub(new Subscription(new Identifier(subscriptionId))));
     }
 
     /**
@@ -205,6 +272,75 @@ public class MALBrokerHandlerImplTest {
         @Override
         public Object getBodyElement(int index, Object element) throws MALException {
             return subscription;
+        }
+    }
+
+    /**
+     * The smallest MALPublishRegisterBody that handlePublishRegister needs.
+     */
+    private static final class PublishRegisterBodyStub implements MALPublishRegisterBody {
+
+        private final IdentifierList keyNames;
+
+        PublishRegisterBodyStub(IdentifierList keyNames) {
+            this.keyNames = keyNames;
+        }
+
+        @Override
+        public IdentifierList getSubscriptionKeyNames() {
+            return keyNames;
+        }
+
+        @Override
+        public AttributeTypeList getSubscriptionKeyTypes() {
+            return null;
+        }
+
+        @Override
+        public int getElementCount() {
+            return 1;
+        }
+
+        @Override
+        public Object getBodyElement(int index, Object element) {
+            return keyNames;
+        }
+    }
+
+    /**
+     * The smallest MALPublishBody that handlePublish needs: without objects.
+     */
+    private static final class PublishBodyStub implements MALPublishBody {
+
+        private final UpdateHeader updateHeader;
+
+        PublishBodyStub(UpdateHeader updateHeader) {
+            this.updateHeader = updateHeader;
+        }
+
+        @Override
+        public UpdateHeader getUpdateHeader() {
+            return updateHeader;
+        }
+
+        @Override
+        public Object[] getUpdateObjects() {
+            return new Object[0];
+        }
+
+        @Override
+        public Object getUpdateObject(int updateIndex) {
+            return null;
+        }
+
+        @Override
+        public int getElementCount() {
+            return 1;
+        }
+
+        @Override
+        public Object getBodyElement(int index, Object element) {
+            return updateHeader;
         }
     }
 }
