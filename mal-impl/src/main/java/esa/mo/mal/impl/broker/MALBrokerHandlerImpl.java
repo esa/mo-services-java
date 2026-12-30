@@ -191,7 +191,6 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         MALBrokerImpl.LOGGER.fine("Checking if Provider is registered...");
         final String providerKey = srcHdr.getFrom().getValue();
         PublisherSource details = this.getPublisherSource(providerKey, srcHdr, false);
-        IdentifierList keyNames = details.getSubscriptionKeyNames();
 
         if (details == null) {
             String msg = "Provider not registered! Please register the provider"
@@ -200,6 +199,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
             throw new MALInteractionException(new IncorrectStateException(msg));
         }
 
+        IdentifierList keyNames = details.getSubscriptionKeyNames();
         final UpdateHeader updateHeader = publishBody.getUpdateHeader();
 
         if (updateHeader == null) {

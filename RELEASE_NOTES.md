@@ -26,6 +26,7 @@ The different versions and respective updates are the following:
 * Adds the subscription keys to MALPubSubOperation, so that a consumer can discover the name and type of each key (its constructors take the keys after the PUB-SUB fields, and the generated ServiceInfo no longer holds private key-name constants)
 * Fixes the broker losing the updates of all the subscribers when a subscription filter has a value of another type than the key
 * Fixes the broker losing the updates of all the subscribers when a subscription selects an unknown key (that subscriber now gets NULL for the key)
+* Fixes the broker not returning the INCORRECT_STATE error to a provider that publishes without registering
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI

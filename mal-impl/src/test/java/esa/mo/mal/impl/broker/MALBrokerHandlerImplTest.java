@@ -22,6 +22,8 @@ package esa.mo.mal.impl.broker;
 
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
+import org.ccsds.moims.mo.mal.MALHelper;
+import org.ccsds.moims.mo.mal.MALInteractionException;
 import org.ccsds.moims.mo.mal.MALOperation;
 import org.ccsds.moims.mo.mal.provider.MALInteraction;
 import org.ccsds.moims.mo.mal.structures.Attribute;
@@ -46,13 +48,15 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALPublishBody;
 import org.ccsds.moims.mo.mal.transport.MALPublishRegisterBody;
 import org.ccsds.moims.mo.mal.transport.MALRegisterBody;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
  * Tests the removal of the subscriptions of consumers that the transport
- * reports as gone, and which consumers a published update is for.
+ * reports as gone, and what the broker does with a published update.
  */
 public class MALBrokerHandlerImplTest {
 
@@ -139,6 +143,7 @@ public class MALBrokerHandlerImplTest {
         register(handler, "maltcp://10.0.0.1:1025/896229975", subscriptionWithFilter("SUB-A", new Union(3L)));
         register(handler, "maltcp://10.0.0.1:2048/111111111", subscriptionWithFilter("SUB-B", new UShort(3)));
 
+        registerProvider(handler);
         publish(handler, new UShort(3));
 
         assertFalse(hadUpdateFor(handler, "maltcp://10.0.0.1:1025/896229975"));
@@ -159,10 +164,24 @@ public class MALBrokerHandlerImplTest {
                 new Subscription(new Identifier("SUB-A"), null, selectedKeys, null));
         register(handler, "maltcp://10.0.0.1:2048/111111111", "SUB-B");
 
+        registerProvider(handler);
         publish(handler, new UShort(3));
 
         assertTrue(hadUpdateFor(handler, "maltcp://10.0.0.1:1025/896229975"));
         assertTrue(hadUpdateFor(handler, "maltcp://10.0.0.1:2048/111111111"));
+    }
+
+    /**
+     * A provider that did not register gets the error that tells it so.
+     */
+    @Test
+    public void testPublishWithoutRegisterIsRefused() {
+        MALBrokerHandlerImpl handler = new MALBrokerHandlerImpl();
+
+        MALInteractionException ex = assertThrows(MALInteractionException.class,
+                () -> publish(handler, new UShort(3)));
+
+        assertEquals(MALHelper.INCORRECT_STATE_ERROR_NUMBER, ex.getStandardError().getErrorNumber());
     }
 
     /**
@@ -188,17 +207,23 @@ public class MALBrokerHandlerImplTest {
     }
 
     /**
-     * Registers a provider against the broker, and publishes an update of it.
+     * Registers the provider against the broker.
      */
-    private void publish(MALBrokerHandlerImpl handler, Attribute keyValue) throws Exception {
+    private void registerProvider(MALBrokerHandlerImpl handler) throws Exception {
         IdentifierList keyNames = new IdentifierList();
         keyNames.add(KEY_NAME);
+        handler.handlePublishRegister(new InteractionStub(headerFrom(PROVIDER_URI)),
+                new PublishRegisterBodyStub(keyNames));
+    }
+
+    /**
+     * Publishes an update of the provider.
+     */
+    private void publish(MALBrokerHandlerImpl handler, Attribute keyValue) throws Exception {
         NullableAttributeList keyValues = new NullableAttributeList();
         keyValues.add(new NullableAttribute(keyValue));
-
-        InteractionStub interaction = new InteractionStub(headerFrom(PROVIDER_URI));
-        handler.handlePublishRegister(interaction, new PublishRegisterBodyStub(keyNames));
-        handler.handlePublish(interaction, new PublishBodyStub(new UpdateHeader(null, null, keyValues)));
+        handler.handlePublish(new InteractionStub(headerFrom(PROVIDER_URI)),
+                new PublishBodyStub(new UpdateHeader(null, null, keyValues)));
     }
 
     /**
