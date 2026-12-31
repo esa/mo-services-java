@@ -189,6 +189,45 @@ public class BaseBinaryDecoderTest {
     }
 
     @Test
+    public void theFlagsOfALongMessageAreComplete() throws MALException {
+        final int block = BaseBinaryDecoder.BLOCK_SIZE;
+        final String value = "x".repeat(3 * block);
+        // With their length (3 bytes), the flags fill the first block, are one
+        // byte longer than it, and are several blocks long
+        for (int size : new int[]{block - 3, block - 2, 5 * block}) {
+            final int flags = 8 * size;
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            SplitBinaryEncoder encoder = new SplitBinaryEncoder(output, null);
+            encoder.encodeString(value);
+            for (int i = 0; i < flags; i++) {
+                encoder.encodeBoolean(i % 3 == 0);
+            }
+            encoder.close();
+
+            final byte[] encoded = output.toByteArray();
+            assertFlags(value, flags, new ByteArrayInputStream(encoded));
+            assertFlags(value, flags, new RecordingStream(encoded));
+        }
+    }
+
+    /**
+     * Reads the data that follows the flags first, which must not overwrite
+     * them, and then the flags.
+     */
+    private static void assertFlags(final String value, final int flags, final InputStream input)
+            throws MALException {
+        SplitBinaryDecoder decoder = new SplitBinaryDecoder(input, null);
+        assertEquals(value, decoder.decodeString());
+        int wrong = 0;
+        for (int i = 0; i < flags; i++) {
+            if (decoder.decodeBoolean() != (i % 3 == 0)) {
+                wrong++;
+            }
+        }
+        assertEquals("Wrong flags of " + flags, 0, wrong);
+    }
+
+    @Test
     public void aListWithTooManyEntriesIsRefused() {
         // A NULL entry of a heterogeneous list is one byte with the value 0
         final byte[] entries = new byte[MAX_ENTRIES + 1];

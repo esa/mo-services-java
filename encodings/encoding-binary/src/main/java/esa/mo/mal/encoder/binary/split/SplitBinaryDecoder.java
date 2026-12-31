@@ -150,6 +150,9 @@ public class SplitBinaryDecoder extends esa.mo.mal.encoder.binary.variable.Varia
 
                 bitStore = new BitGet(buf, offset, size);
                 offset += size;
+                // The bit store stays in this buffer, so the data after it needs
+                // another one
+                setForceRealloc(true);
             } else {
                 bitStore = new BitGet(null, 0, 0);
             }
