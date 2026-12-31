@@ -47,6 +47,11 @@ import org.ccsds.moims.mo.mal.structures.Union;
 public abstract class Decoder implements MALDecoder {
 
     /**
+     * The largest number of entries that a decoded list may have.
+     */
+    private static final int MAX_LIST_SIZE = 1000000;
+
+    /**
      * The source buffer for the decoder.
      */
     protected final BufferHolder sourceBuffer;
@@ -438,12 +443,7 @@ public abstract class Decoder implements MALDecoder {
     // one the list created itself (createTypedElement), or its Java mapping.
     @SuppressWarnings("unchecked")
     public HomogeneousList decodeHomogeneousList(HomogeneousList list) throws MALException {
-        UInteger size = decodeUInteger();
-        long decodedSize = size.getValue();
-
-        if (decodedSize > 1000000) {
-            throw new org.ccsds.moims.mo.mal.MALException("The decoded list size is too big: " + decodedSize);
-        }
+        int decodedSize = decodeListSize();
 
         for (int i = 0; i < decodedSize; i++) {
             Element element = list.createTypedElement();
@@ -463,8 +463,7 @@ public abstract class Decoder implements MALDecoder {
 
     @Override
     public HeterogeneousList decodeHeterogeneousList(HeterogeneousList list) throws MALException {
-        UInteger size = decodeUInteger();
-        long decodedSize = size.getValue();
+        int decodedSize = decodeListSize();
 
         for (int i = 0; i < decodedSize; i++) {
             if (HeterogeneousList.ENFORCE_NON_NULLABLE_ENTRIES) {
@@ -474,6 +473,22 @@ public abstract class Decoder implements MALDecoder {
             }
         }
         return list;
+    }
+
+    /**
+     * Decodes the number of entries of a list. The sender of the message
+     * declares it, so a number above {@link #MAX_LIST_SIZE} is refused.
+     *
+     * @return The number of entries.
+     * @throws MALException if the number cannot be decoded or is too big.
+     */
+    private int decodeListSize() throws MALException {
+        long decodedSize = decodeUInteger().getValue();
+
+        if (decodedSize > MAX_LIST_SIZE) {
+            throw new MALException("The decoded list size is too big: " + decodedSize);
+        }
+        return (int) decodedSize;
     }
 
     /**

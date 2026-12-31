@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.spp;
 
+import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import org.ccsds.moims.mo.mal.MALDecoder;
@@ -295,11 +296,12 @@ final class SPPDraftEncoding {
             if (length < 0 || length > Integer.MAX_VALUE) {
                 throw new MALException("Invalid length in the secondary header: " + length);
             }
-            final byte[] value = new byte[(int) length];
-            for (int i = 0; i < value.length; i++) {
-                value[i] = (byte) u8();
+            // The sender declares the length, so the memory grows with the octets
+            final ByteArrayOutputStream value = new ByteArrayOutputStream();
+            for (int i = 0; i < length; i++) {
+                value.write(u8());
             }
-            return value;
+            return value.toByteArray();
         }
 
         /**

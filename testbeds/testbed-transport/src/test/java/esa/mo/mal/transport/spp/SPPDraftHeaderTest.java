@@ -26,7 +26,9 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import esa.mo.mal.encoder.binary.fixed.FixedBinaryDecoder;
 import esa.mo.mal.encoder.binary.fixed.FixedBinaryStreamFactory;
+import esa.mo.testbed.transport.AllocatedMemory;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
@@ -159,6 +161,21 @@ public class SPPDraftHeaderTest {
                     (Attribute) namesAndValues[i + 1]));
         }
         return list;
+    }
+
+    @Test
+    public void aDeclaredLengthIsNotReservedBeforeItsOctetsAreRead() {
+        final byte[] encoded = new Octets().u32(500000000).u8(1).u8(2).u8(3).get();
+        final SPPDraftEncoding.Reader reader = new SPPDraftEncoding.Reader(
+                new FixedBinaryDecoder(encoded, null, false));
+        final long before = AllocatedMemory.ofThisThread();
+        try {
+            reader.string();
+            fail("a String without its octets must be refused");
+        } catch (MALException expected) {
+            final long reserved = AllocatedMemory.ofThisThread() - before;
+            assertTrue("reserved " + reserved + " bytes", reserved < 1000000);
+        }
     }
 
     @Test

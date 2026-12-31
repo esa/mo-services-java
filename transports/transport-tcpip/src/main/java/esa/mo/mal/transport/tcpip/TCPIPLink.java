@@ -28,6 +28,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
@@ -58,6 +59,8 @@ import org.ccsds.moims.mo.mal.transport.chain.Link;
  * negative) is malformed and closes the connection. By default any positive
  * length the format allows is accepted, as in the existing transport, so large
  * messages work; an optional maximum closes the connection on anything larger.
+ * The memory for a frame is reserved as its data arrives, so a peer that only
+ * declares a large frame does not use it up.
  *
  * <p>
  * <b>Compression.</b> A link created with a compression level compresses what
@@ -88,6 +91,10 @@ final class TCPIPLink implements Link {
      */
     static final int NO_COMPRESSION = -1;
     private static final int COMPRESSION_BUFFER_BYTES = 8192;
+    /**
+     * The memory reserved for a larger frame before any of its data arrives.
+     */
+    private static final int FIRST_READ_BYTES = 65536;
     private static final Logger LOGGER = Logger.getLogger(TCPIPLink.class.getName());
 
     private final Socket socket;
@@ -282,12 +289,24 @@ final class TCPIPLink implements Link {
             throw new IOException("Invalid frame length " + length + " from " + remote
                     + " (allowed " + LENGTH_FIELD_BYTES + ".." + maxFrameBytes + ")");
         }
-        final byte[] data = new byte[length];
+        byte[] data = new byte[Math.min(length, FIRST_READ_BYTES)];
         data[0] = (byte) (length >>> 24);
         data[1] = (byte) (length >>> 16);
         data[2] = (byte) (length >>> 8);
         data[3] = (byte) length;
-        in.readFully(data, LENGTH_FIELD_BYTES, length - LENGTH_FIELD_BYTES);
+        int size = LENGTH_FIELD_BYTES;
+        while (size < length) {
+            if (size == data.length) {
+                // The data keeps arriving, so make room for as much again
+                data = Arrays.copyOf(data, (int) Math.min(length, 2L * size));
+            }
+            final int count = in.read(data, size, data.length - size);
+            if (count < 0) {
+                throw new EOFException("The stream ended after " + size + " of the " + length
+                        + " bytes of a frame");
+            }
+            size += count;
+        }
         return ByteBuffer.wrap(data);
     }
 

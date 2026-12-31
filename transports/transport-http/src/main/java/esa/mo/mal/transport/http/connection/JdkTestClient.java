@@ -23,9 +23,9 @@ package esa.mo.mal.transport.http.connection;
 import esa.mo.mal.transport.http.api.IPostClient;
 import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.HttpBody;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.SSLHelper;
-import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -135,10 +135,7 @@ public class JdkTestClient implements IPostClient {
             if (packetSize < 0) {
                 packetSize = 0;
             }
-            DataInputStream is = new DataInputStream(connection.getInputStream());
-            byte[] data = new byte[packetSize];
-            is.readFully(data);
-            return data;
+            return HttpBody.read(connection.getInputStream(), packetSize);
         } catch (IOException ex) {
             RLOGGER.severe(ex.getMessage());
             throw new HttpApiImplException("JdkClient: IOException at readFullResponseBody()", ex);

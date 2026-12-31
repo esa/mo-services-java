@@ -374,8 +374,7 @@ public abstract class BaseBinaryDecoder extends Decoder {
                         if (forceRealloc || (existingBufferLength < requiredLength)) {
                             // we do, so allocate one
                             bufferRealloced(existingBufferLength);
-                            existingBufferLength = (requiredLength > BLOCK_SIZE) ? requiredLength : BLOCK_SIZE;
-                            destBuf = new byte[existingBufferLength];
+                            destBuf = new byte[nextBufferSize(requiredLength, existingContentRemaining)];
                         }
 
                         // this either shifts the existing contents to the start 
@@ -395,10 +394,15 @@ public abstract class BaseBinaryDecoder extends Decoder {
                     try {
                         // A stream read may return fewer bytes than requested.
                         while (this.contentLength - this.offset < requiredLength) {
+                            if (this.contentLength == this.buf.length) {
+                                // The data keeps arriving, so make room for more of it
+                                this.buf = Arrays.copyOf(this.buf,
+                                        nextBufferSize(requiredLength, this.contentLength));
+                            }
                             LOGGER.log(Level.FINER, "Reading from input stream: {0}",
-                                    (existingBufferLength - this.contentLength));
+                                    (this.buf.length - this.contentLength));
                             final int read = inputStream.read(this.buf, this.contentLength,
-                                    existingBufferLength - this.contentLength);
+                                    this.buf.length - this.contentLength);
                             LOGGER.log(Level.FINER, "Read from input stream: {0}", read);
                             if (read <= 0) {
                                 throw new MALException(
@@ -413,6 +417,27 @@ public abstract class BaseBinaryDecoder extends Decoder {
                 }
             } else if (requiredLength > this.contentLength - this.offset) {
                 throw new MALException("Unable to read required amount from source buffer");
+            }
+        }
+
+        /**
+         * Returns the size of the next buffer. The sender of the message declares
+         * the required length, so the buffer only has room for the data that has
+         * arrived, or for twice the data that was read already if that is more.
+         *
+         * @param requiredLength number of bytes required.
+         * @param alreadyRead number of these bytes that were read already.
+         * @return the size, which is at least one block.
+         * @throws MALException if there is an error reading from the stream
+         */
+        private int nextBufferSize(final int requiredLength, final int alreadyRead) throws MALException {
+            try {
+                final long arrived = (long) alreadyRead + inputStream.available();
+                final long size = Math.min(requiredLength, Math.max(arrived, 2L * alreadyRead));
+                return (int) Math.max(size, BLOCK_SIZE);
+            } catch (IOException ex) {
+                throw new MALException(
+                        "(3) Unable to read required amount from source stream", ex);
             }
         }
 

@@ -22,8 +22,8 @@ package esa.mo.mal.transport.http.api.jetty;
 
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.HttpBody;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
-import java.io.DataInputStream;
 import java.io.IOException;
 import javax.servlet.http.HttpServletRequest;
 
@@ -67,10 +67,7 @@ public class JettyHttpRequest implements IHttpRequest {
             if (packetSize < 0) {
                 packetSize = 0;
             }
-            DataInputStream is = new DataInputStream(request.getInputStream());
-            byte[] data = new byte[packetSize];
-            is.readFully(data);
-            return data;
+            return HttpBody.read(request.getInputStream(), packetSize);
         } catch (IOException ex) {
             throw new HttpApiImplException("JettyHttpRequest: IOException at readFullBody()", ex);
         }

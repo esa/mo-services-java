@@ -28,6 +28,8 @@ The different versions and respective updates are the following:
 * Fixes the broker losing the updates of all the subscribers when a subscription selects an unknown key (that subscriber now gets NULL for the key)
 * Fixes the broker not returning the INCORRECT_STATE error to a provider that publishes without registering
 * Fixes the broker keeping the registration of a provider that deregistered; the deregistration is handled after the updates that the provider published before it
+* Reserves the memory for a received message as its data arrives, not for the length that the sender declares (TCP/IP and HTTP transports, the draft header of the SPP transport, and the Strings and Blobs of the binary encodings)
+* Refuses to decode a heterogeneous list with more than 1 million entries, as already done for the homogeneous lists
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI

@@ -24,10 +24,10 @@ import esa.mo.mal.transport.http.HTTPBinding;
 import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.HttpBody;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsExchange;
-import java.io.DataInputStream;
 import java.io.IOException;
 import java.util.logging.Level;
 
@@ -94,10 +94,7 @@ public class JdkHttpRequest implements IHttpRequest {
             if (contentLength != null) {
                 packetSize = Integer.parseInt(contentLength);
             }
-            DataInputStream is = new DataInputStream(httpExchange.getRequestBody());
-            byte[] data = new byte[packetSize];
-            is.readFully(data);
-            return data;
+            return HttpBody.read(httpExchange.getRequestBody(), packetSize);
         } catch (IOException ex) {
             RLOGGER.severe(ex.getMessage());
             throw new HttpApiImplException("JdkHttpRequest: IOException at readFullBody()", ex);

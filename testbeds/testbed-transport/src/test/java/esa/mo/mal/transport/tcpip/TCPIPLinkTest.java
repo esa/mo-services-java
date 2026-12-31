@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.tcpip;
 
+import esa.mo.testbed.transport.AllocatedMemory;
 import java.io.DataOutputStream;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -116,7 +117,7 @@ public class TCPIPLinkTest {
     @Test(timeout = 60000)
     public void framesArriveIntactAndInOrder() throws Exception {
         final List<ByteBuffer> sent = new ArrayList<ByteBuffer>();
-        for (final int size : new int[]{4, 5, 100, 65536, 1000000}) {
+        for (final int size : new int[]{4, 5, 100, 65535, 65536, 65537, 131073, 1000000}) {
             sent.add(frame(size, size));
         }
         for (int i = 0; i < 1000; i++) {
@@ -184,6 +185,39 @@ public class TCPIPLinkTest {
         assertTrue("large frame did not arrive", done.await(60, TimeUnit.SECONDS));
         assertEquals(size, receivedSize.get());
         assertEquals(sentCrc.getValue(), receivedCrc.get());
+    }
+
+    /**
+     * A peer declares a large frame, sends the start of it and disconnects: the
+     * memory for the whole frame must not have been reserved.
+     */
+    @Test(timeout = 60000)
+    public void aDeclaredLengthIsNotReservedBeforeItsDataArrives() throws Exception {
+        final AtomicInteger delivered = new AtomicInteger(0);
+        final AtomicLong reserved = new AtomicLong();
+        final CountDownLatch closed = new CountDownLatch(1);
+        final TCPIPLinkDriver server = server(new InboundSink() {
+            @Override
+            public void onFrame(final Link link, final ByteBuffer frame) {
+                delivered.incrementAndGet();
+            }
+
+            @Override
+            public void onClosed(final Link link) {
+                // Called by the thread that read the frame, and nothing else
+                reserved.set(AllocatedMemory.ofThisThread());
+                closed.countDown();
+            }
+        }, TCPIPLinkDriver.DEFAULT_MAX_FRAME_BYTES);
+
+        try (Socket raw = new Socket("127.0.0.1", server.localPort())) {
+            final DataOutputStream out = new DataOutputStream(raw.getOutputStream());
+            out.writeInt(500000000);
+            out.write(new byte[100000]);
+        }
+        assertTrue("the link was not closed", closed.await(30, TimeUnit.SECONDS));
+        assertEquals("nothing may be delivered", 0, delivered.get());
+        assertTrue("reserved " + reserved.get() + " bytes", reserved.get() < 1000000);
     }
 
     /**
