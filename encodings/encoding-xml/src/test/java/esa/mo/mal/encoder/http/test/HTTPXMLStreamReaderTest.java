@@ -497,11 +497,11 @@ public class HTTPXMLStreamReaderTest {
     }
 
     @Test
-    public void testDecodeAsciiUrl() throws MALException {
+    public void testDecodeUriWithEscapedCharacters() throws MALException {
 
         String testXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                 + "<malxml:Body xmlns:malxml=\"http://www.ccsds.org/schema/malxml/MAL\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">"
-                + "<URI>http%3A%2F%2Fwww.esa.int%2F</URI>"
+                + "<URI>http://www.esa.int/a%20b+c%2Fd</URI>"
                 + "</malxml:Body>";
 
         helper.assertAgainstSchema(testXml);
@@ -511,7 +511,7 @@ public class HTTPXMLStreamReaderTest {
 
         URI uri = reader.decodeURI();
 
-        assertEquals("http://www.esa.int/", uri.getValue());
+        assertEquals("http://www.esa.int/a%20b+c%2Fd", uri.getValue());
     }
 
     @Test

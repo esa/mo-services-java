@@ -42,6 +42,8 @@ The different versions and respective updates are the following:
 * Fixes the threads that each failed HTTP request left behind with the Jetty client
 * Fixes the HTTP transport not starting when the random port that it picks is in use
 * Fixes the interactions that stayed in memory when their first message could not be sent
+* Fixes the XML encoding of the fields that can be NULL: a UOctet, Duration or Time could not be read, and a FineTime was written as a number instead of a date (versions before 16.0 cannot read the date)
+* Fixes the XML encoding changing URIs that contain % or +, and cutting Durations to milliseconds
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI

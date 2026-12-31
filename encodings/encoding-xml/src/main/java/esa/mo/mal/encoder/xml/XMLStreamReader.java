@@ -22,7 +22,6 @@ package esa.mo.mal.encoder.xml;
 
 import static esa.mo.mal.encoder.xml.XMLStreamFactory.RLOGGER;
 import java.io.InputStream;
-import java.io.UnsupportedEncodingException;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.util.List;
@@ -141,7 +140,7 @@ public class XMLStreamReader implements MALDecoder {
         } else if (decoded.equals("")) {
             return new UOctet((short) 0);
         }
-        return new UOctet(Short.parseShort(decodeXMLElement()));
+        return new UOctet(Short.parseShort(decoded));
     }
 
     @Override
@@ -281,14 +280,28 @@ public class XMLStreamReader implements MALDecoder {
 
     @Override
     public FineTime decodeFineTime() throws MALException {
-        Instant i = Instant.parse(decodeXMLElement() + "Z");
+        return parseFineTime(decodeXMLElement());
+    }
+
+    private static FineTime parseFineTime(String dateTime) {
+        Instant i = Instant.parse(dateTime + "Z");
         return new FineTime((long) (i.getEpochSecond() * 1e9) + i.getNano());
     }
 
     @Override
     public FineTime decodeNullableFineTime() throws MALException {
-        Long value = decodeNullableLong();
-        return (value == null) ? null : new FineTime(value);
+        String decoded = decodeNullableXMLElement();
+
+        if (decoded == null) {
+            return null;
+        } else if (decoded.equals("")) {
+            return new FineTime();
+        } else if (!decoded.contains("T")) {
+            // The versions before 16.0 wrote the number of nanoseconds here
+            return new FineTime(Long.parseLong(decoded));
+        }
+
+        return parseFineTime(decoded);
     }
 
     @Override
@@ -324,8 +337,7 @@ public class XMLStreamReader implements MALDecoder {
 
     @Override
     public URI decodeURI() throws MALException {
-        String value = decodeXMLElement();
-        return new URI(uriToUtf8(value));
+        return new URI(decodeXMLElement());
     }
 
     @Override
@@ -512,16 +524,6 @@ public class XMLStreamReader implements MALDecoder {
             }
         }
         return list;
-    }
-
-    private static String uriToUtf8(String uri) {
-        String decodedUri = "";
-        try {
-            decodedUri = java.net.URLDecoder.decode(uri, "UTF-8");
-        } catch (UnsupportedEncodingException e) {
-            e.printStackTrace();
-        }
-        return decodedUri;
     }
 
     @Override

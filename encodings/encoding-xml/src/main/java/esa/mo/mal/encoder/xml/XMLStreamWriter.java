@@ -112,7 +112,10 @@ public class XMLStreamWriter implements MALEncoder {
 
     @Override
     public void encodeDuration(final Duration value) throws MALException {
-        java.time.Duration d = java.time.Duration.ofMillis((long) (value.getInSeconds() * 1000));
+        double seconds = value.getInSeconds();
+        // The cast turns a value that is too long into the longest one
+        java.time.Duration d = java.time.Duration.ofSeconds((long) seconds,
+                Math.round(seconds % 1 * 1e9));
         addNode("Duration", d.toString());
     }
 
@@ -290,17 +293,29 @@ public class XMLStreamWriter implements MALEncoder {
 
     @Override
     public void encodeNullableDuration(Duration att) throws MALException {
-        addNullableNode("Duration", att);
+        if (att == null) {
+            addNull("Duration");
+        } else {
+            encodeDuration(att);
+        }
     }
 
     @Override
     public void encodeNullableFineTime(FineTime att) throws MALException {
-        addNullableNode("FineTime", att);
+        if (att == null) {
+            addNull("FineTime");
+        } else {
+            encodeFineTime(att);
+        }
     }
 
     @Override
     public void encodeNullableTime(Time att) throws MALException {
-        addNullableNode("Time", att);
+        if (att == null) {
+            addNull("Time");
+        } else {
+            encodeTime(att);
+        }
     }
 
     @Override
