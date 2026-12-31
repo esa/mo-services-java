@@ -145,7 +145,9 @@ public interface IPostClient {
     public byte[] readFullResponseBody() throws HttpApiImplException;
 
     /**
-     * Disconnects the HTTP client and closes any open resources.
+     * Disconnects the HTTP client and closes any open resources. Another thread
+     * may still wait for the response, and this method does not wait for that
+     * thread.
      *
      * @throws HttpApiImplException in case an error occurs when shutting down
      * the client

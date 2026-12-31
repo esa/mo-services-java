@@ -39,6 +39,7 @@ public class HTTPClientShutDown implements Runnable {
     protected final IPostClient client;
     protected final MALMessageHeader sent;
     protected final HTTPBinding transport;
+    private volatile boolean cancelled = false;
 
     /**
      * Constructor.
@@ -59,17 +60,30 @@ public class HTTPClientShutDown implements Runnable {
             processHttpResponse(client);
         } catch (HttpApiImplException ex) {
             // The connection broke, or the response is not a MAL message
-            transport.exchangeFailed(sent, MALHelper.DELIVERY_FAILED_ERROR_NUMBER,
-                    (ex.getCause() == null) ? ex.getMessage() : ex.getCause().toString());
+            if (!cancelled) {
+                transport.exchangeFailed(sent, MALHelper.DELIVERY_FAILED_ERROR_NUMBER,
+                        (ex.getCause() == null) ? ex.getMessage() : ex.getCause().toString());
+            }
         } catch (Throwable ex) {
-            RLOGGER.log(Level.SEVERE, "Could not process an HTTP response", ex);
-            transport.exchangeFailed(sent, MALHelper.INTERNAL_ERROR_NUMBER, ex.toString());
+            if (!cancelled) {
+                RLOGGER.log(Level.SEVERE, "Could not process an HTTP response", ex);
+                transport.exchangeFailed(sent, MALHelper.INTERNAL_ERROR_NUMBER, ex.toString());
+            }
         } finally {
             shutDownClient();
         }
     }
 
-    private void shutDownClient() {
+    /**
+     * Stops waiting for the HTTP response, because the transport closes. This
+     * is not reported as a failure of the exchange.
+     */
+    public void cancel() {
+        cancelled = true;
+        shutDownClient();
+    }
+
+    private synchronized void shutDownClient() {
         try {
             client.shutDown();
         } catch (HttpApiImplException ex) {

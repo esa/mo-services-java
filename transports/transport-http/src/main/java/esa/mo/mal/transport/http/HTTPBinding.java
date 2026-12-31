@@ -30,6 +30,8 @@ import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
 import esa.mo.mal.transport.http.api.IHttpResponse;
 import esa.mo.mal.transport.http.api.IHttpServer;
+import esa.mo.mal.transport.http.receiving.HTTPClientProcessResponse;
+import esa.mo.mal.transport.http.receiving.HTTPClientShutDown;
 import esa.mo.mal.transport.http.receiving.HTTPContextHandlerNoEncoding;
 import esa.mo.mal.transport.http.receiving.HTTPContextHandlerNoResponse;
 import esa.mo.mal.transport.http.receiving.HTTPContextHandlerRequestResponse;
@@ -54,9 +56,11 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
@@ -191,9 +195,19 @@ public final class HTTPBinding implements TransportBinding {
 
     /**
      * This Executor can be used to run submitted tasks asynchronously (e.g.
-     * deferred processing the HTTP response after sending the HTTP request)
+     * deferred processing the HTTP response after sending the HTTP request).
+     * Its threads do not keep the Java process alive.
      */
-    private final ExecutorService executor = Executors.newCachedThreadPool();
+    private final ExecutorService executor = Executors.newCachedThreadPool(task -> {
+        final Thread thread = new Thread(task, "HTTP_Response");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /**
+     * The requests whose HTTP response has not been processed yet.
+     */
+    private final Set<HTTPClientShutDown> requests = ConcurrentHashMap.newKeySet();
 
     /**
      * The former switch between the transport chain and the generic per-peer
@@ -582,7 +596,7 @@ public final class HTTPBinding implements TransportBinding {
             channels.close();
         }
         openHttpResponses.clear();
-        executor.shutdown();
+        endRequests();
 
         try {
             synchronized (this) {
@@ -593,6 +607,28 @@ public final class HTTPBinding implements TransportBinding {
         } catch (HttpApiImplException ex) {
             throw new MALException("Error stopping HTTP Server", ex);
         }
+    }
+
+    /**
+     * Ends the requests that still wait for their HTTP response, as each one
+     * keeps a thread and a connection. A reply has no receiver any more. The
+     * other requests get some time first, because a provider delivers their
+     * messages only after it has answered.
+     */
+    private void endRequests() {
+        executor.shutdown();
+        requests.stream().filter(HTTPClientProcessResponse.class::isInstance)
+                .forEach(HTTPClientShutDown::cancel);
+        try {
+            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                RLOGGER.log(Level.WARNING, "Messages that may not have been delivered, because "
+                        + "the transport closes without the HTTP response to them: {0}",
+                        requests.size());
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        requests.forEach(HTTPClientShutDown::cancel);
     }
 
     @Override
@@ -962,7 +998,7 @@ public final class HTTPBinding implements TransportBinding {
      * @param transactionId the transactionId
      * @param abstractHttpResponse the open AbstractHttpResponse
      */
-    public synchronized void storeOpenHttpResponse(String uri, Long transactionId,
+    public void storeOpenHttpResponse(String uri, Long transactionId,
             IHttpResponse abstractHttpResponse) {
         String key = uri + transactionId.toString();
         openHttpResponses.put(key, abstractHttpResponse);
@@ -976,19 +1012,33 @@ public final class HTTPBinding implements TransportBinding {
      * @param transactionId the transactionId
      * @return the open AbstractHttpResponse
      */
-    public synchronized IHttpResponse retrieveOpenHttpResponse(String uri, Long transactionId) {
+    public IHttpResponse retrieveOpenHttpResponse(String uri, Long transactionId) {
         String key = uri + transactionId.toString();
         IHttpResponse abstractHttpResponse = openHttpResponses.remove(key);
         return abstractHttpResponse;
     }
 
     /**
-     * Use the Executor to run the submitted task asynchronously.
+     * Processes the HTTP response of a request asynchronously, unless the
+     * transport closes before it arrives.
      *
-     * @param task the Runnable to submit for execution
+     * @param request The request, which was sent.
      */
-    public void runAsynchronousTask(Runnable task) {
-        executor.submit(task);
+    public void runAsynchronousTask(final HTTPClientShutDown request) {
+        requests.add(request);
+        try {
+            executor.execute(() -> {
+                try {
+                    request.run();
+                } finally {
+                    requests.remove(request);
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            // The transport has closed in the meantime
+            requests.remove(request);
+            request.cancel();
+        }
     }
 
     /**

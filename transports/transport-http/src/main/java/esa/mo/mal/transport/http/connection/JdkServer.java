@@ -32,6 +32,7 @@ import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
 import javax.net.ssl.SSLContext;
@@ -43,6 +44,7 @@ import javax.net.ssl.SSLContext;
 public class JdkServer implements IHttpServer {
 
     protected HttpServer server;
+    private ExecutorService executor;
 
     @SuppressWarnings("restriction")
     @Override
@@ -58,7 +60,8 @@ public class JdkServer implements IHttpServer {
                 HttpServer httpServer = HttpServer.create(serverSocket, 0);
                 server = httpServer;
             }
-            server.setExecutor(Executors.newCachedThreadPool());
+            executor = Executors.newCachedThreadPool();
+            server.setExecutor(executor);
         } catch (IOException ex) {
             throw new HttpApiImplException("JdkServer: IOException at initServer()", ex);
         }
@@ -98,5 +101,6 @@ public class JdkServer implements IHttpServer {
     @Override
     public void stopServer() throws HttpApiImplException {
         server.stop(0);
+        executor.shutdown(); // The server does not do it
     }
 }

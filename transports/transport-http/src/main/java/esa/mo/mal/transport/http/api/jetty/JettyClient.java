@@ -40,6 +40,7 @@ import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.client.Response;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.eclipse.jetty.util.thread.QueuedThreadPool;
+import org.eclipse.jetty.util.thread.ScheduledExecutorScheduler;
 
 /**
  * An implementation of the AbstractPostClient interface based on
@@ -70,11 +71,17 @@ public class JettyClient implements IPostClient {
                 remoteUrl = remoteUrl.replaceAll("https://", "http://");
                 client = new HttpClient();
             }
+            // Fails for an invalid address, before the client starts its threads
+            request = client.POST(remoteUrl);
             // Each request that waits for its response has a client of its own, which
-            // starts with one thread instead of 8
+            // starts with one thread instead of 8. The threads do not keep the Java
+            // process alive.
+            String name = "HttpClient@" + Integer.toHexString(client.hashCode());
             QueuedThreadPool threads = new QueuedThreadPool(200, 1);
-            threads.setName("HttpClient@" + Integer.toHexString(client.hashCode()));
+            threads.setName(name);
+            threads.setDaemon(true);
             client.setExecutor(threads);
+            client.setScheduler(new ScheduledExecutorScheduler(name + "-scheduler", true));
             client.setConnectTimeout(CONNECT_TIMEOUT);
             // No limit: a reply can come at any time after its request
             client.setIdleTimeout(0);
@@ -83,7 +90,6 @@ public class JettyClient implements IPostClient {
             // the JDK client: no automatic Accept-Encoding or decoding. Cleared
             // after start, which installs the default decoders.
             client.getContentDecoderFactories().clear();
-            request = client.POST(remoteUrl);
         } catch (Exception ex) {
             throw new HttpApiImplException("JettyClient: Exception at initAndConnectClient()", ex);
         }

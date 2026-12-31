@@ -42,6 +42,8 @@ The different versions and respective updates are the following:
 * Fixes the HTTP transport sending a request twice when the provider closes the connection without an answer
 * Fixes the threads that each failed HTTP request left behind with the Jetty client
 * Fixes the Jetty HTTP client waiting for each reply before it sends the next request, so that requests failed when a reply took longer than the timeout
+* Fixes the HTTP transport keeping the Java process running after it was closed
+* Fixes the HTTP transport losing the replies that are still in the queue when a provider closes
 * Fixes the HTTP transport not starting when the random port that it picks is in use
 * Fixes the interactions that stayed in memory when their first message could not be sent
 * Fixes the XML encoding of the fields that can be NULL: a UOctet, Duration or Time could not be read, and a FineTime was written as a number instead of a date (versions before 16.0 cannot read the date)

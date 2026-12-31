@@ -33,6 +33,7 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.util.concurrent.locks.ReentrantLock;
 import javax.net.ssl.HttpsURLConnection;
 
 /**
@@ -45,6 +46,11 @@ import javax.net.ssl.HttpsURLConnection;
 public class JdkClient implements IPostClient {
 
     protected HttpURLConnection connection;
+
+    /**
+     * Held while the response body is read.
+     */
+    private final ReentrantLock reading = new ReentrantLock();
 
     @Override
     public void initAndConnectClient(String remoteUrl, boolean useHttps,
@@ -133,6 +139,7 @@ public class JdkClient implements IPostClient {
 
     @Override
     public byte[] readFullResponseBody() throws HttpApiImplException {
+        reading.lock();
         try {
             int statusCode = connection.getResponseCode();
             int packetSize = connection.getContentLength();
@@ -146,12 +153,29 @@ public class JdkClient implements IPostClient {
             }
         } catch (IOException ex) {
             throw new HttpApiImplException("JdkClient: IOException at readFullResponseBody()", ex);
+        } finally {
+            reading.unlock();
         }
     }
 
     @Override
     public void shutDown() throws HttpApiImplException {
-        connection.disconnect();
+        // A thread that waits for the response can connect again after the
+        // disconnect. With these timeouts, it then gives up at once.
+        connection.setConnectTimeout(1);
+        connection.setReadTimeout(1);
+        if (!reading.tryLock()) {
+            // The disconnect would wait until the other thread has read the body
+            return;
+        }
+        try {
+            connection.disconnect();
+        } catch (RuntimeException ex) {
+            // The other thread closed the connection in this moment
+            throw new HttpApiImplException("JdkClient: RuntimeException at shutDown()", ex);
+        } finally {
+            reading.unlock();
+        }
     }
 
     @Override

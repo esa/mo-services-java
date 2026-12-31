@@ -77,7 +77,7 @@ public class HTTPFailedExchangeTest {
     private static final String JDK = "jdk";
     private static final String NOTHING = "nothing";
     /** The headers of a reply, without its first and its last line. */
-    private static final String REPLY_HEADERS = "Content-Type: application/mal\r\n"
+    static final String REPLY_HEADERS = "Content-Type: application/mal\r\n"
             + "X-MAL-Encoding: " + FIXED_BINARY + "\r\n"
             + "X-MAL-From: malhttp://127.0.0.1:1/provider\r\n"
             + "X-MAL-Version-Number: 1\r\n"
@@ -234,6 +234,8 @@ public class HTTPFailedExchangeTest {
             consumer.request("");
             consumer.server.close();
             consumer.request("The connection is refused");
+            consumer.provider = new URI("malhttp://127.0.0.1/not a valid address");
+            consumer.request("Nothing is sent");
         }
         final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (jettyClientThreads(before) > 0 && System.nanoTime() < end) {
@@ -258,7 +260,7 @@ public class HTTPFailedExchangeTest {
         private final AtomicInteger received = new AtomicInteger();
         private final ServerSocket server;
         private final MALEndpoint endpoint;
-        private final URI provider;
+        private volatile URI provider;
         private volatile String response;
 
         Consumer(final String impl, final String mode) throws Exception {
