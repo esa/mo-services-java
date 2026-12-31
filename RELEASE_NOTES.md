@@ -47,6 +47,7 @@ The different versions and respective updates are the following:
 * Fixes the String encoding damaging long texts with non-ASCII characters
 * Fixes HTTPS, which did not work with the default client: it only used TLS 1.0, a version that Java refuses today
 * Fixes the keystore file that each HTTPS request left open
+* Fixes the XML encoding refusing messages with more than 100,000 characters such as & and < on Java 24 and later
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI

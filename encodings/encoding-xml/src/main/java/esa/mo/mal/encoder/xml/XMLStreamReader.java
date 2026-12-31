@@ -42,6 +42,12 @@ public class XMLStreamReader implements MALDecoder {
     protected static final String MALFORMED_INPUT = "Malformed xml input";
     protected static final String LINE_END = "";
     protected static final String TAB = "";
+    /**
+     * The limits of the Java parser for entities. They also count references
+     * such as &amp;lt; and are too low for long texts since Java 24.
+     */
+    private static final String[] ENTITY_LIMITS = {
+        "jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit"};
 
     private XMLReader xmlReader;
 
@@ -54,6 +60,12 @@ public class XMLStreamReader implements MALDecoder {
                 XMLInputFactory inputFactory = XMLInputFactory.newInstance();
                 inputFactory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
                 inputFactory.setProperty("javax.xml.stream.isSupportingExternalEntities", false);
+                // Without a DTD, a document cannot declare entities
+                for (String limit : ENTITY_LIMITS) {
+                    if (inputFactory.isPropertySupported(limit)) {
+                        inputFactory.setProperty(limit, "0"); // No limit
+                    }
+                }
                 XMLEventReader eventReader = inputFactory.createXMLEventReader(is);
                 xmlReader = new XMLReader(eventReader, this);
             }

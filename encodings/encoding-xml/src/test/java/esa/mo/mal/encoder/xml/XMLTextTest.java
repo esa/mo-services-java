@@ -71,6 +71,36 @@ public class XMLTextTest {
         assertArrives(("a<&>\r\u4E2D" + ROCKET).repeat(30000));
     }
 
+    /**
+     * The parser of Java 24 and later allows only 100,000 references, such as
+     * {@code &lt;}, in a document. Older versions get the same limits here.
+     */
+    @Test
+    public void aTextWithManyReferencesArrivesWhole() throws MALException {
+        String[] limits = {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit"};
+        for (String limit : limits) {
+            System.setProperty(limit, "100000");
+        }
+
+        try {
+            assertArrives("<".repeat(100001));
+        } finally {
+            for (String limit : limits) {
+                System.clearProperty(limit);
+            }
+        }
+    }
+
+    /**
+     * With entities of its own, a small document could become a text that fills
+     * the memory.
+     */
+    @Test(expected = MALException.class)
+    public void anEntityOfTheDocumentIsRefused() throws MALException {
+        String document = "<!DOCTYPE Body [<!ENTITY a \"b\">]><Body><Identifier>&a;</Identifier></Body>";
+        new XMLStreamReader(new ByteArrayInputStream(document.getBytes(StandardCharsets.UTF_8))).decodeIdentifier();
+    }
+
     @Test
     public void theWhiteSpaceOfATextIsKept() throws MALException {
         for (String text : new String[]{" ", "\n", "\t ", "  a  ", "\na\n", "\r", "a\r\nb\rc\n"}) {
