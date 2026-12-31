@@ -27,6 +27,8 @@ import static esa.mo.mal.encoder.string.StringEncoder.STR_ESC_ESC;
 import static esa.mo.mal.encoder.string.StringEncoder.STR_NULL;
 import static esa.mo.mal.encoder.string.StringEncoder.STR_NULL_ESC;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.math.BigInteger;
 import java.nio.charset.Charset;
 import org.ccsds.moims.mo.mal.MALException;
@@ -110,7 +112,9 @@ public class StringDecoder extends Decoder {
      */
     protected static class StringBufferHolder extends BufferHolder {
 
-        private final java.io.InputStream inputStream;
+        // A reader keeps the first bytes of a character whose last ones are in
+        // the next block. Null if the buffer holds everything
+        private final Reader reader;
         private String buf;
         private int offset;
 
@@ -121,7 +125,7 @@ public class StringDecoder extends Decoder {
          * @param offset The current read offset.
          */
         public StringBufferHolder(final String buf, final int offset) {
-            this.inputStream = null;
+            this.reader = null;
             this.buf = buf;
             this.offset = offset;
         }
@@ -132,7 +136,7 @@ public class StringDecoder extends Decoder {
          * @param is Source stream to read from.
          */
         public StringBufferHolder(final java.io.InputStream is) {
-            this.inputStream = is;
+            this.reader = new InputStreamReader(is, UTF8_CHARSET);
             this.buf = null;
             this.offset = 0;
         }
@@ -365,13 +369,10 @@ public class StringDecoder extends Decoder {
         }
 
         private void preLoadBuffer() throws MALException {
-            if ((inputStream != null) && (buf == null)) {
+            if ((reader != null) && (buf == null)) {
                 // need to load in some
-                final byte[] tbuf = new byte[BLOCK_SIZE];
-
                 try {
-                    final int length = inputStream.read(tbuf, 0, tbuf.length);
-                    buf = new String(tbuf, 0, length, UTF8_CHARSET);
+                    buf = readBlock();
                     offset = 0;
                 } catch (IOException ex) {
                     throw new MALException("Unable to read required amount from source stream", ex);
@@ -383,19 +384,22 @@ public class StringDecoder extends Decoder {
             boolean moreAvailable = false;
 
             try {
-                if (null != inputStream && (0 != inputStream.available())) {
+                if ((reader != null) && reader.ready()) {
                     // need to load in some
-                    final byte[] tbuf = new byte[BLOCK_SIZE];
-
-                    final int length = inputStream.read(tbuf, 0, tbuf.length);
-                    buf += new String(tbuf, 0, length, UTF8_CHARSET);
-                    moreAvailable = 0 != inputStream.available();
+                    buf += readBlock();
+                    moreAvailable = reader.ready();
                 }
             } catch (IOException ex) {
                 throw new MALException("Unable to read required amount from source stream", ex);
             }
 
             return moreAvailable;
+        }
+
+        private String readBlock() throws IOException {
+            final char[] block = new char[BLOCK_SIZE];
+            final int length = reader.read(block);
+            return (length < 0) ? "" : new String(block, 0, length);
         }
     }
 
