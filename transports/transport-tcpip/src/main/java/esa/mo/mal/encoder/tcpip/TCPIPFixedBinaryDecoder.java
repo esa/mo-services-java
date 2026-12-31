@@ -77,11 +77,6 @@ public class TCPIPFixedBinaryDecoder extends FixedBinaryDecoder {
     }
 
     @Override
-    public Integer decodeInteger() throws MALException {
-        return ((TCPIPBufferHolder) sourceBuffer).read32();
-    }
-
-    @Override
     public Blob decodeBlob() throws MALException {
         int size = (int) decodeUInteger().getValue();
 
@@ -127,13 +122,6 @@ public class TCPIPFixedBinaryDecoder extends FixedBinaryDecoder {
             }
 
             return null;
-        }
-
-        public int read32() throws MALException {
-            buf.checkBuffer(4);
-
-            final int i = buf.shiftOffsetAndReturnPrevious(4);
-            return java.nio.ByteBuffer.wrap(buf.getBuf(), i, 4).getInt() & 0xFFFFFFF;
         }
 
         public int getOffset() {

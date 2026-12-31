@@ -31,6 +31,7 @@ The different versions and respective updates are the following:
 * Reserves the memory for a received message as its data arrives, not for the length that the sender declares (TCP/IP and HTTP transports, the draft header of the SPP transport, and the Strings and Blobs of the binary encodings)
 * Refuses to decode a heterogeneous list with more than 1 million entries, as already done for the homogeneous lists
 * Fixes the split binary encoding decoding wrong Booleans and NULLs in messages with more than about 524,000 Booleans and nullable fields
+* Fixes the TCP/IP transport not decoding messages of 256 MB or more, nor negative or large Integers in the header supplements
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI
