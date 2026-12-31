@@ -45,6 +45,8 @@ The different versions and respective updates are the following:
 * Fixes the XML encoding of the fields that can be NULL: a UOctet, Duration or Time could not be read, and a FineTime was written as a number instead of a date (versions before 16.0 cannot read the date)
 * Fixes the XML encoding changing URIs that contain % or +, and cutting Durations to milliseconds
 * Fixes the String encoding damaging long texts with non-ASCII characters
+* Fixes HTTPS, which did not work with the default client: it only used TLS 1.0, a version that Java refuses today
+* Fixes the keystore file that each HTTPS request left open
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI

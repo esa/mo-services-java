@@ -65,15 +65,15 @@ public class SSLHelper {
      */
     public static SSLContext createSSLContext(String keystoreFilename, String keystorePassword)
             throws HttpApiImplException {
-        // force the use of at least TLSv1 (i.e. disable SSLv3 in earlier Java 6 versions)
-        System.setProperty("https.protocols", "TLSv1"); // see http://www.oracle.com/technetwork/java/javase/documentation/cve-2014-3566-2342133.html
         // for SSL/TLS debugging:
         //System.setProperty("javax.net.debug","ssl");
         try {
             char[] password = keystorePassword.toCharArray();
 
             KeyStore keyStore = KeyStore.getInstance(KEYSTORE_TYPE);
-            keyStore.load(new FileInputStream(keystoreFilename), password);
+            try (FileInputStream file = new FileInputStream(keystoreFilename)) {
+                keyStore.load(file, password);
+            }
             KeyManagerFactory kmf = KeyManagerFactory.getInstance(KEY_MANAGER_ALG);
             kmf.init(keyStore, password);
             TrustManagerFactory tmf = TrustManagerFactory.getInstance(TRUST_MANAGER_ALG);
