@@ -472,11 +472,31 @@ public class XMLStreamWriter implements MALEncoder {
             writer.writeDTD(LINE_END);
             writer.writeDTD(TAB);
             writer.writeStartElement(name);
-            writer.writeCharacters(value);
+            writeText(value);
             writer.writeEndElement();
         } catch (Exception ex) {
             throw new MALException(ENCODING_EXCEPTION_STR, ex);
         }
+    }
+
+    /**
+     * Writes a text. Its carriage returns are written as references, because an
+     * XML parser takes any other one for a line end and returns a line feed.
+     */
+    private void writeText(String text) throws XMLStreamException {
+        if (text == null) {
+            return;
+        }
+
+        int start = 0;
+
+        for (int end = text.indexOf('\r'); end != -1; end = text.indexOf('\r', start)) {
+            writer.writeCharacters(text.substring(start, end));
+            writer.writeEntityRef("#xD");
+            start = end + 1;
+        }
+
+        writer.writeCharacters(text.substring(start));
     }
 
     private void addNull(String name) throws MALException {

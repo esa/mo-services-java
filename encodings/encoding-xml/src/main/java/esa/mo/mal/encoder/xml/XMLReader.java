@@ -83,6 +83,11 @@ public class XMLReader {
         try {
             int pendingTags = 0;
 
+            // The parser can hand over the text of the innermost element in
+            // pieces. Around that element there is only white space
+            StringBuilder text = new StringBuilder();
+            boolean isInnermost = false;
+
             // Check if the next Element is a EndElement! If so, there are problems!
             if (eventReader.peek().isEndElement()) {
                 XMLEvent next = eventReader.nextEvent();
@@ -95,6 +100,8 @@ public class XMLReader {
 
                 if (event.isStartElement()) {
                     pendingTags++;
+                    text.setLength(0);
+                    isInnermost = true;
                     StartElement se = event.asStartElement();
 
                     if (mightBeNull) {
@@ -105,12 +112,18 @@ public class XMLReader {
                     }
                 }
 
-                if (event.isCharacters() && !event.asCharacters().getData().matches("[\\n\\t ]+")) {
-                    value = event.asCharacters().getData();
+                if (event.isCharacters() && isInnermost) {
+                    text.append(event.asCharacters().getData());
                 }
 
                 if (event.isEndElement()) {
                     pendingTags--;
+
+                    if (isInnermost && text.length() != 0) {
+                        value = text.toString();
+                    }
+
+                    isInnermost = false;
 
                     if (pendingTags == 0) {
                         break;
