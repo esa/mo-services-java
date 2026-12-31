@@ -64,8 +64,7 @@ public class HTTPMessageSenderNoResponse extends HTTPMessageSender {
             // set content type according to 3.4.3 in recommended standard.
             setContentTypeHeader(client);
             setRequestHeaders(malMessageHeader, client);
-            client.writeFullRequestBody(data);
-            client.sendRequest();
+            sendRequest(client, data);
 
             transport.runAsynchronousTask(new HTTPClientShutDown(client,
                     malMessageHeader, transport));

@@ -1130,6 +1130,12 @@ response is not a MAL message, and the error of CCSDS 524.3-B-1, table 3-5, for
 an HTTP error.
 `HTTPFailedExchangeTest` covers both clients and the three binding modes.
 
+The JDK repeats a POST by itself when the connection ends without an answer, so
+a provider could run an operation twice.
+The JDK client therefore sends each request with a fixed length, which it sends
+only once.
+For the same reason it follows no redirection: the consumer gets an error.
+
 HTTP does not keep the order of a flow by itself. Each message is its own HTTP
 request on its own connection, and the server reads requests on a pool of
 threads, so requests sent in order can be handed to the MAL in another order.

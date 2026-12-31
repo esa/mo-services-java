@@ -93,7 +93,10 @@ public class JdkClient implements IPostClient {
 
     @Override
     public void writeFullRequestBody(byte[] data) throws HttpApiImplException {
-        connection.setRequestProperty("Content-Length", Integer.toString(data.length));
+        // Without a fixed length, the JDK sends the request a second time by
+        // itself when the connection ends without an answer, and the provider
+        // would run the operation twice
+        connection.setFixedLengthStreamingMode(data.length);
         try {
             DataOutputStream os = new DataOutputStream(connection.getOutputStream());
             os.write(data);

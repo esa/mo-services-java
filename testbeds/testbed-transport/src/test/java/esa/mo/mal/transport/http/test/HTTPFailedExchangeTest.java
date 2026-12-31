@@ -33,9 +33,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALRequestOperation;
 import org.ccsds.moims.mo.mal.MALSendOperation;
@@ -168,6 +170,18 @@ public class HTTPFailedExchangeTest {
     }
 
     /**
+     * The JDK client sends a request only once, so it follows no redirection.
+     */
+    @Test(timeout = 60000)
+    public void aRedirectionIsAnError() throws Exception {
+        for (final String mode : new String[]{"RequestResponse", "NoResponse", "NoEncoding"}) {
+            assertEquals(mode, "error " + MALHelper.DELIVERY_FAILED_ERROR_NUMBER,
+                    new Consumer(JDK, mode).request("HTTP/1.1 307 Temporary Redirect\r\n"
+                            + "Location: http://127.0.0.1:1/provider\r\nContent-Length: 0\r\n\r\n"));
+        }
+    }
+
+    /**
      * In these modes, the answer comes in an exchange of its own.
      */
     @Test(timeout = 60000)
@@ -195,21 +209,62 @@ public class HTTPFailedExchangeTest {
     }
 
     /**
+     * The provider can have received a request that it did not answer. With a
+     * second copy of it, the operation would run twice.
+     */
+    @Test(timeout = 60000)
+    public void aRequestWithoutAnAnswerIsSentOnce() throws Exception {
+        for (final String impl : new String[]{JDK, JETTY}) {
+            for (final String mode : new String[]{"RequestResponse", "NoResponse", "NoEncoding"}) {
+                final Consumer consumer = new Consumer(impl, mode);
+                consumer.request("");
+                assertEquals(impl + ", " + mode, 1, consumer.received.get());
+            }
+        }
+    }
+
+    /**
+     * Each message has a client of its own, and a client of Jetty has threads.
+     */
+    @Test(timeout = 60000)
+    public void aFailedExchangeLeavesNoThreadsBehind() throws Exception {
+        final Set<Thread> before = Thread.getAllStackTraces().keySet();
+        for (final String mode : new String[]{"RequestResponse", "NoResponse", "NoEncoding"}) {
+            final Consumer consumer = new Consumer(JETTY, mode);
+            consumer.request("");
+            consumer.server.close();
+            consumer.request("The connection is refused");
+        }
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (jettyClientThreads(before) > 0 && System.nanoTime() < end) {
+            Thread.sleep(20);
+        }
+        assertEquals(0, jettyClientThreads(before));
+    }
+
+    private static long jettyClientThreads(final Set<Thread> before) {
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(thread -> !before.contains(thread))
+                .filter(thread -> thread.getName().startsWith("HttpClient@")).count();
+    }
+
+    /**
      * Sends messages to a server that answers each of them with a given text,
      * and then closes the connection.
      */
     private final class Consumer {
 
         private final BlockingQueue<String> told = new LinkedBlockingQueue<>();
+        private final AtomicInteger received = new AtomicInteger();
+        private final ServerSocket server;
         private final MALEndpoint endpoint;
         private final URI provider;
         private volatile String response;
 
         Consumer(final String impl, final String mode) throws Exception {
-            final ServerSocket server = new ServerSocket(0, 5,
-                    InetAddress.getByName("127.0.0.1"));
+            server = new ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"));
             open.add(server);
-            final Thread thread = new Thread(() -> answer(server));
+            final Thread thread = new Thread(this::answer);
             thread.setDaemon(true);
             thread.start();
             provider = new URI("malhttp://127.0.0.1:" + server.getLocalPort() + "/provider");
@@ -263,10 +318,11 @@ public class HTTPFailedExchangeTest {
             return (outcome != null) ? outcome : NOTHING;
         }
 
-        private void answer(final ServerSocket server) {
+        private void answer() {
             while (!server.isClosed()) {
                 try (Socket socket = server.accept()) {
                     readRequest(socket.getInputStream());
+                    received.incrementAndGet();
                     socket.getOutputStream().write(
                             response.getBytes(StandardCharsets.US_ASCII));
                     socket.getOutputStream().flush();

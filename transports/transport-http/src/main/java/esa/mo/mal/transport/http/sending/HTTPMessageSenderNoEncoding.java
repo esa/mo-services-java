@@ -56,8 +56,7 @@ public class HTTPMessageSenderNoEncoding extends HTTPMessageSender {
                 RLOGGER.severe("sendEncodedMessage: This is an untreated error message!");
             }
 
-            client.writeFullRequestBody(data);
-            client.sendRequest();
+            sendRequest(client, data);
             transport.runAsynchronousTask(new HTTPClientShutDown(client,
                     malMessageHeader, transport));
         } catch (HttpApiImplException ex) {

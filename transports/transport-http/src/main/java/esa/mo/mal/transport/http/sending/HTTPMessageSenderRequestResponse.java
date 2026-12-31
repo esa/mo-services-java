@@ -123,8 +123,7 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
 
             setContentTypeHeader(client); // according to 3.4.3 in recommended standard.
             setRequestHeaders(malMessageHeader, client);
-            client.writeFullRequestBody(data);
-            client.sendRequest();
+            sendRequest(client, data);
 
             if (HTTPBinding.messageHasEmtpyHttpResponse(malMessageHeader)) {
                 transport.runAsynchronousTask(new HTTPClientShutDown(client,

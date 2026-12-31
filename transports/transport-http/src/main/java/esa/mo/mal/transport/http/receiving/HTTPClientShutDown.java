@@ -87,7 +87,7 @@ public class HTTPClientShutDown implements Runnable {
     protected void processHttpResponse(IPostClient client) throws HttpApiImplException {
         int statusCode = client.getStatusCode(); // should always be "204 No Content"
 
-        if (statusCode >= 400) {
+        if (statusCode >= 300) {
             failWithStatus(statusCode);
         }
     }

@@ -115,6 +115,29 @@ public abstract class HTTPMessageSender {
     }
 
     /**
+     * Sends the request of a client. The client is shut down if this fails,
+     * because no response will come that would do it.
+     *
+     * @param client The client, with the headers of the request.
+     * @param data The body of the request.
+     * @throws HttpApiImplException If the request could not be sent.
+     */
+    protected static void sendRequest(final IPostClient client, final byte[] data)
+            throws HttpApiImplException {
+        try {
+            client.writeFullRequestBody(data);
+            client.sendRequest();
+        } catch (HttpApiImplException ex) {
+            try {
+                client.shutDown();
+            } catch (HttpApiImplException shutDownFailure) {
+                ex.addSuppressed(shutDownFailure);
+            }
+            throw ex;
+        }
+    }
+
+    /**
      * Sends one encoded message as an HTTP request or response.
      *
      * @param message The MAL message, whose header becomes the HTTP headers.
