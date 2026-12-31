@@ -24,6 +24,7 @@ import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpServer;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.SSLHelper;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import javax.net.ssl.SSLContext;
 import org.eclipse.jetty.server.Server;
@@ -38,21 +39,28 @@ import org.eclipse.jetty.util.ssl.SslContextFactory;
 public class JettyServer implements IHttpServer {
 
     protected Server server;
+    private ServerConnector connector;
 
     @Override
     public void initServer(InetSocketAddress serverSocket, boolean useHttps,
             String keystoreFilename, String keystorePassword) throws HttpApiImplException {
+        server = new Server();
         if (useHttps) {
-            server = new Server();
             SSLContext sslContext = SSLHelper.createSSLContext(keystoreFilename, keystorePassword);
             SslContextFactory.Server sslFactory = new SslContextFactory.Server();
             sslFactory.setSslContext(sslContext);
-            ServerConnector serverConnector = new ServerConnector(server, sslFactory);
-            serverConnector.setHost(serverSocket.getHostName());
-            serverConnector.setPort(serverSocket.getPort());
-            server.addConnector(serverConnector);
+            connector = new ServerConnector(server, sslFactory);
         } else {
-            server = new Server(serverSocket);
+            connector = new ServerConnector(server);
+        }
+        connector.setHost(serverSocket.getHostName());
+        connector.setPort(serverSocket.getPort());
+        server.addConnector(connector);
+        try {
+            // Binds the port already here, as the server of the JDK does
+            connector.open();
+        } catch (IOException ex) {
+            throw new HttpApiImplException("JettyServer: IOException at initServer()", ex);
         }
     }
 
@@ -77,6 +85,7 @@ public class JettyServer implements IHttpServer {
     public void stopServer() throws HttpApiImplException {
         try {
             server.stop();
+            connector.close(); // A server that was not started does not do it
         } catch (Exception ex) {
             throw new HttpApiImplException("JettyServer: Exception at stopServer()", ex);
         }

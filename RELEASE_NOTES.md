@@ -40,6 +40,7 @@ The different versions and respective updates are the following:
 * Fixes an HTTP consumer waiting forever when the provider breaks the connection, or returns an HTTP error, instead of replying
 * Fixes the HTTP transport sending a request twice when the provider closes the connection without an answer
 * Fixes the threads that each failed HTTP request left behind with the Jetty client
+* Fixes the HTTP transport not starting when the random port that it picks is in use
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI

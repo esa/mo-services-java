@@ -44,6 +44,7 @@ import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.StatusCodeHelper;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.net.BindException;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -151,7 +152,17 @@ public final class HTTPBinding implements TransportBinding {
     /**
      * The port that the HTTP transport listens for incoming connections
      */
-    private final int port;
+    private int port;
+
+    /**
+     * Whether the port is a random one, because none is configured
+     */
+    private final boolean isRandomPort;
+
+    /**
+     * How many random ports are tried, if they are in use
+     */
+    private static final int RANDOM_PORT_ATTEMPTS = 100;
 
     /**
      * Holds the HTTP server
@@ -271,7 +282,8 @@ public final class HTTPBinding implements TransportBinding {
             }
 
             // port
-            if (properties.containsKey("org.ccsds.moims.mo.mal.transport.http.port")) {
+            this.isRandomPort = !properties.containsKey("org.ccsds.moims.mo.mal.transport.http.port");
+            if (!isRandomPort) {
                 try {
                     this.port = Integer.parseInt((String) properties.get("org.ccsds.moims.mo.mal.transport.http.port"));
                 } catch (NumberFormatException ex) {
@@ -279,7 +291,6 @@ public final class HTTPBinding implements TransportBinding {
                     throw new MALException("Cannot parse server port number from properties file to Integer", ex);
                 }
             } else {
-                // use default port
                 this.port = getRandomClientPort();
             }
 
@@ -364,6 +375,7 @@ public final class HTTPBinding implements TransportBinding {
             }
         } else {
             this.host = getDefaultHost();
+            this.isRandomPort = true;
             this.port = getRandomClientPort();
             this.abstractServerImpl = "esa.mo.mal.transport.http.connection.JdkServer";
             this.abstractPostClientImpl = "esa.mo.mal.transport.http.connection.JdkClient";
@@ -374,7 +386,6 @@ public final class HTTPBinding implements TransportBinding {
             this.timeout = HTTP_DEFAULT_TIMEOUT;
         }
 
-        RLOGGER.log(Level.INFO, "HTTP Host/port: {0}:{1}", new Object[]{this.host, this.port});
         String bindingMode = "Request-response";
         if (this.selectedHttpBindingMode != HTTP_BINDING_MODE_REQUEST_RESPONSE) {
             if (this.selectedHttpBindingMode == HTTP_BINDING_MODE_NO_RESPONSE) {
@@ -477,6 +488,42 @@ public final class HTTPBinding implements TransportBinding {
             checkEncodingWritesHeader();
         }
         chainChannels = new HTTPChainChannels(this, transportContext, chainSettings);
+        bindServer();
+        RLOGGER.log(Level.INFO, "HTTP Host/port: {0}", address());
+    }
+
+    /**
+     * Creates the HTTP server and binds it to its port. A random port that is
+     * in use is replaced by another one, so the port is known only after this.
+     *
+     * @throws MALException If the server could not be bound.
+     */
+    private synchronized void bindServer() throws MALException {
+        for (int attempts = 1; server == null; attempts++) {
+            try {
+                final IHttpServer created = createServer();
+                created.initServer(new InetSocketAddress(InetAddress.getByName(host), port),
+                        useHttps, keystoreFilename, keystorePassword);
+                server = created;
+            } catch (UnknownHostException ex) {
+                throw new MALException("Error initialising HTTP Server (UnknownHostException)", ex);
+            } catch (HttpApiImplException ex) {
+                if (!isRandomPort || attempts == RANDOM_PORT_ATTEMPTS || !isBindFailure(ex)) {
+                    throw new MALException("Error initialising HTTP Server on " + address(), ex);
+                }
+                RLOGGER.log(Level.FINE, "The random port of {0} is in use", address());
+                port = getRandomClientPort();
+            }
+        }
+    }
+
+    private static boolean isBindFailure(final Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof BindException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -485,14 +532,8 @@ public final class HTTPBinding implements TransportBinding {
         RLOGGER.log(Level.INFO, "Starting HTTP Transport on port {0} with useHttps set to {1}",
                 new Object[]{port, useHttps});
 
-        // start HTTP server on predefined port / interface
         try {
-            InetAddress serverHostAddr = InetAddress.getByName(host);
-            InetSocketAddress serverSocket = new InetSocketAddress(serverHostAddr, port);
-
             synchronized (this) {
-                server = createServer();
-                server.initServer(serverSocket, useHttps, keystoreFilename, keystorePassword);
                 if (selectedHttpBindingMode == HTTP_BINDING_MODE_NO_ENCODING) {
                     server.addContextHandler(new HTTPContextHandlerNoEncoding(this));
                 } else if (selectedHttpBindingMode == HTTP_BINDING_MODE_NO_RESPONSE) {
@@ -509,10 +550,8 @@ public final class HTTPBinding implements TransportBinding {
 
             RLOGGER.log(Level.INFO, "Started HTTP Server Transport on port {0} with useHttps set to {1}",
                     new Object[]{port, useHttps});
-        } catch (UnknownHostException ex) {
-            throw new MALException("Error initialising HTTP Server (UnknownHostException)", ex);
         } catch (HttpApiImplException ex) {
-            throw new MALException("Error initialising HTTP Server (HttpApiImplException)", ex);
+            throw new MALException("Error starting HTTP Server on " + address(), ex);
         }
     }
 
@@ -590,7 +629,7 @@ public final class HTTPBinding implements TransportBinding {
      * This method returns a random port number to be used for differentiating
      * different MAL instances in the same host.
      *
-     * @return the random, host unique port number
+     * @return the random port number, which can be in use
      */
     private int getRandomClientPort() {
         int min = 1024;
