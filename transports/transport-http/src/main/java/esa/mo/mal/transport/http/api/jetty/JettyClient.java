@@ -26,13 +26,17 @@ import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.HttpCompression;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.SSLHelper;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLContext;
+import org.eclipse.jetty.client.BytesRequestContent;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.api.Response;
-import org.eclipse.jetty.client.util.BytesContentProvider;
-import org.eclipse.jetty.client.util.FutureResponseListener;
+import org.eclipse.jetty.client.InputStreamResponseListener;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Response;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 
 /**
@@ -44,13 +48,10 @@ public class JettyClient implements IPostClient {
     protected HttpClient client;
     protected Request request;
     protected Response response;
-    /**
-     * Jetty cannot grow its response buffer beyond 1 GiB, and the request for a
-     * longer response would never end.
-     */
-    private static final int MAX_BUFFER_BYTES = (1 << 30) - 1;
-    private int maxResponseBytes = MAX_BUFFER_BYTES;
-    private byte[] responseBody;
+    /** How long the client tries to connect, in milliseconds. */
+    private static final long CONNECT_TIMEOUT = 15000;
+    private int maxResponseBytes = Integer.MAX_VALUE;
+    private InputStreamResponseListener listener;
 
     @Override
     public void initAndConnectClient(String remoteUrl, boolean useHttps,
@@ -61,11 +62,15 @@ public class JettyClient implements IPostClient {
                 SSLContext sslContext = SSLHelper.createSSLContext(keystoreFilename, keystorePassword);
                 SslContextFactory.Client sslFactory = new SslContextFactory.Client();
                 sslFactory.setSslContext(sslContext);
-                client = new HttpClient(sslFactory);
+                client = new HttpClient();
+                client.setSslContextFactory(sslFactory);
             } else {
                 remoteUrl = remoteUrl.replaceAll("https://", "http://");
                 client = new HttpClient();
             }
+            client.setConnectTimeout(CONNECT_TIMEOUT);
+            // No limit: a reply can come at any time after its request
+            client.setIdleTimeout(0);
             client.start();
             // The transport codes the bodies itself (HttpCompression), as with
             // the JDK client: no automatic Accept-Encoding or decoding. Cleared
@@ -79,7 +84,7 @@ public class JettyClient implements IPostClient {
 
     @Override
     public void setMaxResponseBytes(int bytes) {
-        maxResponseBytes = Math.min(bytes, MAX_BUFFER_BYTES);
+        maxResponseBytes = bytes;
     }
 
     @Override
@@ -100,35 +105,29 @@ public class JettyClient implements IPostClient {
             // client ignores a Host header set by the caller in the same way.
             return;
         }
-        request.header(headerName, MALHttpHeaders.encodeValue(headerName, headerValue));
+        request.headers(headers -> headers.add(headerName,
+                MALHttpHeaders.encodeValue(headerName, headerValue)));
     }
 
     @Override
     public void writeFullRequestBody(byte[] data) throws HttpApiImplException {
-        request.header("Content-Length", String.valueOf(data.length)).content(new BytesContentProvider(data));
+        request.headers(headers -> headers.add("Content-Length", String.valueOf(data.length)))
+                .body(new BytesRequestContent(data));
     }
 
     @Override
     public void sendRequest() throws HttpApiImplException {
         // request.send() would accept a response of at most 2 MiB
-        final FutureResponseListener listener = new FutureResponseListener(request,
-                maxResponseBytes) {
-            @Override
-            public void onHeaders(Response received) {
-                response = received;
-                super.onHeaders(received);
-            }
-        };
+        listener = new InputStreamResponseListener();
+        request.send(listener);
         try {
-            request.send(listener);
-            responseBody = listener.get().getContent();
+            response = listener.get(Long.MAX_VALUE, TimeUnit.NANOSECONDS);
         } catch (InterruptedException ex) {
             throw new HttpApiImplException("JettyClient: InterruptedException at sendRequest()", ex);
+        } catch (TimeoutException ex) {
+            throw new HttpApiImplException("JettyClient: TimeoutException at sendRequest()", ex);
         } catch (ExecutionException ex) {
-            if (response == null || contentLength() <= maxResponseBytes) {
-                throw new HttpApiImplException("JettyClient: ExecutionException at sendRequest()", ex);
-            }
-            // The response is too long: readFullResponseBody() refuses it
+            throw new HttpApiImplException("JettyClient: ExecutionException at sendRequest()", ex);
         }
     }
 
@@ -153,11 +152,22 @@ public class JettyClient implements IPostClient {
 
     @Override
     public byte[] readFullResponseBody() throws HttpApiImplException {
-        if (responseBody == null) {
+        if (contentLength() > maxResponseBytes) {
             throw new BodyTooLargeException("Refused a message of " + contentLength()
                     + " bytes: the maximum is " + maxResponseBytes);
         }
-        return responseBody;
+        try {
+            final InputStream in = listener.getInputStream();
+            final byte[] body = in.readNBytes(maxResponseBytes);
+            if (in.read() >= 0) {
+                // Not every response declares its length
+                throw new BodyTooLargeException("Refused a message of more than "
+                        + maxResponseBytes + " bytes");
+            }
+            return body;
+        } catch (IOException ex) {
+            throw new HttpApiImplException("JettyClient: IOException at readFullResponseBody()", ex);
+        }
     }
 
     @Override

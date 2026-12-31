@@ -27,9 +27,13 @@ import esa.mo.mal.transport.http.util.SSLHelper;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import javax.net.ssl.SSLContext;
+import org.eclipse.jetty.ee8.servlet.ServletContextHandler;
+import org.eclipse.jetty.http.UriCompliance;
+import org.eclipse.jetty.server.HttpConfiguration;
+import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.eclipse.jetty.server.SecureRequestCustomizer;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.servlet.ServletContextHandler;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 
 /**
@@ -45,13 +49,20 @@ public class JettyServer implements IHttpServer {
     public void initServer(InetSocketAddress serverSocket, boolean useHttps,
             String keystoreFilename, String keystorePassword) throws HttpApiImplException {
         server = new Server();
+        HttpConfiguration configuration = new HttpConfiguration();
+        // Accepts any name of a provider, also one with %2F or //
+        configuration.setUriCompliance(UriCompliance.LEGACY);
+        HttpConnectionFactory connectionFactory = new HttpConnectionFactory(configuration);
         if (useHttps) {
             SSLContext sslContext = SSLHelper.createSSLContext(keystoreFilename, keystorePassword);
             SslContextFactory.Server sslFactory = new SslContextFactory.Server();
             sslFactory.setSslContext(sslContext);
-            connector = new ServerConnector(server, sslFactory);
+            // The client checks the certificate. It can reach the server under a
+            // name that is not in it, which Jetty would refuse by default.
+            configuration.addCustomizer(new SecureRequestCustomizer(false));
+            connector = new ServerConnector(server, sslFactory, connectionFactory);
         } else {
-            connector = new ServerConnector(server);
+            connector = new ServerConnector(server, connectionFactory);
         }
         connector.setHost(serverSocket.getHostName());
         connector.setPort(serverSocket.getPort());

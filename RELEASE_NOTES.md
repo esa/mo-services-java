@@ -19,6 +19,7 @@ The different versions and respective updates are the following:
 * Fixes the ZMTP transport failing to start when its randomly chosen port was in use
 * Fixes request and reply over the Jetty HTTP server and client, and removes the jetty-continuation dependency
 * Fixes the Jetty HTTP client failing on replies of more than 2 MB
+* Bumps Jetty to 12.1.16 in transport-http, because Jetty 9.4 is no longer maintained
 * Removes the 10 ms delay after each HTTP request
 * Rebuilds the file transport and returns it to the build (its line encoding is removed)
 * Fixes a supplement written for one message changing the other messages of the same endpoint

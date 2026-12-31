@@ -72,13 +72,21 @@ public class JettyHttpResponse implements IHttpResponse {
 
     @Override
     public void writeFullResponseBody(byte[] data) throws HttpApiImplException {
+        boolean written = false;
         try {
             response.setContentLength(data.length);
             DataOutputStream os = new DataOutputStream(response.getOutputStream());
             os.write(data);
             os.flush();
+            written = true;
         } catch (IOException ex) {
             throw new HttpApiImplException("JettyHttpResponse: IOException at writeFullBody()", ex);
+        } finally {
+            if (!written) {
+                // send() is not called any more. Without the end of this request,
+                // the server would not read the next one on the connection.
+                async.complete();
+            }
         }
     }
 
@@ -86,9 +94,10 @@ public class JettyHttpResponse implements IHttpResponse {
     public void send() throws HttpApiImplException {
         try {
             response.flushBuffer();
-            async.complete();
         } catch (IOException ex) {
             throw new HttpApiImplException("JettyHttpResponse: IOException at send()", ex);
+        } finally {
+            async.complete();
         }
     }
 }
