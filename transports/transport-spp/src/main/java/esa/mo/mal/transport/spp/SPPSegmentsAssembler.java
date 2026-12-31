@@ -61,6 +61,8 @@ public class SPPSegmentsAssembler {
     private final long createdNanos;
     private boolean receivedFirst = false;
     private boolean receivedLast = false;
+    private long heldBytes = 0;
+    private boolean refused = false;
 
     SPPSegmentsAssembler(final long sequenceIndex) {
         this(sequenceIndex, System.nanoTime());
@@ -89,7 +91,7 @@ public class SPPSegmentsAssembler {
             return false;
         }
 
-        if (!receivedFirst) {
+        if (!receivedFirst || refused) {
             return false;
         }
 
@@ -118,8 +120,29 @@ public class SPPSegmentsAssembler {
         return segmentsMap.get(segmentIndex);
     }
 
+    /**
+     * @return The bytes of the segments added, each with its headers.
+     */
+    long getHeldBytes() {
+        return heldBytes;
+    }
+
+    /**
+     * Releases the segments of a message that is too long. The assembler then
+     * only marks the segments that still arrive as belonging to it.
+     */
+    void refuse() {
+        segmentsMap.clear();
+        refused = true;
+    }
+
+    boolean isRefused() {
+        return refused;
+    }
+
     public void addSegment(long segmentIndex, SPPSegment segment) {
         segmentsMap.put(segmentIndex, segment);
+        heldBytes += segment.getPacket().length;
 
         if (segment.isFirst()) {
             receivedFirst = true;

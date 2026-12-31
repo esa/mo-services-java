@@ -763,6 +763,43 @@ Both are off by default and configurable; message encoding is not built.
   each binding's frame, and the message encoding layer (dictionaries,
   schema-aware delta).
 
+### Maximum message size
+
+**Status: built (16.0), no maximum by default.**
+`org.ccsds.moims.mo.mal.transport.maxmessagebytes` sets the longest message, in
+bytes, that every transport receives.
+The same name under a transport's prefix (for example
+`org.ccsds.moims.mo.mal.transport.tcpip.maxmessagebytes`) overrides it for that
+transport.
+
+The maximum counts a message after decompression: a compressed frame of 0.4 MB
+can carry a message of 400 MB.
+A longer message is refused before all of it is in memory.
+The maximum applies to what a transport receives, not to what it sends, so each
+end sets its own.
+
+What happens to a refused message depends on the protocol:
+
+| Transport | At the receiver | At the sender |
+|---|---|---|
+| TCP/IP | logged, and the connection is closed | a consumer is not told, and waits for its timeout |
+| ZMTP | ZeroMQ closes the connection, and nothing is logged | not told; ZeroMQ connects again |
+| HTTP | logged, and answered with the status 413 | a consumer gets a DELIVERY_FAILED error |
+| RMI | logged | the send fails with DELIVERY_FAILED |
+| SPP | logged, and its packets are dropped | not told |
+| File | logged, and its file is not read | not told |
+
+* Over TCP/IP, closing the connection also ends the subscriptions of that
+  consumer, so set the maximum well above the longest message expected.
+* Over HTTP, a consumer that refuses a reply gets the same error, since each
+  message has its own exchange.
+  In the `NoEncoding` mode the header is in the body, so there is only the
+  status 413, which the sender logs.
+  The Jetty client receives replies of at most 1 GiB, also without a maximum.
+* ZeroMQ applies the maximum to each part of a message.
+  This transport sends a message in one part.
+* Over SPP, the packets of a segmented message count with their headers.
+
 ### Observation (sniffing and auditing)
 
 A single **tap/observer** interface can be attached between any two steps of the

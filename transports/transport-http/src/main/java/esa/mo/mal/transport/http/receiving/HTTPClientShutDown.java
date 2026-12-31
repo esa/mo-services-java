@@ -20,8 +20,11 @@
  */
 package esa.mo.mal.transport.http.receiving;
 
+import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import java.util.logging.Level;
+import org.ccsds.moims.mo.mal.structures.Identifier;
 
 /**
  * Implementation of the Runnable interface. Allows shutting down the HTTP
@@ -31,14 +34,17 @@ import esa.mo.mal.transport.http.util.HttpApiImplException;
 public class HTTPClientShutDown implements Runnable {
 
     protected final IPostClient client;
+    private final Identifier uriTo;
 
     /**
      * Constructor.
      *
      * @param client the AbstractPostClient
+     * @param uriTo the destination of the message sent, for the log
      */
-    public HTTPClientShutDown(IPostClient client) {
+    public HTTPClientShutDown(IPostClient client, Identifier uriTo) {
         this.client = client;
+        this.uriTo = uriTo;
     }
 
     @Override
@@ -46,6 +52,10 @@ public class HTTPClientShutDown implements Runnable {
         try {
             int statusCode = client.getStatusCode(); // should always be "204 No Content"
             client.shutDown();
+            if (statusCode >= 400) {
+                RLOGGER.log(Level.WARNING, "The HTTP status {0} came back for a message to {1}",
+                        new Object[]{statusCode, uriTo});
+            }
         } catch (HttpApiImplException ex) {
             throw new RuntimeException("HTTPClientShutDown: HttpApiImplException at run()", ex);
         }

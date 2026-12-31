@@ -151,7 +151,7 @@ public final class RMIBinding implements TransportBinding {
         // Naming.lookup() before any outbound connection can be made.
         RMISerialFilter.install();
 
-        final RMILinkDriver driver = RMILinkDriver.open();
+        final RMILinkDriver driver = RMILinkDriver.open(chainSettings.maxMessageBytes());
         portNumber = driver.port();
         RLOGGER.log(Level.FINE, "RMI Creating registry on port {0}", portNumber);
         // One inbound chain for every call received, and one outgoing chain

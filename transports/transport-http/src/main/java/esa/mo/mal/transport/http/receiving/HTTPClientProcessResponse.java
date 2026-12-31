@@ -23,6 +23,7 @@ package esa.mo.mal.transport.http.receiving;
 import esa.mo.mal.transport.http.HTTPBinding;
 import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IPostClient;
+import esa.mo.mal.transport.http.util.BodyTooLargeException;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.SupplementsEncoder;
@@ -56,10 +57,11 @@ public class HTTPClientProcessResponse extends HTTPClientShutDown {
      * Constructor.
      *
      * @param client the AbstractPostClient
+     * @param uriTo the destination of the message sent
      * @param transport The parent HTTP transport.
      */
-    public HTTPClientProcessResponse(IPostClient client, HTTPBinding transport) {
-        super(client);
+    public HTTPClientProcessResponse(IPostClient client, Identifier uriTo, HTTPBinding transport) {
+        super(client, uriTo);
         this.transport = transport;
     }
 
@@ -97,7 +99,13 @@ public class HTTPClientProcessResponse extends HTTPClientShutDown {
 
         MALMessageHeader malMessageHeader = createMALHeaderFromHttp(client, uriTo, uriFrom);
 
-        byte[] responseData = client.readFullResponseBody();
+        final byte[] responseData;
+        try {
+            responseData = client.readFullResponseBody();
+        } catch (BodyTooLargeException ex) {
+            transport.refuseMessage(malMessageHeader, ex.getMessage());
+            return;
+        }
 
         HTTPMessageReceiver receiver = new HTTPMessageReceiver(transport, malMessageHeader, statusCode, bodyEncodingId);
         receiver.receive(responseData);

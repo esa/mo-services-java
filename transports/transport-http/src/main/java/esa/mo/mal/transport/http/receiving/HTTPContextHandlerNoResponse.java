@@ -154,6 +154,10 @@ public class HTTPContextHandlerNoResponse extends HTTPContextHandlerNoEncoding {
 
     @Override
     public void finishHandling() {
+        if (refusal != null) {
+            transport.refuseMessage(malMessageHeader, refusal);
+            return;
+        }
         HTTPMessageReceiver receiver = new HTTPMessageReceiver(transport, malMessageHeader, 200, bodyEncodingId);
         receiver.receive(data);
     }

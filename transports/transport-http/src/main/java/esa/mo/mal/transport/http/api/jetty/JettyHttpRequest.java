@@ -25,6 +25,7 @@ import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.HttpBody;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import java.io.IOException;
+import java.io.OutputStream;
 import javax.servlet.http.HttpServletRequest;
 
 /**
@@ -70,6 +71,15 @@ public class JettyHttpRequest implements IHttpRequest {
             return HttpBody.read(request.getInputStream(), packetSize);
         } catch (IOException ex) {
             throw new HttpApiImplException("JettyHttpRequest: IOException at readFullBody()", ex);
+        }
+    }
+
+    @Override
+    public void discardBody() throws HttpApiImplException {
+        try {
+            request.getInputStream().transferTo(OutputStream.nullOutputStream());
+        } catch (IOException ex) {
+            throw new HttpApiImplException("JettyHttpRequest: IOException at discardBody()", ex);
         }
     }
 }

@@ -193,7 +193,7 @@ public final class FileBinding implements TransportBinding {
         final FileLinkDriver driver = new FileLinkDriver(incomingDirectory, outgoingDirectory,
                 address, transportContext.getAddressing().getProtocol()
                 + transportContext.getAddressing().getProtocolDelim(),
-                deleteFiles, pollMillis);
+                deleteFiles, pollMillis, chainSettings.maxMessageBytes());
         synchronized (this) {
             channels = new PeerChannels(transportContext, driver, chainSettings,
                     this::decodeReceived);

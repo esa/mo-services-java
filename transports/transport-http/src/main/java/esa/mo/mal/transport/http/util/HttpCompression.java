@@ -79,6 +79,10 @@ public final class HttpCompression {
      * The header naming the content codings that a reply may use.
      */
     public static final String ACCEPT_ENCODING = "Accept-Encoding";
+    /**
+     * The header with the length of a body.
+     */
+    public static final String CONTENT_LENGTH = "Content-Length";
 
     private HttpCompression() {
     }
@@ -139,17 +143,77 @@ public final class HttpCompression {
      * @throws HttpApiImplException If the data is not valid gzip.
      */
     public static byte[] gunzip(final byte[] data) throws HttpApiImplException {
-        final ByteArrayOutputStream out = new ByteArrayOutputStream(data.length * 4);
+        return gunzip(data, Integer.MAX_VALUE);
+    }
+
+    /**
+     * @param data Data in gzip.
+     * @param maximum The bytes at which to stop.
+     * @return The data decompressed.
+     * @throws BodyTooLargeException If the data decompressed is longer.
+     * @throws HttpApiImplException If the data is not valid gzip.
+     */
+    public static byte[] gunzip(final byte[] data, final int maximum)
+            throws HttpApiImplException {
+        final ByteArrayOutputStream out = new ByteArrayOutputStream(
+                (int) Math.min(maximum, 4L * data.length));
         try (InputStream gzip = new GZIPInputStream(new ByteArrayInputStream(data))) {
             final byte[] buffer = new byte[8192];
             int read;
             while ((read = gzip.read(buffer)) > 0) {
+                if (read > maximum - out.size()) {
+                    throw new BodyTooLargeException("Refused a message of more than "
+                            + maximum + " bytes after decompression");
+                }
                 out.write(buffer, 0, read);
             }
         } catch (IOException ex) {
             throw new HttpApiImplException("Could not decompress an HTTP body in gzip", ex);
         }
         return out.toByteArray();
+    }
+
+    /**
+     * Returns the length of the longest body in gzip to receive: data that does
+     * not compress is a little longer in gzip.
+     *
+     * @param maximum The bytes of the longest message to receive.
+     * @return The bytes of the longest body that can carry it.
+     */
+    public static int longestBody(final int maximum) {
+        return (int) Math.min(Integer.MAX_VALUE, maximum + maximum / 4L + 1024);
+    }
+
+    /**
+     * Refuses a body by the length that its header declares, before it is read.
+     *
+     * @param contentEncoding The value of the {@value #CONTENT_ENCODING} header;
+     * null or empty for none.
+     * @param contentLength The value of the {@value #CONTENT_LENGTH} header;
+     * null or empty for none.
+     * @param maximum The bytes of the longest message to receive.
+     * @throws BodyTooLargeException If the body is longer.
+     */
+    public static void checkLength(final String contentEncoding, final String contentLength,
+            final int maximum) throws BodyTooLargeException {
+        final long length;
+        try {
+            length = Long.parseLong((contentLength == null) ? "0" : contentLength.trim());
+        } catch (NumberFormatException ex) {
+            // No length: checked once the body was read
+            return;
+        }
+        final boolean coded = contentEncoding != null && !contentEncoding.trim().isEmpty();
+        if (length > (coded ? longestBody(maximum) : maximum)) {
+            throw new BodyTooLargeException("Refused a message of " + length
+                    + " bytes: the maximum is " + maximum);
+        }
+    }
+
+    private static byte[] atMost(final byte[] data, final int maximum)
+            throws BodyTooLargeException {
+        checkLength(null, Integer.toString(data.length), maximum);
+        return data;
     }
 
     /**
@@ -164,8 +228,27 @@ public final class HttpCompression {
      */
     public static byte[] decode(final String contentEncoding, final byte[] data)
             throws HttpApiImplException {
-        if (contentEncoding == null || contentEncoding.trim().isEmpty() || data == null) {
-            return data;
+        return decode(contentEncoding, data, Integer.MAX_VALUE);
+    }
+
+    /**
+     * As {@link #decode(String, byte[])}, with a maximum.
+     *
+     * @param contentEncoding The header's value; null or empty for none.
+     * @param data The body received.
+     * @param maximum The bytes of the longest message to receive.
+     * @return The body decoded.
+     * @throws BodyTooLargeException If the body decoded is longer.
+     * @throws HttpApiImplException If a coding is neither gzip nor identity,
+     * or the body is not valid gzip.
+     */
+    public static byte[] decode(final String contentEncoding, final byte[] data,
+            final int maximum) throws HttpApiImplException {
+        if (data == null) {
+            return null;
+        }
+        if (contentEncoding == null || contentEncoding.trim().isEmpty()) {
+            return atMost(data, maximum);
         }
         final String[] codings = contentEncoding.split(",");
         byte[] decoded = data;
@@ -178,9 +261,9 @@ public final class HttpCompression {
                 throw new HttpApiImplException("Unsupported " + CONTENT_ENCODING + ": "
                         + contentEncoding, null);
             }
-            decoded = gunzip(decoded);
+            decoded = gunzip(decoded, maximum);
         }
-        return decoded;
+        return atMost(decoded, maximum);
     }
 
     /**
@@ -223,10 +306,12 @@ public final class HttpCompression {
      *
      * @param client The client.
      * @param level The compression level, or {@link #NO_COMPRESSION}.
+     * @param maximum The bytes of the longest reply to receive.
      * @return The client to use.
      */
-    public static IPostClient client(final IPostClient client, final int level) {
-        return new CodingPostClient(client, level);
+    public static IPostClient client(final IPostClient client, final int level,
+            final int maximum) {
+        return new CodingPostClient(client, level, maximum);
     }
 
     /**
@@ -259,10 +344,12 @@ public final class HttpCompression {
 
         private final IPostClient client;
         private final int level;
+        private final int maximum;
 
-        CodingPostClient(final IPostClient client, final int level) {
+        CodingPostClient(final IPostClient client, final int level, final int maximum) {
             this.client = client;
             this.level = level;
+            this.maximum = maximum;
         }
 
         @Override
@@ -319,7 +406,9 @@ public final class HttpCompression {
 
         @Override
         public byte[] readFullResponseBody() throws HttpApiImplException {
-            return decode(client.getResponseHeader(CONTENT_ENCODING), client.readFullResponseBody());
+            final String contentEncoding = client.getResponseHeader(CONTENT_ENCODING);
+            checkLength(contentEncoding, client.getResponseHeader(CONTENT_LENGTH), maximum);
+            return decode(contentEncoding, client.readFullResponseBody(), maximum);
         }
 
         @Override

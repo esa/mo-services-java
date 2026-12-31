@@ -63,4 +63,16 @@ public interface IHttpRequest {
      * request body
      */
     public byte[] readFullBody() throws HttpApiImplException;
+
+    /**
+     * Reads the rest of the HTTP message body without keeping it, so that the
+     * client can finish sending it and receives the response. The default
+     * implementation leaves the body to the HTTP server.
+     *
+     * @throws HttpApiImplException in case an error occurs when reading the
+     * request body
+     */
+    public default void discardBody() throws HttpApiImplException {
+        // The server may close the connection before the response is received
+    }
 }

@@ -12,11 +12,13 @@ The different versions and respective updates are the following:
 * Adds priority scheduling of outgoing messages, so that bulk traffic no longer delays urgent messages
 * Adds optional ordering and guaranteed delivery of messages (off by default, and both ends must enable them)
 * Adds optional compression to the TCP/IP transport (deflate) and to the HTTP transport (gzip)
+* Adds an optional maximum size of the messages that the transports receive (maxmessagebytes), counted after decompression
 * Adds optional sniffing of the messages and frames that the transports send and receive
 * Adds experimental support in the SPP transport for the secondary header of the CCSDS 524.1-W-2 draft, which carries the MAL header supplements
 * Fixes the SPP transport decoding received bodies from the start of the packet and never reassembling segmented messages
 * Fixes the ZMTP transport failing to start when its randomly chosen port was in use
 * Fixes request and reply over the Jetty HTTP server and client, and removes the jetty-continuation dependency
+* Fixes the Jetty HTTP client failing on replies of more than 2 MB
 * Removes the 10 ms delay after each HTTP request
 * Rebuilds the file transport and returns it to the build (its line encoding is removed)
 * Fixes a supplement written for one message changing the other messages of the same endpoint

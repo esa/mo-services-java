@@ -498,6 +498,11 @@ public final class SPPBinding implements TransportBinding {
     private TransportMessage internalCreateMessage(final int apidQualifier, final int apid,
             int sequenceFlags, final byte[] packet) throws MALException {
         if (sequenceFlags == 3) {
+            if (packet.length > chainSettings.maxMessageBytes()) {
+                LOGGER.log(Level.WARNING, "Refused a message of " + packet.length
+                        + " bytes: the maximum is " + chainSettings.maxMessageBytes());
+                return null;
+            }
             SPPConfiguration configuration
                     = apidConfigurations.get(new QualifiedApid(apidQualifier, apid));
             if (configuration == null) {
@@ -553,7 +558,7 @@ public final class SPPBinding implements TransportBinding {
                     segmentHandler = new SPPSegmentsHandler(
                             p -> internalDecodeHeaderLength(apidQualifier, apid, p),
                             p -> segmentIndexOf(apidQualifier, apid, p),
-                            reassemblyTimeoutNanos);
+                            reassemblyTimeoutNanos, chainSettings.maxMessageBytes());
                     map.put(transactionId, segmentHandler);
                 }
 

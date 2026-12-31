@@ -304,7 +304,8 @@ public final class ZMTPBinding implements TransportBinding {
         zmqContext = new ZContext(4);
         // Point-to-point traffic through transport chains over a ZMTP link
         // driver in this transport's context.
-        driver = new ZMTPLinkDriver(zmqContext, false, uriMapping, localURI);
+        driver = new ZMTPLinkDriver(zmqContext, false, uriMapping, localURI,
+                chainSettings.maxMessageBytes());
         chainChannels = new PeerChannels(transportContext, driver, chainSettings,
                 this::decodeReceived);
         if (freePort) {
@@ -507,6 +508,17 @@ public final class ZMTPBinding implements TransportBinding {
      */
     public static ZMQ.Socket openSocket(ZContext ctxt, int communicationPattern,
             String zmtpURI, boolean asServer) throws IllegalArgumentException {
+        return openSocket(ctxt, communicationPattern, zmtpURI, asServer,
+                ChainSettings.DEFAULT_MAX_MESSAGE_BYTES);
+    }
+
+    /**
+     * As {@link #openSocket(ZContext, int, String, boolean)}, with the bytes of
+     * the longest message that a socket opened as a server receives.
+     */
+    static ZMQ.Socket openSocket(ZContext ctxt, int communicationPattern,
+            String zmtpURI, boolean asServer, int maxMessageBytes)
+            throws IllegalArgumentException {
         ZMQ.Socket ret = null;
         if (zmtpURI == null) {
             throw new IllegalArgumentException();
@@ -524,6 +536,7 @@ public final class ZMTPBinding implements TransportBinding {
                 default:
                     throw new IllegalArgumentException();
             }
+            ret.setMaxMsgSize(maxMessageBytes);
             ret.bind(zmtpURI);
         } else {
             switch (communicationPattern) {

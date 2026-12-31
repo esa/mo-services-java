@@ -89,10 +89,12 @@ public abstract class HTTPMessageSender {
      * connected.
      */
     protected IPostClient connectPostClient(final String remoteUrl) throws HttpApiImplException {
+        final int maximum = transport.chainSettings().maxMessageBytes();
         IPostClient client = createPostClient();
+        client.setMaxResponseBytes(HttpCompression.longestBody(maximum));
         client.initAndConnectClient(remoteUrl, transport.useHttps(),
                 transport.getKeystoreFilename(), transport.getKeystorePassword());
-        return HttpCompression.client(client, transport.compressionLevel());
+        return HttpCompression.client(client, transport.compressionLevel(), maximum);
     }
 
     /**

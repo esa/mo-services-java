@@ -757,6 +757,42 @@ public final class HTTPBinding implements TransportBinding {
         }
     }
 
+    /**
+     * Ends the interaction of a received message that was refused: the sender of
+     * a request gets an error, and so does the consumer on this side in the
+     * place of a reply.
+     *
+     * @param header The header of the message.
+     * @param reason Why the message was refused.
+     */
+    public void refuseMessage(final MALMessageHeader header, final String reason) {
+        RLOGGER.log(Level.WARNING, "{0} (from {1})", new Object[]{reason, header.getFrom()});
+        final int type = header.getInteractionType().getValue();
+        if (type == InteractionType.SEND_VALUE || (type == InteractionType.PUBSUB_VALUE
+                && messageHasEmtpyHttpResponse(header))) {
+            return; // Nobody waits for an answer
+        }
+        try {
+            if (messageExpectsHttpResponse(header)) {
+                context.returnError(header, MALHelper.DELIVERY_FAILED_ERROR_NUMBER, reason);
+                return;
+            }
+            final MALMessageHeader error = new MALMessageHeader(header.getFrom(),
+                    header.getAuthenticationId(), header.getTo(), header.getTimestamp(),
+                    header.getInteractionType(), header.getInteractionStage(),
+                    header.getTransactionId(), header.getServiceArea(), header.getService(),
+                    header.getOperation(), header.getAreaVersion(), true,
+                    header.getSupplements());
+            receiveMessage(new TransportMessage(error, context.getProperties(),
+                    context.getStreamFactory(), MALHelper.DELIVERY_FAILED_ERROR_NUMBER,
+                    new Union(reason)));
+        } catch (MALException ex) {
+            RLOGGER.log(Level.WARNING, "Could not return the error of a refused message", ex);
+        } catch (MALInteractionException ex) {
+            RLOGGER.log(Level.WARNING, "Could not create the error of a refused reply", ex);
+        }
+    }
+
     @Override
     public ChainChannel connect(final MALMessageHeader msgHeader,
             final String remoteRootURI) throws MALException {

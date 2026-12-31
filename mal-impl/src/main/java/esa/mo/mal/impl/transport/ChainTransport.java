@@ -352,7 +352,9 @@ public final class ChainTransport implements MALTransport, TransportContext {
     @Override
     public void returnError(final MALMessageHeader header, final UInteger errorNumber,
             final String text) throws MALException {
-        returnErrorMessage(null, header, errorNumber, text);
+        // Over HTTP a reply finds its request by the address it comes from
+        returnErrorMessage(endpoints.getByRoutingName(getRoutingPart(header.getTo().getValue())),
+                header, errorNumber, text);
     }
 
     @Override

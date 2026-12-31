@@ -538,7 +538,9 @@ public final class TCPIPBinding implements TransportBinding {
         // One chain per connection over a TCP link driver, accepting on the
         // already-bound server socket if this is a server.
         final TCPIPLinkDriver plain = ((serverBindIp != null) ? TCPIPLinkDriver.server(serverSocket)
-                : TCPIPLinkDriver.client()).withTcpNoDelay(tcpNoDelay);
+                : TCPIPLinkDriver.client()).withTcpNoDelay(tcpNoDelay)
+                .withMaxFrameBytes(Math.max(TCPIPLink.LENGTH_FIELD_BYTES,
+                        chainSettings.maxMessageBytes()));
         final TCPIPLinkDriver driver = (compressionLevel == TCPIPLink.NO_COMPRESSION) ? plain
                 : plain.withCompression(compressionLevel);
         synchronized (this) {

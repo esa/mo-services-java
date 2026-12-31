@@ -289,6 +289,44 @@ public class SPPTransportRoundTripTest {
         }
     }
 
+    /**
+     * A receiver with a maximum message size refuses a longer message, in one
+     * packet or in many, and goes on receiving.
+     */
+    @Test(timeout = 60000)
+    public void aMessageBeyondTheMaximumIsRefused() throws Exception {
+        final MALEndpoint consumer = transport(130, Collections.emptyMap())
+                .createEndpoint("consumer", null, null);
+        // A maximum, and the data of a message within it and of one beyond it
+        for (final int[] sizes : new int[][]{{300, 100, 400}, {6000, 3000, 9000}}) {
+            final MALEndpoint provider = transport(230 + sizes[0] / 1000,
+                    Collections.singletonMap(SPPBinding.CHAIN_PROPERTY_PREFIX + "maxmessagebytes",
+                            Integer.toString(sizes[0]))).createEndpoint("provider", null, null);
+            final BlockingQueue<Integer> received = new LinkedBlockingQueue<>();
+            provider.setMessageListener(new Listener() {
+                @Override
+                public void onMessage(final MALEndpoint ep, final MALMessage msg) {
+                    try {
+                        received.add(((Blob) msg.getBody().getBodyElement(0, null))
+                                .getValue().length);
+                    } catch (MALException ex) {
+                        errors.add("provider: " + ex);
+                    }
+                }
+            });
+            provider.startMessageDelivery();
+            for (final int size : new int[]{sizes[1], sizes[2], sizes[1] + 1}) {
+                consumer.sendMessage(message(consumer, provider.getURI(),
+                        MALRequestOperation.REQUEST_STAGE, size, new NamedValueList(),
+                        data(size, size)));
+            }
+            assertEquals((Integer) sizes[1], received.poll(10, TimeUnit.SECONDS));
+            assertEquals("the message after the refused one", (Integer) (sizes[1] + 1),
+                    received.poll(10, TimeUnit.SECONDS));
+        }
+        assertEquals("[]", errors.toString());
+    }
+
     @Test(timeout = 60000)
     public void sequenceCountsOnTheWireHaveNoGaps() throws Exception {
         final LoopbackSPPTransport consumer = transport(105, Collections.emptyMap());

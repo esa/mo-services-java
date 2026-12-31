@@ -92,7 +92,8 @@ public class ZMTPChannelDestination {
         rxThread = new Thread(new Runnable() {
             public void run() {
                 zmqContext = ZContext.shadow(transport.getZmqContext());
-                socket = ZMTPBinding.openSocket(zmqContext, communicationPattern, zmtpURI, true);
+                socket = ZMTPBinding.openSocket(zmqContext, communicationPattern, zmtpURI, true,
+                        transport.chainSettings().maxMessageBytes());
                 
                 while (true) {
                     if (Thread.interrupted()) {

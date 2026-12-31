@@ -112,6 +112,25 @@ public class ChainSettingsTest {
     }
 
     @Test
+    public void theMaximumMessageSizeIsUnsetByDefaultAndSetGloballyOrPerTransport()
+            throws Exception {
+        assertEquals(Integer.MAX_VALUE, parse().maxMessageBytes());
+        assertFalse(parse().describe().contains("received messages"));
+
+        final Map<String, String> properties = new HashMap<>();
+        properties.put(ChainSettings.GLOBAL_PREFIX + "maxmessagebytes", "5000000");
+        final ChainSettings everywhere = ChainSettings.parse(properties, PREFIX);
+        assertEquals(5000000, everywhere.maxMessageBytes());
+        assertTrue(everywhere.describe().contains("received messages of at most 5000000 bytes"));
+
+        properties.put(PREFIX + "maxmessagebytes", "200");
+        assertEquals("the transport's own setting wins", 200,
+                ChainSettings.parse(properties, PREFIX).maxMessageBytes());
+        assertEquals("more than any message can have", Integer.MAX_VALUE,
+                parse("maxmessagebytes", "3000000000").maxMessageBytes());
+    }
+
+    @Test
     public void theEncodingStageIsObservedOnlyWithSniffingOn() throws Exception {
         final IntCodecStage codec = new IntCodecStage();
         assertTrue(parse().encoding(codec) == codec);
@@ -130,7 +149,7 @@ public class ChainSettingsTest {
     public void invalidValuesNameTheProperty() {
         final String[][] invalid = {{"egresscapacity", "0"}, {"egresscapacity", "many"},
             {"egresscapacity", "3000000000"}, {"egressbytes", "-1"}, {"egressbytes", "4MiB"},
-            {"sniffbytes", "-1"},
+            {"sniffbytes", "-1"}, {"maxmessagebytes", "0"}, {"maxmessagebytes", "10MB"},
             {"admissiontimeout", "soon"}};
         for (final String[] pair : invalid) {
             try {

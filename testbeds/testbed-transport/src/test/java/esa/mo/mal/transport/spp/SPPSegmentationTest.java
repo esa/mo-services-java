@@ -339,6 +339,35 @@ public class SPPSegmentationTest {
         assertTrue(handler.isEmpty());
     }
 
+    /**
+     * A message whose segments are together longer than the maximum is refused,
+     * in whatever order they arrive, and does not hold up the next message with
+     * the same key.
+     */
+    @Test
+    public void aMessageBeyondTheMaximumIsRefused() throws Exception {
+        final SPPConfiguration configuration = configuration(true);
+        final List<byte[]> longer = segment(segmentedHeader(configuration, new Counter(50)),
+                body(5000, 11), new Counter(51));
+        final byte[] hdrBuf = segmentedHeader(configuration, new Counter(50));
+        final byte[] body = body(2000, 12);
+        final List<byte[]> packets = segment(hdrBuf, body, new Counter(51));
+        final SPPSegmentsHandler handler = new SPPSegmentsHandler(
+                packet -> SPPMessageHeader.encodedLength(factory, configuration, QUALIFIER, uriRep, packet),
+                packet -> ByteBuffer.wrap(packet).getInt(SPPMessageHeader.segmentCounterOffsetB1(packet)),
+                0, 4000);
+
+        assertNull(feed(handler, longer, 0));
+        assertTrue("nothing is held of the refused message", handler.isEmpty());
+        assertReassembled(hdrBuf, body, feed(handler, packets, 0), configuration);
+
+        final List<byte[]> reversed = new ArrayList<>(longer);
+        Collections.reverse(reversed);
+        assertNull(feed(handler, reversed, 0));
+        assertReassembled(hdrBuf, body, feed(handler, packets, 0), configuration);
+        assertTrue(handler.isEmpty());
+    }
+
     @Test
     public void aDuplicateSegmentIsIgnored() throws Exception {
         final SPPConfiguration configuration = configuration(true);

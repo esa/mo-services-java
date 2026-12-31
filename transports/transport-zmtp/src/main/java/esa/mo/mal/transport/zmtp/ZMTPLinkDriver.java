@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.zmtp;
 
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Map;
@@ -103,6 +104,7 @@ public final class ZMTPLinkDriver implements LinkDriver {
     private final ZContext context;
     private final boolean ownsContext;
     private final ZMTPURIMapping mapping;
+    private final int maxMessageBytes;
     private volatile String localUri;
     private volatile InboundLink inboundLink;
     private final Set<ZMTPLink> links = ConcurrentHashMap.newKeySet();
@@ -118,9 +120,25 @@ public final class ZMTPLinkDriver implements LinkDriver {
      */
     public ZMTPLinkDriver(final ZContext context, final boolean ownsContext,
             final ZMTPURIMapping mapping, final String localUri) {
+        this(context, ownsContext, mapping, localUri, ChainSettings.DEFAULT_MAX_MESSAGE_BYTES);
+    }
+
+    /**
+     * @param context The ZeroMQ context to create sockets in.
+     * @param ownsContext True if closing the driver also destroys the context.
+     * @param mapping Maps MAL URIs to ZMTP endpoints.
+     * @param localUri This node's MAL URI ({@code malzmtp://host:port}); the
+     * receiving socket binds to the endpoint it maps to.
+     * @param maxMessageBytes The bytes of the longest message to receive;
+     * ZeroMQ closes the connection of a peer that sends a longer one, without a
+     * log entry, and the peer connects again.
+     */
+    public ZMTPLinkDriver(final ZContext context, final boolean ownsContext,
+            final ZMTPURIMapping mapping, final String localUri, final int maxMessageBytes) {
         this.context = context;
         this.ownsContext = ownsContext;
         this.mapping = mapping;
+        this.maxMessageBytes = maxMessageBytes;
         this.localUri = localUri;
         this.inboundLink = new InboundLink(new URI(localUri));
     }
@@ -157,6 +175,7 @@ public final class ZMTPLinkDriver implements LinkDriver {
             socket = context.createSocket(ZMQ.DEALER);
             socket.setLinger(0);
             socket.setSndHWM(SEND_HIGH_WATER_MARK);
+            socket.setMaxMsgSize(maxMessageBytes);
             socket.connect(endpoint);
         } catch (ZMQException | IllegalArgumentException ex) {
             throw new MALException("Could not connect to " + value + " (" + endpoint + ")", ex);
@@ -243,6 +262,7 @@ public final class ZMTPLinkDriver implements LinkDriver {
             socket = context.createSocket(ZMQ.ROUTER);
             socket.setLinger(0);
             socket.setReceiveTimeOut(RECEIVE_POLL_MILLIS);
+            socket.setMaxMsgSize(maxMessageBytes);
             if (freePort) {
                 port.set(socket.bindToRandomPort(endpoint));
             } else {
@@ -269,6 +289,14 @@ public final class ZMTPLinkDriver implements LinkDriver {
                     continue;
                 }
                 message.pop(); // the sending peer's identity
+                // ZeroMQ applies the maximum to each part of a message
+                if (message.contentSize() > maxMessageBytes) {
+                    LOGGER.log(Level.WARNING, "Refused a message of " + message.contentSize()
+                            + " bytes in " + message.size() + " parts: the maximum is "
+                            + maxMessageBytes);
+                    message.destroy();
+                    continue;
+                }
                 final byte[] data = join(message);
                 message.destroy();
                 try {

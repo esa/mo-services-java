@@ -20,6 +20,8 @@
  */
 package esa.mo.mal.transport.rmi;
 
+import esa.mo.mal.impl.transport.chain.ChainSettings;
+import java.io.ObjectInputFilter;
 import java.nio.ByteBuffer;
 import java.rmi.NoSuchObjectException;
 import java.rmi.NotBoundException;
@@ -72,27 +74,41 @@ public final class RMILinkDriver implements LinkDriver {
 
     private final Registry registry;
     private final int port;
+    private final int maxMessageBytes;
     private final InboundLink inboundLink;
     private Receiver receiver;
     private boolean closed;
 
-    private RMILinkDriver(final Registry registry, final int port) {
+    private RMILinkDriver(final Registry registry, final int port, final int maxMessageBytes) {
         this.registry = registry;
         this.port = port;
+        this.maxMessageBytes = maxMessageBytes;
         this.inboundLink = new InboundLink(new URI(SCHEME + "localhost:" + port + "/" + port));
     }
 
     /**
      * Creates the registry on the first free port from 1024.
      *
-     * @return The driver, not yet receiving.
+     * @return The driver, not yet receiving, without a maximum message size.
      */
     public static RMILinkDriver open() {
+        return open(ChainSettings.DEFAULT_MAX_MESSAGE_BYTES);
+    }
+
+    /**
+     * Creates the registry on the first free port from 1024.
+     *
+     * @param maxMessageBytes The bytes of the longest message to receive; the
+     * call that carries a longer one fails at its sender.
+     * @return The driver, not yet receiving.
+     */
+    public static RMILinkDriver open(final int maxMessageBytes) {
         RMISerialFilter.install();
         int candidate = FIRST_PORT;
         while (true) {
             try {
-                return new RMILinkDriver(LocateRegistry.createRegistry(candidate), candidate);
+                return new RMILinkDriver(LocateRegistry.createRegistry(candidate), candidate,
+                        maxMessageBytes);
             } catch (RemoteException inUse) {
                 ++candidate;
             }
@@ -145,11 +161,33 @@ public final class RMILinkDriver implements LinkDriver {
         }
         try {
             receiver = new Receiver(sink, inboundLink);
+            if (maxMessageBytes < ChainSettings.DEFAULT_MAX_MESSAGE_BYTES) {
+                UnicastRemoteObject.exportObject(receiver, 0, atMost(maxMessageBytes));
+            } else {
+                UnicastRemoteObject.exportObject(receiver, 0);
+            }
             registry.rebind(String.valueOf(port), receiver);
             LOGGER.log(Level.INFO, "RMI Bound to registry on port {0}", port);
         } catch (RemoteException ex) {
             throw new MALException("Error initialising RMI connection", ex);
         }
+    }
+
+    /**
+     * @param maxMessageBytes The bytes of the longest message to receive.
+     * @return The filter that refuses a longer one before memory is reserved
+     * for it, and otherwise applies the process-wide filter, whose place it
+     * takes for the calls to the receiver.
+     */
+    private static ObjectInputFilter atMost(final int maxMessageBytes) {
+        return ObjectInputFilter.merge(input -> {
+            if (input.arrayLength() <= maxMessageBytes) {
+                return ObjectInputFilter.Status.UNDECIDED;
+            }
+            LOGGER.log(Level.WARNING, "Refused a message of " + input.arrayLength()
+                    + " bytes: the maximum is " + maxMessageBytes);
+            return ObjectInputFilter.Status.REJECTED;
+        }, ObjectInputFilter.Config.getSerialFilter());
     }
 
     @Override
@@ -182,13 +220,12 @@ public final class RMILinkDriver implements LinkDriver {
     /**
      * The exported receiver: hands each call's bytes to the sink.
      */
-    private static final class Receiver extends UnicastRemoteObject implements RMIReceiveInterface {
+    private static final class Receiver implements RMIReceiveInterface {
 
-        private static final long serialVersionUID = 0x1000001111101L;
-        private final transient InboundSink sink;
-        private final transient Link link;
+        private final InboundSink sink;
+        private final Link link;
 
-        Receiver(final InboundSink sink, final Link link) throws RemoteException {
+        Receiver(final InboundSink sink, final Link link) {
             this.sink = sink;
             this.link = link;
         }

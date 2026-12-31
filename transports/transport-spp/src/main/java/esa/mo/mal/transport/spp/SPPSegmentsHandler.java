@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.spp;
 
+import esa.mo.mal.impl.transport.chain.ChainSettings;
 import static esa.mo.mal.transport.spp.SPPBinding.LOGGER;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -38,7 +39,9 @@ import org.ccsds.moims.mo.mal.MALException;
  * An incomplete message is discarded when it is older than the reassembly
  * timeout, or when a segment of another message arrives with the same key
  * and an index already held (the source sequence count wraps after 16384
- * packets). An identical copy of a held segment is ignored.
+ * packets). An identical copy of a held segment is ignored. A message whose
+ * segments are together longer than the maximum message size is refused: the
+ * segments held are released, and those that still arrive are ignored.
  *
  * <p>
  * Thread-safe: all methods synchronise on the handler.
@@ -53,6 +56,7 @@ public class SPPSegmentsHandler {
     private final SPPSegmentsAssembler.HeaderLength headerLength;
     private final SegmentIndex segmentIndex;
     private final long timeoutNanos;
+    private final int maxMessageBytes;
 
     /**
      * Returns the Segment Counter of a segmented Space Packet.
@@ -79,7 +83,7 @@ public class SPPSegmentsHandler {
             final long timeoutNanos) {
         this(headerLength, packet -> ByteBuffer.wrap(packet)
                 .getInt(SPPMessageHeader.segmentCounterOffsetB1(packet)) & 0xFFFFFFFFL,
-                timeoutNanos);
+                timeoutNanos, ChainSettings.DEFAULT_MAX_MESSAGE_BYTES);
     }
 
     /**
@@ -89,12 +93,15 @@ public class SPPSegmentsHandler {
      * @param segmentIndex The Segment Counter of a segment.
      * @param timeoutNanos The age after which an incomplete message is
      * discarded, in nanoseconds; zero or less never discards one.
+     * @param maxMessageBytes The bytes of the longest message to reassemble.
      */
     SPPSegmentsHandler(final SPPSegmentsAssembler.HeaderLength headerLength,
-            final SegmentIndex segmentIndex, final long timeoutNanos) {
+            final SegmentIndex segmentIndex, final long timeoutNanos,
+            final int maxMessageBytes) {
         this.headerLength = headerLength;
         this.segmentIndex = segmentIndex;
         this.timeoutNanos = timeoutNanos;
+        this.maxMessageBytes = maxMessageBytes;
     }
 
     public void addSegment(int segmentFlags, byte[] packet) {
@@ -138,12 +145,35 @@ public class SPPSegmentsHandler {
             }
         }
 
+        final SPPSegment segment = new SPPSegment(segmentIndex, segmentFlags, localSSC, packet);
+
+        if (assembler != null && assembler.isRefused()) {
+            if (!segment.isFirst()) {
+                if (segment.isLast()) {
+                    segmentsAssemblerMap.remove(segAssemblerIndex);
+                }
+                return;
+            }
+            assembler = null; // Another message that starts with the same key
+        }
+
         if (assembler == null) {
             assembler = new SPPSegmentsAssembler(segAssemblerIndex, nowNanos);
             segmentsAssemblerMap.put(segAssemblerIndex, assembler);
         }
 
-        assembler.addSegment(segmentIndex, new SPPSegment(segmentIndex, segmentFlags, localSSC, packet));
+        assembler.addSegment(segmentIndex, segment);
+
+        if (assembler.getHeldBytes() > maxMessageBytes) {
+            LOGGER.log(Level.WARNING, "Refused a segmented message (key " + segAssemblerIndex
+                    + ") after " + assembler.getHeldBytes() + " bytes: the maximum is "
+                    + maxMessageBytes);
+            if (segment.isLast()) {
+                segmentsAssemblerMap.remove(segAssemblerIndex);
+            } else {
+                assembler.refuse();
+            }
+        }
     }
 
     private void discardExpired(final long nowNanos) {

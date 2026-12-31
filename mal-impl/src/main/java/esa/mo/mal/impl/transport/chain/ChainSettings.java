@@ -43,6 +43,11 @@ import org.ccsds.moims.mo.mal.transport.chain.Stage;
  * <tr><td>{@value #ADMISSION_TIMEOUT}</td><td>milliseconds a send waits for
  * room in its class before failing; zero or negative waits
  * indefinitely</td><td>10000</td></tr>
+ * <tr><td>{@value #MAX_MESSAGE_BYTES}</td><td>bytes of the longest message
+ * that the transport receives, counted after decompression; a longer one is
+ * refused, and over TCP/IP and ZMTP its connection is closed. The property
+ * {@value #GLOBAL_PREFIX}{@value #MAX_MESSAGE_BYTES} sets the default of every
+ * transport</td><td>no maximum</td></tr>
  * <tr><td>{@value #ORDERING}</td><td>{@code true} to stamp each outgoing
  * message with its flow's order sequence (an {@code orderSeq} supplement, see
  * {@link OrderingStage}), so that a receiver can restore each flow's order;
@@ -124,6 +129,10 @@ public final class ChainSettings {
      */
     public static final String ADMISSION_TIMEOUT = "admissiontimeout";
     /**
+     * The setting of the bytes of the longest message received.
+     */
+    public static final String MAX_MESSAGE_BYTES = "maxmessagebytes";
+    /**
      * The setting that stamps outgoing messages with their order sequence.
      */
     public static final String ORDERING = "ordering";
@@ -173,8 +182,8 @@ public final class ChainSettings {
     public static final String SNIFF_BYTES = "sniffbytes";
     /**
      * The prefix of the settings that apply to every transport, unless the
-     * transport's own setting is present: {@value #SNIFF} and
-     * {@value #SNIFF_BYTES}.
+     * transport's own setting is present: {@value #MAX_MESSAGE_BYTES},
+     * {@value #SNIFF} and {@value #SNIFF_BYTES}.
      */
     public static final String GLOBAL_PREFIX = "org.ccsds.moims.mo.mal.transport.";
     /**
@@ -191,6 +200,11 @@ public final class ChainSettings {
      * The default admission timeout in milliseconds.
      */
     public static final long DEFAULT_ADMISSION_TIMEOUT_MILLIS = 10000;
+
+    /**
+     * The default bytes of the longest message received: no maximum.
+     */
+    public static final int DEFAULT_MAX_MESSAGE_BYTES = Integer.MAX_VALUE;
 
     /**
      * The default retransmission timeout in milliseconds.
@@ -221,6 +235,7 @@ public final class ChainSettings {
     private final int framesPerClass;
     private final long bytesPerClass;
     private final long admissionTimeoutMillis;
+    private final int maxMessageBytes;
     private final boolean ordering;
     private final long reorderTimeoutMillis;
     private final int reorderFlows;
@@ -238,6 +253,7 @@ public final class ChainSettings {
         this.framesPerClass = b.framesPerClass;
         this.bytesPerClass = b.bytesPerClass;
         this.admissionTimeoutMillis = b.admissionTimeoutMillis;
+        this.maxMessageBytes = b.maxMessageBytes;
         this.ordering = b.ordering;
         this.reorderTimeoutMillis = b.reorderTimeoutMillis;
         this.reorderFlows = b.reorderFlows;
@@ -273,6 +289,9 @@ public final class ChainSettings {
                 PriorityEgress.DEFAULT_BYTES_PER_CLASS);
         b.admissionTimeoutMillis = timeout(properties, prefix + ADMISSION_TIMEOUT,
                 DEFAULT_ADMISSION_TIMEOUT_MILLIS);
+        b.maxMessageBytes = (int) Math.min(Integer.MAX_VALUE, positive(properties,
+                prefix + MAX_MESSAGE_BYTES, positive(properties,
+                        GLOBAL_PREFIX + MAX_MESSAGE_BYTES, DEFAULT_MAX_MESSAGE_BYTES)));
         b.ordering = bool(properties, prefix + ORDERING, false);
         b.reorderFlows = positiveInt(properties, prefix + REORDER_FLOWS,
                 OrderingStage.DEFAULT_MAX_FLOWS);
@@ -315,6 +334,7 @@ public final class ChainSettings {
         private int framesPerClass;
         private long bytesPerClass;
         private long admissionTimeoutMillis;
+        private int maxMessageBytes;
         private boolean ordering;
         private long reorderTimeoutMillis;
         private int reorderFlows;
@@ -350,6 +370,15 @@ public final class ChainSettings {
      */
     public long admissionTimeoutMillis() {
         return admissionTimeoutMillis;
+    }
+
+    /**
+     * @return The bytes of the longest message that the transport receives,
+     * counted after decompression; {@link #DEFAULT_MAX_MESSAGE_BYTES} without a
+     * maximum.
+     */
+    public int maxMessageBytes() {
+        return maxMessageBytes;
     }
 
     /**
@@ -493,6 +522,8 @@ public final class ChainSettings {
                 + ", reliability " + (reliability ? "on, retransmission timeout " + rtoMillis
                         + " ms, " + maxAttempts + " attempts, backoff " + backoff + ", window "
                         + window + ", acknowledgement delay " + ackDelayMillis + " ms" : "off")
+                + ((maxMessageBytes < DEFAULT_MAX_MESSAGE_BYTES) ? ", received messages of at most "
+                        + maxMessageBytes + " bytes" : "")
                 + (sniff ? ", sniffing on" : "");
     }
 

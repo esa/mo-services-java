@@ -29,6 +29,7 @@ import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsExchange;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.util.logging.Level;
 
 /**
@@ -98,6 +99,15 @@ public class JdkHttpRequest implements IHttpRequest {
         } catch (IOException ex) {
             RLOGGER.severe(ex.getMessage());
             throw new HttpApiImplException("JdkHttpRequest: IOException at readFullBody()", ex);
+        }
+    }
+
+    @Override
+    public void discardBody() throws HttpApiImplException {
+        try {
+            httpExchange.getRequestBody().transferTo(OutputStream.nullOutputStream());
+        } catch (IOException ex) {
+            throw new HttpApiImplException("JdkHttpRequest: IOException at discardBody()", ex);
         }
     }
 }

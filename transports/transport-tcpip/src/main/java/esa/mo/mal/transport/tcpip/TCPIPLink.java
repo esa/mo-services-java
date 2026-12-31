@@ -267,8 +267,8 @@ final class TCPIPLink implements Link {
     /**
      * @return The next whole frame, or null at a clean end of stream (the peer
      * closed between frames).
-     * @throws IOException On a read error, a stream that ends mid-frame, or an
-     * invalid length field.
+     * @throws IOException On a read error, a stream that ends mid-frame, an
+     * invalid length field, or a frame longer than the maximum.
      */
     private ByteBuffer readFrame() throws IOException {
         Integer read = readLength();
@@ -285,9 +285,12 @@ final class TCPIPLink implements Link {
             return null;
         }
         final int length = read;
-        if (length < LENGTH_FIELD_BYTES || length > maxFrameBytes) {
-            throw new IOException("Invalid frame length " + length + " from " + remote
-                    + " (allowed " + LENGTH_FIELD_BYTES + ".." + maxFrameBytes + ")");
+        if (length < LENGTH_FIELD_BYTES) {
+            throw new IOException("Invalid frame length " + length + " from " + remote);
+        }
+        if (length > maxFrameBytes) {
+            throw new IOException("Refused a message of " + length + " bytes from " + remote
+                    + ": the maximum is " + maxFrameBytes);
         }
         byte[] data = new byte[Math.min(length, FIRST_READ_BYTES)];
         data[0] = (byte) (length >>> 24);

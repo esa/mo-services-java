@@ -26,6 +26,7 @@ import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.api.IHttpResponse;
+import esa.mo.mal.transport.http.util.BodyTooLargeException;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.HttpCompression;
 import java.io.ByteArrayInputStream;
@@ -50,6 +51,10 @@ public class HTTPContextHandlerNoEncoding implements IContextHandler {
      * True if the request accepts a reply in gzip.
      */
     protected boolean acceptsGzip;
+    /**
+     * Why the message was refused; null if it was not.
+     */
+    protected String refusal;
 
     /**
      * Constructor.
@@ -74,26 +79,39 @@ public class HTTPContextHandlerNoEncoding implements IContextHandler {
 
     /**
      * Reads the body of a request, decompressed according to its
-     * {@code Content-Encoding}, and whether it accepts a reply in gzip.
+     * {@code Content-Encoding}, and whether it accepts a reply in gzip. A body
+     * beyond the maximum message size is refused, and not kept.
      *
      * @param request The request.
      * @throws HttpApiImplException If the body cannot be read or decoded.
      */
     protected void readBody(IHttpRequest request) throws HttpApiImplException {
-        data = HttpCompression.decode(request.getRequestHeader(HttpCompression.CONTENT_ENCODING),
-                request.readFullBody());
+        final int maximum = transport.chainSettings().maxMessageBytes();
+        final String contentEncoding = request.getRequestHeader(HttpCompression.CONTENT_ENCODING);
+        try {
+            HttpCompression.checkLength(contentEncoding,
+                    request.getRequestHeader(HttpCompression.CONTENT_LENGTH), maximum);
+            data = HttpCompression.decode(contentEncoding, request.readFullBody(), maximum);
+        } catch (BodyTooLargeException ex) {
+            refusal = ex.getMessage();
+            request.discardBody();
+        }
         acceptsGzip = HttpCompression.acceptsGzip(
                 request.getRequestHeader(HttpCompression.ACCEPT_ENCODING));
     }
 
     @Override
     public void processResponse(IHttpResponse response) throws HttpApiImplException {
-        response.setStatusCode(204);
+        response.setStatusCode((refusal == null) ? 204 : 413);
         response.send();
     }
 
     @Override
     public void finishHandling() {
+        if (refusal != null) {
+            HTTPBinding.RLOGGER.warning(refusal);
+            return;
+        }
         try {
             MALElementStreamFactory encFactory = transport.getStreamFactory();
             final ByteArrayInputStream bais = new ByteArrayInputStream(data);

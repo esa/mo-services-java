@@ -345,7 +345,7 @@ public class SPPDraftHeaderTest {
         final SPPSegmentsHandler handler = new SPPSegmentsHandler(
                 packet -> SPPMessageHeader.encodedLength(factory, configuration, QUALIFIER,
                         uriRep, packet),
-                packet -> decode(packet).getSegmentCounter(), 0);
+                packet -> decode(packet).getSegmentCounter(), 0, Integer.MAX_VALUE);
         byte[] message = null;
         for (int i = packets.size() - 1; i >= 0; i--) {
             final byte[] packet = packets.get(i);

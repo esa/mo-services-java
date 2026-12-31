@@ -21,16 +21,18 @@
 package esa.mo.mal.transport.http.api.jetty;
 
 import esa.mo.mal.transport.http.api.IPostClient;
+import esa.mo.mal.transport.http.util.BodyTooLargeException;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.HttpCompression;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.SSLHelper;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLContext;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
 import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.api.Response;
 import org.eclipse.jetty.client.util.BytesContentProvider;
+import org.eclipse.jetty.client.util.FutureResponseListener;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 
 /**
@@ -41,7 +43,14 @@ public class JettyClient implements IPostClient {
 
     protected HttpClient client;
     protected Request request;
-    protected ContentResponse response;
+    protected Response response;
+    /**
+     * Jetty cannot grow its response buffer beyond 1 GiB, and the request for a
+     * longer response would never end.
+     */
+    private static final int MAX_BUFFER_BYTES = (1 << 30) - 1;
+    private int maxResponseBytes = MAX_BUFFER_BYTES;
+    private byte[] responseBody;
 
     @Override
     public void initAndConnectClient(String remoteUrl, boolean useHttps,
@@ -66,6 +75,11 @@ public class JettyClient implements IPostClient {
         } catch (Exception ex) {
             throw new HttpApiImplException("JettyClient: Exception at initAndConnectClient()", ex);
         }
+    }
+
+    @Override
+    public void setMaxResponseBytes(int bytes) {
+        maxResponseBytes = Math.min(bytes, MAX_BUFFER_BYTES);
     }
 
     @Override
@@ -96,15 +110,30 @@ public class JettyClient implements IPostClient {
 
     @Override
     public void sendRequest() throws HttpApiImplException {
+        // request.send() would accept a response of at most 2 MiB
+        final FutureResponseListener listener = new FutureResponseListener(request,
+                maxResponseBytes) {
+            @Override
+            public void onHeaders(Response received) {
+                response = received;
+                super.onHeaders(received);
+            }
+        };
         try {
-            response = request.send();
+            request.send(listener);
+            responseBody = listener.get().getContent();
         } catch (InterruptedException ex) {
             throw new HttpApiImplException("JettyClient: InterruptedException at sendRequest()", ex);
-        } catch (TimeoutException ex) {
-            throw new HttpApiImplException("JettyClient: TimeoutException at sendRequest()", ex);
         } catch (ExecutionException ex) {
-            throw new HttpApiImplException("JettyClient: ExecutionException at sendRequest()", ex);
+            if (response == null || contentLength() <= maxResponseBytes) {
+                throw new HttpApiImplException("JettyClient: ExecutionException at sendRequest()", ex);
+            }
+            // The response is too long: readFullResponseBody() refuses it
         }
+    }
+
+    private long contentLength() {
+        return response.getHeaders().getLongField(HttpCompression.CONTENT_LENGTH);
     }
 
     @Override
@@ -124,9 +153,11 @@ public class JettyClient implements IPostClient {
 
     @Override
     public byte[] readFullResponseBody() throws HttpApiImplException {
-        //int packetSize = Integer.parseInt(response.getHeaders().get("Content-Length"));
-        byte[] data = response.getContent();
-        return data;
+        if (responseBody == null) {
+            throw new BodyTooLargeException("Refused a message of " + contentLength()
+                    + " bytes: the maximum is " + maxResponseBytes);
+        }
+        return responseBody;
     }
 
     @Override

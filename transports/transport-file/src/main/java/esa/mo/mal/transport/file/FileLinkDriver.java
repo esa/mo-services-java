@@ -101,6 +101,7 @@ final class FileLinkDriver implements LinkDriver {
     private final String uriPrefix;
     private final boolean deleteFiles;
     private final long pollMillis;
+    private final int maxMessageBytes;
     private final AtomicLong sequence = new AtomicLong(
             TimeUnit.MILLISECONDS.toMicros(System.currentTimeMillis()));
     private final Map<String, Link> senders = new ConcurrentHashMap<String, Link>();
@@ -119,11 +120,13 @@ final class FileLinkDriver implements LinkDriver {
      * @param deleteFiles True to delete each file once read.
      * @param pollMillis The longest time between two scans of the incoming
      * directory, in milliseconds.
+     * @param maxMessageBytes The bytes of the longest message to receive; the
+     * file of a longer one is not read.
      * @throws MALException If the address is not valid.
      */
     FileLinkDriver(final Path incoming, final Path outgoing, final String address,
-            final String uriPrefix, final boolean deleteFiles, final long pollMillis)
-            throws MALException {
+            final String uriPrefix, final boolean deleteFiles, final long pollMillis,
+            final int maxMessageBytes) throws MALException {
         checkAddress(address);
         this.incoming = incoming;
         this.outgoing = outgoing;
@@ -131,6 +134,7 @@ final class FileLinkDriver implements LinkDriver {
         this.uriPrefix = uriPrefix;
         this.deleteFiles = deleteFiles;
         this.pollMillis = pollMillis;
+        this.maxMessageBytes = maxMessageBytes;
     }
 
     /**
@@ -270,7 +274,14 @@ final class FileLinkDriver implements LinkDriver {
     private void receive(final InboundSink sink, final MessageFile file) {
         final byte[] frame;
         try {
-            frame = Files.readAllBytes(file.path);
+            final long size = Files.size(file.path);
+            if (size > maxMessageBytes) {
+                LOGGER.log(Level.WARNING, "Refused a message of " + size + " bytes from "
+                        + file.sender + ": the maximum is " + maxMessageBytes);
+                frame = null;
+            } else {
+                frame = Files.readAllBytes(file.path);
+            }
         } catch (IOException ex) {
             LOGGER.log(Level.WARNING, "Cannot read " + file.path, ex);
             return;
@@ -285,6 +296,9 @@ final class FileLinkDriver implements LinkDriver {
             }
         } else {
             keep(file.name);
+        }
+        if (frame == null) {
+            return;
         }
         final Link source = senders.computeIfAbsent(file.sender,
                 sender -> new IncomingLink(new URI(uriPrefix + sender)));

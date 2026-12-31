@@ -60,6 +60,17 @@ public interface IPostClient {
             String keystorePassword) throws HttpApiImplException;
 
     /**
+     * Sets the length of the longest response body to receive. It matters to a
+     * client that receives the body before {@link #readFullResponseBody()} is
+     * called; the default implementation ignores it.
+     *
+     * @param bytes the length in bytes
+     */
+    public default void setMaxResponseBytes(int bytes) {
+        // The body is received when it is read
+    }
+
+    /**
      * Sets the "referer" header field of the HTTP request.
      *
      * @param referer the request referer
