@@ -64,7 +64,8 @@ public abstract class IPConsumerHandler {
     public abstract void handleStage(final MALMessage msg) throws MALInteractionException;
 
     /**
-     * Handles an {@link MOErrorException MOErrorException} that might occur.
+     * Handles an {@link MOErrorException MOErrorException} that might occur on
+     * the side of the consumer. It ends the interaction.
      *
      * @param hdr The MAL message header
      * @param err The MO error exception

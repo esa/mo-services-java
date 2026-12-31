@@ -23,6 +23,9 @@ package esa.mo.mal.impl;
 import esa.mo.mal.impl.interactionpatterns.*;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.*;
 import org.ccsds.moims.mo.mal.consumer.MALInteractionListener;
@@ -44,12 +47,39 @@ import org.ccsds.moims.mo.mal.transport.*;
  */
 public class InteractionConsumerMap {
 
-    private final Map<Long, IPConsumerHandler> transactions = new HashMap<>();
+    // This object will be shared across. It is thread-safe, so can be static!
+    private final static InteractionTimeout INTERACTION_TIMEOUT = new InteractionTimeout();
+
+    // Calls the listeners about the errors that arise on the consumer's side.
+    // The thread that reports the error is not used for it: a listener can wait
+    // for another interaction, which needs the threads of timeout and transport
+    private final static ExecutorService ERROR_REPORTS = Executors.newCachedThreadPool(task -> {
+        final Thread thread = new Thread(task, "MAL_Interaction_Error");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private final Map<Long, Transaction> transactions = new HashMap<>();
 
     private final Map<Long, OperationResponseHolder> syncOpResponseMap = new HashMap<>();
 
-    // This object will be shared across. It is thread-safe, so can be static!
-    private final static InteractionTimeout INTERACTION_TIMEOUT = new InteractionTimeout();
+    private final InteractionTimeout interactionTimeout;
+
+    /**
+     * Constructor.
+     */
+    public InteractionConsumerMap() {
+        this(INTERACTION_TIMEOUT);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param interactionTimeout The time limit of the interactions.
+     */
+    InteractionConsumerMap(final InteractionTimeout interactionTimeout) {
+        this.interactionTimeout = interactionTimeout;
+    }
 
     /**
      * Creates a new transaction.
@@ -93,8 +123,7 @@ public class InteractionConsumerMap {
             }
 
             if (handler != null) {
-                transactions.put(oTransId, handler);
-                INTERACTION_TIMEOUT.insertInQueue(handler);
+                transactions.put(oTransId, new Transaction(handler));
 
                 if (syncOperation) {
                     synchronized (syncOpResponseMap) {
@@ -119,7 +148,8 @@ public class InteractionConsumerMap {
             final Long oTransId = TransactionIdCounter.nextTransactionId();
 
             OperationResponseHolder responseHolder = new OperationResponseHolder(listener);
-            transactions.put(oTransId, new PubSubIPConsumerHandler(syncOperation, responseHolder));
+            transactions.put(oTransId, new Transaction(
+                    new PubSubIPConsumerHandler(syncOperation, responseHolder)));
 
             if (syncOperation) {
                 synchronized (syncOpResponseMap) {
@@ -173,7 +203,23 @@ public class InteractionConsumerMap {
                     throw new MALInteractionException(new InternalException("Pattern not supported"));
             }
 
-            transactions.put(oTransId, handler);
+            transactions.put(oTransId, new Transaction(handler));
+        }
+    }
+
+    /**
+     * Starts the time limit of the provider's answer, once the message that
+     * initiates a transaction was sent.
+     *
+     * @param request The header of the message.
+     */
+    void awaitAnswer(final MALMessageHeader request) {
+        synchronized (transactions) {
+            final Transaction transaction = transactions.get(request.getTransactionId());
+            if (transaction != null) {
+                transaction.request = request;
+                startTimeLimit(transaction);
+            }
         }
     }
 
@@ -211,7 +257,9 @@ public class InteractionConsumerMap {
     }
 
     /**
-     * Handles a MAL stage.
+     * Handles a MAL stage. The messages of a transaction are handled one at a
+     * time, and independently of the other transactions, so that a listener can
+     * start another interaction and wait for it.
      *
      * @param msg The MAL message.
      * @throws MALInteractionException When the message could not be handled.
@@ -219,36 +267,49 @@ public class InteractionConsumerMap {
      */
     public void handleStage(final MALMessage msg) throws MALInteractionException, MALException {
         final Long id = msg.getHeader().getTransactionId();
-        IPConsumerHandler handler;
+        final Transaction transaction;
 
         synchronized (transactions) {
-            handler = transactions.get(id);
+            transaction = transactions.get(id);
+        }
 
-            if (handler == null) {
-                String txt = "The transaction handler could not be found for transactionId: "
-                        + id + "\nMessage header: " + msg.getHeader()
-                        + "\n This error usually happens because the messages "
-                        + "are being received out-of-order in the MAL layer. "
-                        + "The problem is typically in the transport layer "
-                        + "and usually is related with threading.";
+        if (transaction != null) {
+            final IPConsumerHandler handler = transaction.handler;
 
-                MALContextFactoryImpl.LOGGER.log(Level.WARNING, txt);
-                throw new MALException(txt);
-            }
-
-            handler.handleStage(msg);
-
-            // delete entry from trans map
-            if (handler.finished()) {
-                MALContextFactoryImpl.LOGGER.log(Level.FINE, "The transaction is "
-                        + "finished! Removing handler with transactionId: {0}", id);
-                transactions.remove(id);
+            synchronized (handler) {
+                if (!handler.finished()) {
+                    setHandling(transaction, true);
+                    try {
+                        handler.handleStage(msg);
+                    } finally {
+                        if (handler.finished()) {
+                            // delete entry from trans map
+                            MALContextFactoryImpl.LOGGER.log(Level.FINE, "The transaction is "
+                                    + "finished! Removing handler with transactionId: {0}", id);
+                            remove(id);
+                        }
+                        setHandling(transaction, false);
+                    }
+                    return;
+                }
             }
         }
+
+        String txt = "The transaction handler could not be found for transactionId: "
+                + id + "\nMessage header: " + msg.getHeader()
+                + "\n This error usually happens because the interaction has already "
+                + "ended, for example by the interaction timeout, or because the "
+                + "messages are being received out-of-order in the MAL layer. "
+                + "In the second case, the problem is typically in the transport "
+                + "layer and usually is related with threading.";
+
+        MALContextFactoryImpl.LOGGER.log(Level.WARNING, txt);
+        throw new MALException(txt);
     }
 
     /**
-     * Handles a MAL message error.
+     * Handles a MAL message error. The consumer is told about it from another
+     * thread.
      *
      * @param hdr MAL message header.
      * @param err MAL error exception
@@ -256,29 +317,120 @@ public class InteractionConsumerMap {
      */
     public void handleError(final MALMessageHeader hdr, final MOErrorException err, final Map qosMap) {
         final Long id = hdr.getTransactionId();
-        IPConsumerHandler handler = null;
+        // delete entry from trans map
+        final Transaction transaction = remove(id);
 
-        synchronized (transactions) {
-            if (transactions.containsKey(id)) {
-                handler = transactions.get(id);
-            } else {
-                MALContextFactoryImpl.LOGGER.log(Level.WARNING,
-                        "No key found in service maps to get listener! {0} {1}",
-                        new Object[]{id, hdr}
-                );
-            }
-
-            if (handler != null) {
-                // delete entry from trans map
-                MALContextFactoryImpl.LOGGER.log(Level.FINE,
-                        "Removing handler from service maps: {0}", id);
-                transactions.remove(id);
-            }
+        if (transaction == null) {
+            MALContextFactoryImpl.LOGGER.log(Level.WARNING,
+                    "No key found in service maps to get listener! {0} {1}",
+                    new Object[]{id, hdr}
+            );
+            return;
         }
 
-        if (handler != null) {
+        MALContextFactoryImpl.LOGGER.log(Level.FINE,
+                "Removing handler from service maps: {0}", id);
+        reportError(transaction, hdr, err, qosMap);
+    }
+
+    private void reportError(final Transaction transaction, final MALMessageHeader hdr,
+            final MOErrorException err, final Map qosMap) {
+        final IPConsumerHandler handler = transaction.handler;
+
+        ERROR_REPORTS.execute(() -> {
             synchronized (handler) {
-                handler.handleError(hdr, err, qosMap);
+                try {
+                    // The last message can have arrived in the meantime
+                    if (!handler.finished()) {
+                        handler.handleError(hdr, err, qosMap);
+                    }
+                } catch (RuntimeException ex) {
+                    MALContextFactoryImpl.LOGGER.log(Level.SEVERE,
+                            "MAL error handler threw an exception!", ex);
+                }
+            }
+        });
+    }
+
+    /**
+     * Removes a transaction and ends its time limit.
+     *
+     * @param id The transaction id.
+     * @return The transaction, or null if it is not known.
+     */
+    private Transaction remove(final Long id) {
+        synchronized (transactions) {
+            final Transaction transaction = transactions.remove(id);
+            if (transaction != null) {
+                transaction.endTimeLimit();
+            }
+            return transaction;
+        }
+    }
+
+    /**
+     * Sets if a message of the transaction is being handled. The time limit is
+     * for the provider, so it does not run while the consumer is busy.
+     */
+    private void setHandling(final Transaction transaction, final boolean isHandling) {
+        synchronized (transactions) {
+            transaction.isHandling = isHandling;
+            startTimeLimit(transaction);
+        }
+    }
+
+    /**
+     * Starts the time limit of the next message of a transaction, if one is
+     * awaited. Called with {@link #transactions} locked.
+     */
+    private void startTimeLimit(final Transaction transaction) {
+        transaction.endTimeLimit();
+        final MALMessageHeader request = transaction.request;
+
+        if (request != null && !transaction.isHandling
+                && transactions.get(request.getTransactionId()) == transaction) {
+            final int limit = transaction.limit;
+            transaction.timeLimit = interactionTimeout.start(() -> endByTimeout(transaction, limit));
+        }
+    }
+
+    private void endByTimeout(final Transaction transaction, final int limit) {
+        final MALMessageHeader request;
+
+        synchronized (transactions) {
+            if (transaction.limit != limit) {
+                return; // A message arrived at the last moment
+            }
+            request = transaction.request;
+            remove(request.getTransactionId());
+        }
+
+        reportError(transaction, request, interactionTimeout.createError(), null);
+    }
+
+    /**
+     * A transaction, and how long it waits for the next message.
+     */
+    private static final class Transaction {
+
+        private final IPConsumerHandler handler;
+        // Null until it was sent
+        private MALMessageHeader request;
+        private boolean isHandling;
+        // Null if none is running
+        private Future<?> timeLimit;
+        // Counts the time limits, to know the one that is running
+        private int limit;
+
+        Transaction(final IPConsumerHandler handler) {
+            this.handler = handler;
+        }
+
+        void endTimeLimit() {
+            limit++;
+            if (timeLimit != null) {
+                timeLimit.cancel(false);
+                timeLimit = null;
             }
         }
     }

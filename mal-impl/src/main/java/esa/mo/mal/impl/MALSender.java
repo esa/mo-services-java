@@ -591,6 +591,7 @@ public class MALSender {
         try {
             msg = securityManager.check(msg);
             endpoint.sendMessage(msg);
+            icmap.awaitAnswer(msg.getHeader());
             final MALMessage rtn = icmap.waitForResponse(transId);
 
             if (rtn == null) {
@@ -626,6 +627,7 @@ public class MALSender {
         try {
             msg = securityManager.check(msg);
             endpoint.sendMessage(msg);
+            icmap.awaitAnswer(msg.getHeader());
         } catch (IllegalArgumentException ex) {
             throw new MALException("IllegalArgumentException", ex);
         } catch (MALException ex) {

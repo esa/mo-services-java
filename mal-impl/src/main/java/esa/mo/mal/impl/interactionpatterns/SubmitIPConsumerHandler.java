@@ -122,11 +122,13 @@ public class SubmitIPConsumerHandler extends IPConsumerHandler {
     @Override
     public synchronized void handleError(final MALMessageHeader hdr,
             final MOErrorException error, final Map qosMap) {
+        receivedAck = true; // It will not come anymore
+
         if (isSynchronous) {
             responseHolder.signalError(error);
         } else {
             try {
-                responseHolder.getListener().submitErrorReceived(hdr, error, qosMap);
+                informListenerOfError(hdr, error, qosMap);
             } catch (MALException ex) {
                 // not a lot we can do with this at this stage apart from log it
                 MALContextFactoryImpl.LOGGER.log(Level.WARNING,
@@ -158,11 +160,24 @@ public class SubmitIPConsumerHandler extends IPConsumerHandler {
      */
     protected void informListener(final MALMessage msg) throws MALException {
         if (msg.getHeader().getIsErrorMessage()) {
-            responseHolder.getListener().submitErrorReceived(msg.getHeader(),
+            informListenerOfError(msg.getHeader(),
                     new ResolvedErrorBody(msg.getHeader(), (MALErrorBody) msg.getBody()), msg.getQoSProperties());
         } else {
             responseHolder.getListener().submitAckReceived(msg.getHeader(),
                     msg.getQoSProperties());
         }
+    }
+
+    /**
+     * Informs the listener about an error, with the callback of its pattern.
+     *
+     * @param hdr The MAL message header.
+     * @param error The error.
+     * @param qosMap The QoS properties.
+     * @throws MALException on error.
+     */
+    protected void informListenerOfError(final MALMessageHeader hdr,
+            final MALErrorBody error, final Map qosMap) throws MALException {
+        responseHolder.getListener().submitErrorReceived(hdr, error, qosMap);
     }
 }

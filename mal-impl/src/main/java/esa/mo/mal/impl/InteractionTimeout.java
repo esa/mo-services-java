@@ -20,39 +20,37 @@
  */
 package esa.mo.mal.impl;
 
-import esa.mo.mal.impl.interactionpatterns.IPConsumerHandler;
-import java.util.AbstractMap.SimpleEntry;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.DeliveryTimedoutException;
 import org.ccsds.moims.mo.mal.MOErrorException;
 
 /**
- * The InteractionTimeout class is responsible for maintaining a queue of
- * transactions and checking if they have timed out.
+ * The time limit of the interactions: how long a consumer waits for the next
+ * message of its provider. An interaction can take longer, as long as the
+ * provider goes on sending. The limit is set with the system property
+ * {@value #PROP_INTERACTION_TIMEOUT}, which is read when the first interaction
+ * starts. There is no limit by default.
  */
 public class InteractionTimeout {
 
-    // The property key to set the MAL Interaction Timeout
-    private final static String PROP_INTERACTION_TIMEOUT
-            = "org.ccsds.moims.mo.mal.interaction.timeout";
-
     /**
-     * The queue that holds a set of entries with the time when interaction was
-     * started and the respective operation handler.
+     * The property key to set the MAL Interaction Timeout, in milliseconds.
      */
-    private final LinkedBlockingQueue<SimpleEntry<Long, IPConsumerHandler>> queue
-            = new LinkedBlockingQueue<>();
+    public final static String PROP_INTERACTION_TIMEOUT
+            = "org.ccsds.moims.mo.mal.interaction.timeout";
 
     // Defines if this object has been initialized
     private boolean initialized = false;
 
-    // Defines if the MAL Interaction Timeout is enabled
-    private boolean enabled = false;
-
-    // The timeout in milliseconds
+    // The timeout in milliseconds, zero if it is not enabled
     private long timeout = 0;
+
+    // Null until the first time limit
+    private ScheduledThreadPoolExecutor timer;
 
     /**
      * Constructor.
@@ -64,30 +62,28 @@ public class InteractionTimeout {
                 Level.FINE, "New InteractionTimeout()");
     }
 
+    /**
+     * Constructor of a time limit that does not depend on the property.
+     *
+     * @param timeout The timeout in milliseconds.
+     */
+    InteractionTimeout(final long timeout) {
+        this.timeout = timeout;
+        this.initialized = true;
+    }
+
     private void initialize() {
-        if (!initialized) {
-            final String prop = System.getProperty(PROP_INTERACTION_TIMEOUT, null);
+        final String prop = System.getProperty(PROP_INTERACTION_TIMEOUT, null);
 
-            if (prop != null) {
-                try {
-                    timeout = Long.valueOf(prop);
-                    // 
-                    if (timeout > 0) {
-                        enabled = true;
-                    }
-
-                    if (enabled) {
-                        Thread t1 = createTimeoutCheckingThread();
-                        t1.setName("MAL_Interaction_Timeout_Thread");
-                        t1.start();
-                    }
-                } catch (NumberFormatException ex) {
-                    Logger.getLogger(InteractionTimeout.class.getName()).log(
-                            Level.SEVERE,
-                            "The MAL timeout property value must be a number. "
-                            + "Please provide it with the key: "
-                            + PROP_INTERACTION_TIMEOUT, ex);
-                }
+        if (prop != null) {
+            try {
+                timeout = Math.max(0, Long.parseLong(prop));
+            } catch (NumberFormatException ex) {
+                Logger.getLogger(InteractionTimeout.class.getName()).log(
+                        Level.SEVERE,
+                        "The MAL timeout property value must be a number. "
+                        + "Please provide it with the key: "
+                        + PROP_INTERACTION_TIMEOUT, ex);
             }
         }
 
@@ -95,68 +91,43 @@ public class InteractionTimeout {
     }
 
     /**
-     * Inserts a consumer handler into the message queue.
+     * Starts the time limit of a message.
      *
-     * @param handler The IP consumer handler.
+     * @param onTimeout What to do when the time is over. It must not wait, as
+     * all the time limits share a thread.
+     * @return The time limit, to be cancelled when the message arrives, or null
+     * if there is none.
      */
-    public synchronized void insertInQueue(IPConsumerHandler handler) {
+    synchronized Future<?> start(final Runnable onTimeout) {
         if (!initialized) {
-            Logger.getLogger(InteractionTimeout.class.getName()).log(
-                    Level.FINE, "Initializing Interaction Timeout Thread...");
             initialize();
         }
 
-        if (enabled) {
-            queue.add(new SimpleEntry<>(System.currentTimeMillis(), handler));
+        if (timeout == 0) {
+            return null;
         }
+
+        if (timer == null) {
+            timer = new ScheduledThreadPoolExecutor(1, task -> {
+                final Thread thread = new Thread(task, "MAL_Interaction_Timeout_Thread");
+                thread.setDaemon(true);
+                return thread;
+            });
+            timer.setRemoveOnCancelPolicy(true);
+        }
+
+        return timer.schedule(onTimeout, timeout, TimeUnit.MILLISECONDS);
     }
 
-    private Thread createTimeoutCheckingThread() {
-        return new Thread(() -> {
-            while (true) {
-                try {
-                    SimpleEntry<Long, IPConsumerHandler> entry = queue.take();
-                    long timeoutAt = entry.getKey() + timeout;
-                    long sleepFor = timeoutAt - System.currentTimeMillis();
-
-                    // If the timeout was not reached yet
-                    // then we sleep until we reach it
-                    if (sleepFor > 0) {
-                        try {
-                            Thread.sleep(sleepFor);
-                        } catch (InterruptedException ex) {
-                            Logger.getLogger(InteractionTimeout.class.getName()).log(
-                                    Level.SEVERE, "Something went wrong...", ex);
-                        }
-                    }
-
-                    IPConsumerHandler handler = entry.getValue();
-
-                    // Is the interaction still pending?
-                    if (!handler.finished()) {
-                        // Then we must trigger an Exception!
-                        Logger.getLogger(InteractionTimeout.class.getName()).log(
-                                Level.FINE, "Timeout triggered!");
-
-                        String msg = "The interaction timeout in the MAL "
-                                + "was triggered! The timeout is currently "
-                                + "set to: " + timeout + " ms";
-
-                        try {
-                            MOErrorException error = new DeliveryTimedoutException(msg);
-                            handler.handleError(null, error, null);
-                        } catch (Exception ex) {
-                            // Do not allow to kill the thread
-                            Logger.getLogger(InteractionTimeout.class.getName()).log(
-                                    Level.SEVERE, "MAL error handler threw an exception!", ex);
-                        }
-                    }
-                } catch (InterruptedException ex) {
-                    Logger.getLogger(InteractionTimeout.class.getName()).log(
-                            Level.SEVERE, "Something went wrong...", ex);
-                }
-            }
-        });
+    /**
+     * Creates the error of an interaction whose provider did not answer in
+     * time.
+     *
+     * @return The error.
+     */
+    synchronized MOErrorException createError() {
+        return new DeliveryTimedoutException("The interaction timeout in the MAL "
+                + "was triggered! The timeout is currently "
+                + "set to: " + timeout + " ms");
     }
-
 }

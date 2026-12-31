@@ -121,7 +121,10 @@ public final class ProgressIPConsumerHandler extends IPConsumerHandler {
     @Override
     public synchronized void handleError(final MALMessageHeader hdr,
             final MOErrorException error, final Map qosMap) {
-        if (isSynchronous) {
+        finished = true;
+
+        // A synchronous call has already returned with the acknowledgement
+        if (isSynchronous && !receivedAck) {
             responseHolder.signalError(error);
         } else {
             try {

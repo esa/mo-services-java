@@ -21,6 +21,7 @@
 package esa.mo.mal.impl.interactionpatterns;
 
 import esa.mo.mal.impl.ResolvedErrorBody;
+import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALPubSubOperation;
 import org.ccsds.moims.mo.mal.structures.InteractionType;
@@ -71,7 +72,7 @@ public final class PubSubIPConsumerHandler extends SubmitIPConsumerHandler {
         MALMessageHeader header = msg.getHeader();
 
         if (header.getIsErrorMessage()) {
-            responseHolder.getListener().registerErrorReceived(
+            informListenerOfError(
                     header, new ResolvedErrorBody(msg.getHeader(), (MALErrorBody) msg.getBody()), msg.getQoSProperties());
         } else if ((header.getInteractionStage().getValue() == MALPubSubOperation._PUBLISH_REGISTER_ACK_STAGE)
                 || (header.getInteractionStage().getValue() == MALPubSubOperation._REGISTER_ACK_STAGE)) {
@@ -79,5 +80,11 @@ public final class PubSubIPConsumerHandler extends SubmitIPConsumerHandler {
         } else {
             responseHolder.getListener().deregisterAckReceived(header, msg.getQoSProperties());
         }
+    }
+
+    @Override
+    protected void informListenerOfError(final MALMessageHeader hdr,
+            final MALErrorBody error, final Map qosMap) throws MALException {
+        responseHolder.getListener().registerErrorReceived(hdr, error, qosMap);
     }
 }

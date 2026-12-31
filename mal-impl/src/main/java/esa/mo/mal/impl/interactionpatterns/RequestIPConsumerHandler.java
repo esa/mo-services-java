@@ -21,11 +21,13 @@
 package esa.mo.mal.impl.interactionpatterns;
 
 import esa.mo.mal.impl.ResolvedErrorBody;
+import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALRequestOperation;
 import org.ccsds.moims.mo.mal.structures.InteractionType;
 import org.ccsds.moims.mo.mal.transport.MALErrorBody;
 import org.ccsds.moims.mo.mal.transport.MALMessage;
+import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
 /**
  * Handles the state machine for a consumer for an REQUEST operation.
@@ -61,11 +63,17 @@ public final class RequestIPConsumerHandler extends SubmitIPConsumerHandler {
     @Override
     protected void informListener(final MALMessage msg) throws MALException {
         if (msg.getHeader().getIsErrorMessage()) {
-            responseHolder.getListener().requestErrorReceived(
+            informListenerOfError(
                     msg.getHeader(), new ResolvedErrorBody(msg.getHeader(), (MALErrorBody) msg.getBody()), msg.getQoSProperties());
         } else {
             responseHolder.getListener().requestResponseReceived(
                     msg.getHeader(), msg.getBody(), msg.getQoSProperties());
         }
+    }
+
+    @Override
+    protected void informListenerOfError(final MALMessageHeader hdr,
+            final MALErrorBody error, final Map qosMap) throws MALException {
+        responseHolder.getListener().requestErrorReceived(hdr, error, qosMap);
     }
 }
