@@ -34,7 +34,6 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLContext;
 
 /**
  * An implementation of the AbstractPostClient interface based on
@@ -55,8 +54,8 @@ public class JdkClient implements IPostClient {
                 remoteUrl = remoteUrl.replaceAll("http://", "https://");
                 URL url = new URI(remoteUrl).toURL();
                 HttpsURLConnection httpsConnection = (HttpsURLConnection) url.openConnection();
-                SSLContext sslContext = SSLHelper.createSSLContext(keystoreFilename, keystorePassword);
-                httpsConnection.setSSLSocketFactory(sslContext.getSocketFactory());
+                httpsConnection.setSSLSocketFactory(
+                        SSLHelper.getSocketFactory(keystoreFilename, keystorePassword));
                 connection = httpsConnection;
             } else {
                 remoteUrl = remoteUrl.replaceAll("https://", "http://");

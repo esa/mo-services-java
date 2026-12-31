@@ -28,8 +28,13 @@ import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.CertificateException;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManagerFactory;
 
 /**
@@ -52,6 +57,8 @@ public class SSLHelper {
     private static final String KEY_MANAGER_ALG = "SunX509";
     private static final String TRUST_MANAGER_ALG = "PKIX";
     private static final String SSL_PROTOCOL = "TLS";
+    /** By the filename and the password of their keystore. */
+    private static final Map<List<String>, SSLSocketFactory> SOCKET_FACTORIES = new HashMap<>();
 
     /**
      * Factory method for the creation of the SSLContext according to the
@@ -93,6 +100,29 @@ public class SSLHelper {
             throw new HttpApiImplException("SSLHelper: UnrecoverableKeyException at createSSLContext()", ex);
         } catch (KeyManagementException ex) {
             throw new HttpApiImplException("SSLHelper: KeyManagementException at createSSLContext()", ex);
+        }
+    }
+
+    /**
+     * Returns the socket factory for the HTTPS connections of a client. Java
+     * uses a connection again only with the same factory, so there is one for
+     * each keystore. The keystore is read only once.
+     *
+     * @param keystoreFilename the Java KeyStore filename
+     * @param keystorePassword the Java KeyStore password
+     * @return the socket factory of the keystore
+     * @throws HttpApiImplException in case the keystore cannot be read
+     */
+    public static SSLSocketFactory getSocketFactory(String keystoreFilename, String keystorePassword)
+            throws HttpApiImplException {
+        List<String> keystore = Arrays.asList(keystoreFilename, keystorePassword);
+        synchronized (SOCKET_FACTORIES) {
+            SSLSocketFactory factory = SOCKET_FACTORIES.get(keystore);
+            if (factory == null) {
+                factory = createSSLContext(keystoreFilename, keystorePassword).getSocketFactory();
+                SOCKET_FACTORIES.put(keystore, factory);
+            }
+            return factory;
         }
     }
 }

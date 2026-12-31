@@ -36,6 +36,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.ccsds.moims.mo.mal.MALException;
@@ -78,6 +79,7 @@ public class HTTPSTest {
     /** Limits the TLS versions of all the HttpsURLConnections of the JVM. */
     private static final String PROTOCOLS_PROPERTY = "https.protocols";
     private static final String PASSWORD = "changeit";
+    private static final String[] MODES = {"RequestResponse", "NoResponse", "NoEncoding"};
     private static final Class<?>[] SERVERS = {JdkServer.class, JettyServer.class};
     private static final Class<?>[] CLIENTS = {JdkClient.class, JettyClient.class};
 
@@ -104,14 +106,15 @@ public class HTTPSTest {
 
     @Test(timeout = 60000)
     public void requestsAreAnswered() throws Exception {
-        for (final String mode : new String[]{"RequestResponse", "NoResponse", "NoEncoding"}) {
+        for (final String mode : MODES) {
             for (final Class<?> server : SERVERS) {
                 for (final Class<?> client : CLIENTS) {
                     final String label = mode + ", " + server.getSimpleName() + ", "
                             + client.getSimpleName();
                     final MALEndpoint provider = startProvider(mode, server, client, keystore);
                     final BlockingQueue<MALMessage> replies = new LinkedBlockingQueue<>();
-                    final MALEndpoint consumer = startConsumer(mode, server, client, replies);
+                    final MALEndpoint consumer = startConsumer(mode, server, client, keystore,
+                            replies);
                     try {
                         request(consumer, provider);
                     } catch (MALTransmitErrorException ex) {
@@ -136,7 +139,7 @@ public class HTTPSTest {
             final MALEndpoint provider = startProvider("RequestResponse", JdkServer.class,
                     client, unknownKeystore);
             final MALEndpoint consumer = startConsumer("RequestResponse", JdkServer.class,
-                    client, new LinkedBlockingQueue<>());
+                    client, keystore, new LinkedBlockingQueue<>());
             try {
                 request(consumer, provider);
                 fail(client.getSimpleName());
@@ -158,25 +161,75 @@ public class HTTPSTest {
     }
 
     /**
-     * Each message has a client of its own, which reads the keystore. Requests
-     * fail when too many files are open.
+     * Each server and each client of Jetty reads the keystore.
      */
     @Test(timeout = 60000)
     public void theKeystoreIsClosedAfterReading() throws Exception {
+        final long opened = openedFiles(100,
+                () -> SSLHelper.createSSLContext(keystore, PASSWORD));
+        assertTrue(opened + " more files are open", opened < 20);
+    }
+
+    /**
+     * Java keeps a connection open after a response without a body, to use it for
+     * the next request.
+     */
+    @Test(timeout = 60000)
+    public void aRequestLeavesNoConnectionOpen() throws Exception {
+        for (final String mode : MODES) {
+            final MALEndpoint provider = startProvider(mode, JdkServer.class, JdkClient.class,
+                    keystore);
+            final BlockingQueue<MALMessage> replies = new LinkedBlockingQueue<>();
+            final MALEndpoint consumer = startConsumer(mode, JdkServer.class, JdkClient.class,
+                    keystore, replies);
+            final long opened = openedFiles(30, () -> {
+                request(consumer, provider);
+                assertNotNull(mode, replies.poll(10, TimeUnit.SECONDS));
+                return null;
+            });
+            assertTrue(mode + ": " + opened + " more files are open", opened < 20);
+            closeTransports();
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void aConnectionIsNotUsedWithAnotherKeystore() throws Exception {
+        final MALEndpoint provider = startProvider("NoResponse", JdkServer.class,
+                JdkClient.class, keystore);
+        final BlockingQueue<MALMessage> replies = new LinkedBlockingQueue<>();
+        request(startConsumer("NoResponse", JdkServer.class, JdkClient.class, keystore,
+                replies), provider);
+        assertNotNull(replies.poll(10, TimeUnit.SECONDS));
+
+        // The connection is still open, but this consumer does not know the provider
+        final MALEndpoint other = startConsumer("NoResponse", JdkServer.class, JdkClient.class,
+                unknownKeystore, replies);
+        try {
+            request(other, provider);
+            fail("The request is sent");
+        } catch (MALTransmitErrorException ex) {
+            assertEquals(MALHelper.DELIVERY_FAILED_ERROR_NUMBER,
+                    ex.getStandardError().getErrorNumber());
+        }
+    }
+
+    /**
+     * @return How far the number of open files, which includes the connections,
+     * rises while an action is repeated. When too many are open, requests fail.
+     */
+    private static long openedFiles(final int times, final Callable<?> action) throws Exception {
         final OperatingSystemMXBean system = ManagementFactory.getOperatingSystemMXBean();
         assumeTrue(system instanceof UnixOperatingSystemMXBean);
-        final UnixOperatingSystemMXBean unix = (UnixOperatingSystemMXBean) system;
-        SSLHelper.createSSLContext(keystore, PASSWORD);
-        long lowest = unix.getOpenFileDescriptorCount();
+        long lowest = Long.MAX_VALUE;
         long opened = 0;
-        for (int i = 0; i < 100; i++) {
-            SSLHelper.createSSLContext(keystore, PASSWORD);
-            // The garbage collector closes the files at some point
-            final long open = unix.getOpenFileDescriptorCount();
+        for (int i = 0; i < times; i++) {
+            action.call();
+            // The garbage collector closes forgotten files at some point
+            final long open = ((UnixOperatingSystemMXBean) system).getOpenFileDescriptorCount();
             lowest = Math.min(lowest, open);
             opened = Math.max(opened, open - lowest);
         }
-        assertTrue(opened + " more files are open", opened < 20);
+        return opened;
     }
 
     private MALEndpoint startProvider(final String mode, final Class<?> server,
@@ -207,8 +260,9 @@ public class HTTPSTest {
     }
 
     private MALEndpoint startConsumer(final String mode, final Class<?> server,
-            final Class<?> client, final BlockingQueue<MALMessage> replies) throws Exception {
-        final MALEndpoint consumer = start(mode, server, client, keystore)
+            final Class<?> client, final String consumerKeystore,
+            final BlockingQueue<MALMessage> replies) throws Exception {
+        final MALEndpoint consumer = start(mode, server, client, consumerKeystore)
                 .createEndpoint("consumer", null, null);
         consumer.setMessageListener(new Listener() {
             @Override
