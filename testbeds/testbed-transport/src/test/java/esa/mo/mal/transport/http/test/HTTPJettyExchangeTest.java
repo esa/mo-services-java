@@ -43,6 +43,8 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
@@ -299,6 +301,47 @@ public class HTTPJettyExchangeTest {
         }
     }
 
+    /**
+     * A provider can refuse a request before it has read all of it, because it is
+     * too long for example. The client does not wait until the rest is sent.
+     */
+    @Test(timeout = 60000)
+    public void aRequestCanBeRefusedBeforeItsEnd() throws Exception {
+        final Semaphore end = new Semaphore(0);
+        try (ServerSocket provider = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            final JettyClient client = send(new byte[20000000], provider, out -> {
+                out.write("HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n"
+                        .getBytes(StandardCharsets.US_ASCII));
+                // Does not read the rest of the request
+                end.acquireUninterruptibly();
+            });
+            assertEquals(413, client.getStatusCode());
+            client.shutDown();
+        } finally {
+            end.release();
+        }
+    }
+
+    /**
+     * Each request that waits for its reply has a client of its own, so a client
+     * must not have many threads.
+     */
+    @Test(timeout = 60000)
+    public void aRequestThatWaitsHasFewThreads() throws Exception {
+        final Set<Thread> before = Thread.getAllStackTraces().keySet();
+        final Semaphore end = new Semaphore(0);
+        try (ServerSocket provider = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            final JettyClient client = send(new byte[]{1}, provider, out -> end.acquireUninterruptibly());
+            final long threads = Thread.getAllStackTraces().keySet().stream()
+                    .filter(thread -> !before.contains(thread))
+                    .filter(thread -> thread.getName().startsWith("HttpClient@")).count();
+            client.shutDown();
+            assertTrue("The client has " + threads + " threads", threads > 0 && threads <= 4);
+        } finally {
+            end.release();
+        }
+    }
+
     /** Writes the reply of a provider. */
     private interface Reply {
 
@@ -308,19 +351,26 @@ public class HTTPJettyExchangeTest {
     /** Sends a request to a provider, and returns the body of its reply. */
     private static byte[] request(final int maximum, final Reply reply) throws Exception {
         try (ServerSocket provider = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-            new Thread(() -> answer(provider, reply), "replying").start();
-            final JettyClient client = new JettyClient();
+            final JettyClient client = send(new byte[]{1}, provider, reply);
             client.setMaxResponseBytes(maximum);
-            client.initAndConnectClient("http://127.0.0.1:" + provider.getLocalPort() + "/", false,
-                    null, null);
             try {
-                client.writeFullRequestBody(new byte[]{1});
-                client.sendRequest();
                 return client.readFullResponseBody();
             } finally {
                 client.shutDown();
             }
         }
+    }
+
+    /** Sends a request to a provider, and returns the client that gets the reply. */
+    private static JettyClient send(final byte[] request, final ServerSocket provider,
+            final Reply reply) throws HttpApiImplException {
+        new Thread(() -> answer(provider, reply), "replying").start();
+        final JettyClient client = new JettyClient();
+        client.initAndConnectClient("http://127.0.0.1:" + provider.getLocalPort() + "/", false,
+                null, null);
+        client.writeFullRequestBody(request);
+        client.sendRequest();
+        return client;
     }
 
     private static void answer(final ServerSocket provider, final Reply reply) {

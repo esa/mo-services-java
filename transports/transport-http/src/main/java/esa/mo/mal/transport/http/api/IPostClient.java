@@ -98,7 +98,9 @@ public interface IPostClient {
 
     /**
      * Performs all required operations needed to send the HTTP request, e.g.
-     * flush buffers, executing request builders.
+     * flush buffers, executing request builders. It does not wait for the
+     * response, because the next message to the same provider is only sent after
+     * it returns.
      *
      * @throws HttpApiImplException in case an error occurs when sending the
      * request
@@ -107,7 +109,8 @@ public interface IPostClient {
 
     /**
      * Gets the HTTP status-code for the response message, e.g. "200 OK", "202
-     * Accepted" or "204 No Content".
+     * Accepted" or "204 No Content". It waits for the response, whose header
+     * fields can only be read afterwards.
      *
      * @return the 3-digit integer code describing the status
      * @throws HttpApiImplException in case an error occurs when reading the

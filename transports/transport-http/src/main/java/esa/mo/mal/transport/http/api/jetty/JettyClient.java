@@ -28,6 +28,7 @@ import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.SSLHelper;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -38,6 +39,7 @@ import org.eclipse.jetty.client.InputStreamResponseListener;
 import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.client.Response;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
+import org.eclipse.jetty.util.thread.QueuedThreadPool;
 
 /**
  * An implementation of the AbstractPostClient interface based on
@@ -68,6 +70,11 @@ public class JettyClient implements IPostClient {
                 remoteUrl = remoteUrl.replaceAll("https://", "http://");
                 client = new HttpClient();
             }
+            // Each request that waits for its response has a client of its own, which
+            // starts with one thread instead of 8
+            QueuedThreadPool threads = new QueuedThreadPool(200, 1);
+            threads.setName("HttpClient@" + Integer.toHexString(client.hashCode()));
+            client.setExecutor(threads);
             client.setConnectTimeout(CONNECT_TIMEOUT);
             // No limit: a reply can come at any time after its request
             client.setIdleTimeout(0);
@@ -117,17 +124,34 @@ public class JettyClient implements IPostClient {
 
     @Override
     public void sendRequest() throws HttpApiImplException {
-        // request.send() would accept a response of at most 2 MiB
+        // Does not wait for the response, unlike request.send(): the next message
+        // to the same provider is only sent after this one
+        final CompletableFuture<Void> sent = new CompletableFuture<>();
         listener = new InputStreamResponseListener();
-        request.send(listener);
+        request.onRequestSuccess(all -> sent.complete(null))
+                .onRequestFailure((all, failure) -> sent.completeExceptionally(failure))
+                // The provider can refuse a request before it has read all of it
+                .onResponseHeaders(early -> sent.complete(null))
+                .send(listener);
+        try {
+            sent.get();
+        } catch (InterruptedException ex) {
+            throw new HttpApiImplException("JettyClient: InterruptedException at sendRequest()", ex);
+        } catch (ExecutionException ex) {
+            throw new HttpApiImplException("JettyClient: ExecutionException at sendRequest()", ex);
+        }
+    }
+
+    /** Waits until the response begins, however long it takes. */
+    private void awaitResponse() throws HttpApiImplException {
         try {
             response = listener.get(Long.MAX_VALUE, TimeUnit.NANOSECONDS);
         } catch (InterruptedException ex) {
-            throw new HttpApiImplException("JettyClient: InterruptedException at sendRequest()", ex);
+            throw new HttpApiImplException("JettyClient: InterruptedException at awaitResponse()", ex);
         } catch (TimeoutException ex) {
-            throw new HttpApiImplException("JettyClient: TimeoutException at sendRequest()", ex);
+            throw new HttpApiImplException("JettyClient: TimeoutException at awaitResponse()", ex);
         } catch (ExecutionException ex) {
-            throw new HttpApiImplException("JettyClient: ExecutionException at sendRequest()", ex);
+            throw new HttpApiImplException("JettyClient: ExecutionException at awaitResponse()", ex);
         }
     }
 
@@ -137,6 +161,7 @@ public class JettyClient implements IPostClient {
 
     @Override
     public int getStatusCode() throws HttpApiImplException {
+        awaitResponse();
         return response.getStatus();
     }
 
@@ -152,6 +177,7 @@ public class JettyClient implements IPostClient {
 
     @Override
     public byte[] readFullResponseBody() throws HttpApiImplException {
+        awaitResponse();
         if (contentLength() > maxResponseBytes) {
             throw new BodyTooLargeException("Refused a message of " + contentLength()
                     + " bytes: the maximum is " + maxResponseBytes);

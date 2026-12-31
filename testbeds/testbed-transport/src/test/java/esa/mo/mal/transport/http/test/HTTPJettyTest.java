@@ -23,8 +23,10 @@ package esa.mo.mal.transport.http.test;
 import esa.mo.mal.impl.transport.ChainTransport;
 import esa.mo.mal.transport.http.HTTPBinding;
 import java.net.ServerSocket;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -117,53 +119,60 @@ public class HTTPJettyTest {
 
     @Test(timeout = 60000)
     public void requestsAreAnsweredOverJettyOnTheOpenResponse() throws Exception {
-        requestsAreAnswered(JETTY, JETTY, "RequestResponse");
+        requestsAreAnswered(JETTY, JETTY, "RequestResponse", 1);
+    }
+
+    /**
+     * While a provider works on an operation, the consumer can send it the next
+     * requests. The timeout of the transport is only for sending them.
+     */
+    @Test(timeout = 60000)
+    public void aRequestDoesNotWaitForTheReplyToAnotherOne() throws Exception {
+        requestsAreAnswered(JDK, JDK, "RequestResponse", COUNT);
+        requestsAreAnswered(JETTY, JETTY, "RequestResponse", COUNT);
     }
 
     @Test(timeout = 60000)
     public void requestsAreAnsweredOverJettyByARequest() throws Exception {
-        requestsAreAnswered(JETTY, JETTY, "NoResponse");
+        requestsAreAnswered(JETTY, JETTY, "NoResponse", 1);
     }
 
     @Test(timeout = 60000)
     public void aJettyProviderAnswersADefaultConsumer() throws Exception {
-        requestsAreAnswered(JETTY, JDK, "RequestResponse");
-        requestsAreAnswered(JETTY, JDK, "NoResponse");
+        requestsAreAnswered(JETTY, JDK, "RequestResponse", 1);
+        requestsAreAnswered(JETTY, JDK, "NoResponse", 1);
     }
 
     @Test(timeout = 60000)
     public void aDefaultProviderAnswersAJettyConsumer() throws Exception {
-        requestsAreAnswered(JDK, JETTY, "RequestResponse");
-        requestsAreAnswered(JDK, JETTY, "NoResponse");
+        requestsAreAnswered(JDK, JETTY, "RequestResponse", 1);
+        requestsAreAnswered(JDK, JETTY, "NoResponse", 1);
     }
 
     /**
      * Sends requests from a consumer to a provider that answers each with its
      * name, and checks that every reply reaches the consumer with the
      * provider's URI as its source.
+     *
+     * @param together The requests that the provider receives before it answers
+     * them.
      */
     private static void requestsAreAnswered(final String providerImpl, final String consumerImpl,
-            final String mode) throws Exception {
+            final String mode, final int together) throws Exception {
         final ChainTransport provider = transport(providerImpl, mode);
         final ChainTransport consumer = transport(consumerImpl, mode);
         try {
             final MALEndpoint providerEndpoint = provider.createEndpoint("provider", null, null);
             providerEndpoint.setMessageListener(new Listener() {
+                private final List<MALMessage> requests = new ArrayList<>();
+
                 @Override
-                public void onMessage(final MALEndpoint endpoint, final MALMessage message) {
-                    final MALMessageHeader header = message.getHeader();
-                    try {
-                        final String name = ((Identifier) message.getBody()
-                                .getBodyElement(0, null)).getValue();
-                        endpoint.sendMessage(endpoint.createMessage(new Blob(new byte[0]),
-                                header.getFromURI(), Time.now(), InteractionType.REQUEST,
-                                MALRequestOperation.REQUEST_RESPONSE_STAGE,
-                                header.getTransactionId(), header.getServiceArea(),
-                                header.getService(), header.getOperation(),
-                                header.getAreaVersion(), false, new NamedValueList(), null,
-                                new Identifier("reply-" + name)));
-                    } catch (MALException | MALTransmitErrorException ex) {
-                        throw new IllegalStateException(ex);
+                public synchronized void onMessage(final MALEndpoint endpoint,
+                        final MALMessage message) {
+                    requests.add(message);
+                    if (requests.size() == together) {
+                        requests.forEach(request -> answer(endpoint, request));
+                        requests.clear();
                     }
                 }
             });
@@ -206,11 +215,29 @@ public class HTTPJettyTest {
         }
     }
 
+    private static void answer(final MALEndpoint endpoint, final MALMessage request) {
+        final MALMessageHeader header = request.getHeader();
+        try {
+            final String name = ((Identifier) request.getBody().getBodyElement(0, null)).getValue();
+            endpoint.sendMessage(endpoint.createMessage(new Blob(new byte[0]),
+                    header.getFromURI(), Time.now(), InteractionType.REQUEST,
+                    MALRequestOperation.REQUEST_RESPONSE_STAGE, header.getTransactionId(),
+                    header.getServiceArea(), header.getService(), header.getOperation(),
+                    header.getAreaVersion(), false, new NamedValueList(), null,
+                    new Identifier("reply-" + name)));
+        } catch (MALException ex) {
+            throw new IllegalStateException(ex);
+        } catch (MALTransmitErrorException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
     private static ChainTransport transport(final String impl, final String mode) throws Exception {
         final Map<String, String> properties = new HashMap<String, String>();
         properties.put(PREFIX + "host", "127.0.0.1");
         properties.put(PREFIX + "port", Integer.toString(freePort()));
         properties.put(PREFIX + "bindingmode", mode);
+        properties.put(PREFIX + "timeout", "10");
         if (JETTY.equals(impl)) {
             properties.put(PREFIX + "serverimpl", "esa.mo.mal.transport.http.api.jetty.JettyServer");
             properties.put(PREFIX + "clientimpl", "esa.mo.mal.transport.http.api.jetty.JettyClient");
