@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.transport.http.receiving;
 
+import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.transport.http.HTTPBinding;
 import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IPostClient;
@@ -35,6 +36,8 @@ import java.text.SimpleDateFormat;
 import java.util.logging.Level;
 import java.util.TimeZone;
 import javax.mail.internet.MimeUtility;
+import org.ccsds.moims.mo.mal.MALException;
+import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.structures.Blob;
 import org.ccsds.moims.mo.mal.structures.Identifier;
 import org.ccsds.moims.mo.mal.structures.InteractionType;
@@ -51,43 +54,26 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
  */
 public class HTTPClientProcessResponse extends HTTPClientShutDown {
 
-    protected final HTTPBinding transport;
-
     /**
      * Constructor.
      *
      * @param client the AbstractPostClient
-     * @param uriTo the destination of the message sent
+     * @param sent the header of the message sent
      * @param transport The parent HTTP transport.
      */
-    public HTTPClientProcessResponse(IPostClient client, Identifier uriTo, HTTPBinding transport) {
-        super(client, uriTo);
-        this.transport = transport;
+    public HTTPClientProcessResponse(IPostClient client, MALMessageHeader sent, HTTPBinding transport) {
+        super(client, sent, transport);
     }
 
     @Override
-    public void run() {
-        try {
-            processHttpResponse(client);
-            client.shutDown();
-        } catch (HttpApiImplException ex) {
-            RLOGGER.log(Level.SEVERE, ex.getMessage(), ex);
-            throw new RuntimeException("HTTPClientShutDown: HttpApiImplException at run()", ex);
-        } catch (Throwable ex) {
-            RLOGGER.log(Level.SEVERE, ex.getMessage(), ex);
-            throw ex;
-        }
-    }
-
-    /**
-     * Processes the HTTP response after submitting the request
-     *
-     * @param client the AbstractPostClient
-     * @throws HttpApiImplException in case an error occurs when trying to read
-     * the response from the HTTP client
-     */
     protected void processHttpResponse(IPostClient client) throws HttpApiImplException {
         int statusCode = client.getStatusCode(); // should always be "200 OK", except for INVOKE_ACK ("202 Accepted")
+
+        if (statusCode == 204 || client.getResponseHeader("X-MAL-Transaction-Id").isEmpty()) {
+            // Not from a MAL provider, but from an HTTP proxy for example
+            failWithStatus(statusCode);
+            return;
+        }
 
         Identifier uriTo = getUriTo(client);
 
@@ -107,8 +93,15 @@ public class HTTPClientProcessResponse extends HTTPClientShutDown {
             return;
         }
 
-        HTTPMessageReceiver receiver = new HTTPMessageReceiver(transport, malMessageHeader, statusCode, bodyEncodingId);
-        receiver.receive(responseData);
+        final TransportMessage reply;
+        try {
+            reply = transport.decodeMessage(new HTTPHeaderAndBody(malMessageHeader,
+                    responseData, statusCode, bodyEncodingId));
+        } catch (MALException ex) {
+            transport.exchangeFailed(sent, MALHelper.BAD_ENCODING_ERROR_NUMBER, ex.getMessage());
+            return;
+        }
+        transport.receiveMessage(reply);
     }
 
     /**

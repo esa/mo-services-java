@@ -20,44 +20,88 @@
  */
 package esa.mo.mal.transport.http.receiving;
 
+import esa.mo.mal.transport.http.HTTPBinding;
 import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IPostClient;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
+import esa.mo.mal.transport.http.util.StatusCodeHelper;
 import java.util.logging.Level;
-import org.ccsds.moims.mo.mal.structures.Identifier;
+import org.ccsds.moims.mo.mal.MALHelper;
+import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
 /**
  * Implementation of the Runnable interface. Allows shutting down the HTTP
  * client in a separate thread in case non-blocking wait for the HTTP response
- * is needed.
+ * is needed. If the exchange fails, the sender of the message is told.
  */
 public class HTTPClientShutDown implements Runnable {
 
     protected final IPostClient client;
-    private final Identifier uriTo;
+    protected final MALMessageHeader sent;
+    protected final HTTPBinding transport;
 
     /**
      * Constructor.
      *
      * @param client the AbstractPostClient
-     * @param uriTo the destination of the message sent, for the log
+     * @param sent the header of the message sent
+     * @param transport The parent HTTP transport.
      */
-    public HTTPClientShutDown(IPostClient client, Identifier uriTo) {
+    public HTTPClientShutDown(IPostClient client, MALMessageHeader sent, HTTPBinding transport) {
         this.client = client;
-        this.uriTo = uriTo;
+        this.sent = sent;
+        this.transport = transport;
     }
 
     @Override
     public void run() {
         try {
-            int statusCode = client.getStatusCode(); // should always be "204 No Content"
-            client.shutDown();
-            if (statusCode >= 400) {
-                RLOGGER.log(Level.WARNING, "The HTTP status {0} came back for a message to {1}",
-                        new Object[]{statusCode, uriTo});
-            }
+            processHttpResponse(client);
         } catch (HttpApiImplException ex) {
-            throw new RuntimeException("HTTPClientShutDown: HttpApiImplException at run()", ex);
+            // The connection broke, or the response is not a MAL message
+            transport.exchangeFailed(sent, MALHelper.DELIVERY_FAILED_ERROR_NUMBER,
+                    (ex.getCause() == null) ? ex.getMessage() : ex.getCause().toString());
+        } catch (Throwable ex) {
+            RLOGGER.log(Level.SEVERE, "Could not process an HTTP response", ex);
+            transport.exchangeFailed(sent, MALHelper.INTERNAL_ERROR_NUMBER, ex.toString());
+        } finally {
+            shutDownClient();
         }
+    }
+
+    private void shutDownClient() {
+        try {
+            client.shutDown();
+        } catch (HttpApiImplException ex) {
+            RLOGGER.log(Level.WARNING, "Could not shut down an HTTP client", ex);
+        }
+    }
+
+    /**
+     * Processes the HTTP response after submitting the request
+     *
+     * @param client the AbstractPostClient
+     * @throws HttpApiImplException in case an error occurs when trying to read
+     * the response from the HTTP client
+     */
+    protected void processHttpResponse(IPostClient client) throws HttpApiImplException {
+        int statusCode = client.getStatusCode(); // should always be "204 No Content"
+
+        if (statusCode >= 400) {
+            failWithStatus(statusCode);
+        }
+    }
+
+    /**
+     * Ends the interaction of the message sent, because the HTTP response has
+     * only a status, and carries no MAL message.
+     *
+     * @param statusCode The status code of the response.
+     */
+    protected void failWithStatus(int statusCode) {
+        transport.exchangeFailed(sent, (statusCode >= 400)
+                ? StatusCodeHelper.getMALErrorFromStatusCode(statusCode)
+                : MALHelper.DELIVERY_FAILED_ERROR_NUMBER,
+                "The HTTP status " + statusCode + " came back, without a MAL message");
     }
 }

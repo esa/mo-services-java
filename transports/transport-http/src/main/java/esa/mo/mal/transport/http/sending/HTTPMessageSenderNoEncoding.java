@@ -59,7 +59,7 @@ public class HTTPMessageSenderNoEncoding extends HTTPMessageSender {
             client.writeFullRequestBody(data);
             client.sendRequest();
             transport.runAsynchronousTask(new HTTPClientShutDown(client,
-                    malMessageHeader.getTo()));
+                    malMessageHeader, transport));
         } catch (HttpApiImplException ex) {
             throw new IOException("HTTPMessageSender: HttpApiImplException at sendEncodedMessageViaHttpClient()", ex);
         }

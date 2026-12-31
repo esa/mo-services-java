@@ -38,9 +38,6 @@ import java.util.Random;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.logging.Handler;
-import java.util.logging.LogRecord;
-import java.util.logging.SimpleFormatter;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALRequestOperation;
@@ -62,7 +59,6 @@ import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 import org.junit.After;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import org.junit.BeforeClass;
@@ -177,42 +173,18 @@ public class HTTPMaxMessageBytesTest {
     }
 
     /**
-     * Without the MAL header no error can be returned: the sender logs it.
+     * Without the MAL header the provider can return no error. The consumer's
+     * side makes one of the status 413 (CCSDS 524.3-B-1, 3.2.3.2.2.2).
      */
     @Test(timeout = 60000)
-    public void theSenderLogsARefusalWithoutTheMALHeader() throws Exception {
+    public void aLongerRequestInTheModeNoEncodingEndsWithAnError() throws Exception {
         for (final String impl : new String[]{JDK, JETTY}) {
             final MALEndpoint provider = answering(
                     transport(impl, "NoEncoding", "none", MAXIMUM), "provider");
             final Consumer consumer = new Consumer(transport(impl, "NoEncoding", "none", 0));
-            final BlockingQueue<String> logged = new LinkedBlockingQueue<>();
-            final Handler handler = new Handler() {
-                @Override
-                public void publish(final LogRecord entry) {
-                    final String text = new SimpleFormatter().formatMessage(entry);
-                    if (text.contains(provider.getURI().getValue())) {
-                        logged.add(text);
-                    }
-                }
-
-                @Override
-                public void flush() {
-                }
-
-                @Override
-                public void close() {
-                }
-            };
-            HTTPBinding.RLOGGER.addHandler(handler);
-            try {
-                consumer.send(provider, BEYOND, 10);
-                final String text = logged.poll(5, TimeUnit.SECONDS);
-                assertNotNull(impl + ": nothing was logged", text);
-                assertTrue(impl + ": " + text, text.contains("413"));
-                assertEquals(impl, "reply of 10", consumer.request(provider, 10, 10));
-            } finally {
-                HTTPBinding.RLOGGER.removeHandler(handler);
-            }
+            assertEquals(impl, "transmit error " + MALHelper.INTERNAL_ERROR_NUMBER,
+                    consumer.request(provider, BEYOND, 10));
+            assertEquals(impl, "reply of 10", consumer.request(provider, 10, 10));
         }
     }
 
@@ -346,7 +318,8 @@ public class HTTPMaxMessageBytesTest {
      */
     private final class Consumer {
 
-        private final BlockingQueue<MALMessage> replies = new LinkedBlockingQueue<>();
+        // The replies, and the errors of messages that were not delivered
+        private final BlockingQueue<Object> replies = new LinkedBlockingQueue<>();
         private final MALEndpoint endpoint;
 
         Consumer(final ChainTransport transport) throws MALException {
@@ -356,11 +329,18 @@ public class HTTPMaxMessageBytesTest {
                 public void onMessage(final MALEndpoint receiver, final MALMessage message) {
                     replies.add(message);
                 }
+
+                @Override
+                public void onTransmitError(final MALEndpoint sender,
+                        final MALMessageHeader header, final MOErrorException error,
+                        final Map qosMap) {
+                    replies.add(error);
+                }
             });
             endpoint.startMessageDelivery();
         }
 
-        void send(final MALEndpoint provider, final int requestLength,
+        private void send(final MALEndpoint provider, final int requestLength,
                 final int replyLength) throws Exception {
             transaction++;
             endpoint.sendMessage(endpoint.createMessage(new Blob(new byte[0]),
@@ -379,10 +359,14 @@ public class HTTPMaxMessageBytesTest {
         String request(final MALEndpoint provider, final int requestLength,
                 final int replyLength) throws Exception {
             send(provider, requestLength, replyLength);
-            final MALMessage reply = replies.poll(5, TimeUnit.SECONDS);
-            if (reply == null) {
+            final Object received = replies.poll(5, TimeUnit.SECONDS);
+            if (received == null) {
                 return "nothing";
             }
+            if (received instanceof MOErrorException) {
+                return "transmit error " + ((MOErrorException) received).getErrorNumber();
+            }
+            final MALMessage reply = (MALMessage) received;
             assertEquals((Long) transaction, reply.getHeader().getTransactionId());
             if (reply.getHeader().getIsErrorMessage()) {
                 final MOErrorException error = ((MALErrorBody) reply.getBody()).getError();

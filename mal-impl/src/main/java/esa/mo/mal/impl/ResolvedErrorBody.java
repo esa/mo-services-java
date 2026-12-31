@@ -95,8 +95,20 @@ public final class ResolvedErrorBody implements MALErrorBody {
         if (body instanceof MOErrorException) {
             return (MOErrorException) body;
         }
-        final UInteger errorNumber = body.getErrorNumber();
-        final Object extraInfo = body.getExtraInformation();
+        return errorOf(header, body.getErrorNumber(), body.getExtraInformation());
+    }
+
+    /**
+     * Returns the error with a number, as its own class: the one that the
+     * specifications define for the operation of a message.
+     *
+     * @param header The header of the message, may be null.
+     * @param errorNumber The number of the error.
+     * @param extraInfo The extra information of the error, may be null.
+     * @return The error.
+     */
+    public static MOErrorException errorOf(final MALMessageHeader header,
+            final UInteger errorNumber, final Object extraInfo) {
         MOErrorException error = null;
         if (header != null) {
             try {

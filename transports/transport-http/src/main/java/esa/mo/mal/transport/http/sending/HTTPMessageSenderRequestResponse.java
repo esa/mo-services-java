@@ -128,11 +128,11 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
 
             if (HTTPBinding.messageHasEmtpyHttpResponse(malMessageHeader)) {
                 transport.runAsynchronousTask(new HTTPClientShutDown(client,
-                        malMessageHeader.getTo()));
+                        malMessageHeader, transport));
             }
             if (HTTPBinding.messageExpectsHttpResponse(malMessageHeader)) {
                 transport.runAsynchronousTask(new HTTPClientProcessResponse(client,
-                        malMessageHeader.getTo(), transport));
+                        malMessageHeader, transport));
             }
         } catch (HttpApiImplException haie) {
             throw new IOException("HTTPMessageSender: HttpApiImplException at sendEncodedMessageViaHttpClient()", haie);

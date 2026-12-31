@@ -116,6 +116,17 @@ public interface TransportContext {
             throws MALException;
 
     /**
+     * Tells the sender of a message that no answer will come, when this turns
+     * out after the message was sent. With reliability on, the message is sent
+     * again instead, and its sender is told when all attempts have failed.
+     *
+     * @param header The header of the message sent.
+     * @param errorNumber The error number.
+     * @param text The error's description.
+     */
+    void transmitError(MALMessageHeader header, UInteger errorNumber, String text);
+
+    /**
      * Reports that the connection to a peer closed: its channel is dropped,
      * and the MAL is told the peer is lost unless another open channel to it
      * exists.

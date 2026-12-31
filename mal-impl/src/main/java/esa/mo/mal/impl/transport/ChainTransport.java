@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.impl.transport;
 
+import esa.mo.mal.impl.ResolvedErrorBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -39,6 +40,7 @@ import org.ccsds.moims.mo.mal.InternalException;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALHelper;
 import org.ccsds.moims.mo.mal.MALSendOperation;
+import org.ccsds.moims.mo.mal.MOErrorException;
 import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
 import org.ccsds.moims.mo.mal.structures.Blob;
@@ -358,6 +360,22 @@ public final class ChainTransport implements MALTransport, TransportContext {
     }
 
     @Override
+    public void transmitError(final MALMessageHeader header, final UInteger errorNumber,
+            final String text) {
+        if (reliability == null) {
+            tellSender(header, ResolvedErrorBody.errorOf(header, errorNumber, text));
+        }
+    }
+
+    private void tellSender(final MALMessageHeader header, final MOErrorException error) {
+        final Endpoint sender = endpoints.getByRoutingName(
+                getRoutingPart(header.getFrom().getValue()));
+        if (sender != null) {
+            sender.transmitError(header, error);
+        }
+    }
+
+    @Override
     public void closeConnection(final String remoteRootURI, final ChainChannel channel) {
         peers.closeConnection(remoteRootURI, channel);
     }
@@ -610,12 +628,8 @@ public final class ChainTransport implements MALTransport, TransportContext {
             LOGGER.log(Level.WARNING, "No acknowledgement from {0} after {1} attempts;"
                     + " the message (transaction {2}) is reported as not delivered",
                     new Object[]{header.getTo(), attempts, header.getTransactionId()});
-            final Endpoint sender = endpoints.getByRoutingName(
-                    getRoutingPart(header.getFrom().getValue()));
-            if (sender != null) {
-                sender.transmitError(header, new DeliveryFailedException(
-                        "No acknowledgement after " + attempts + " attempts"));
-            }
+            tellSender(header, new DeliveryFailedException(
+                    "No acknowledgement after " + attempts + " attempts"));
         }
     }
 }

@@ -784,7 +784,7 @@ What happens to a refused message depends on the protocol:
 |---|---|---|
 | TCP/IP | logged, and the connection is closed | a consumer is not told, and waits for its timeout |
 | ZMTP | ZeroMQ closes the connection, and nothing is logged | not told; ZeroMQ connects again |
-| HTTP | logged, and answered with the status 413 | a consumer gets a DELIVERY_FAILED error |
+| HTTP | logged, and answered with a MAL error, or with the status 413 if none can be returned | a consumer gets a DELIVERY_FAILED error |
 | RMI | logged | the send fails with DELIVERY_FAILED |
 | SPP | logged, and its packets are dropped | not told |
 | File | logged, and its file is not read | not told |
@@ -794,7 +794,7 @@ What happens to a refused message depends on the protocol:
 * Over HTTP, a consumer that refuses a reply gets the same error, since each
   message has its own exchange.
   In the `NoEncoding` mode the header is in the body, so there is only the
-  status 413, which the sender logs.
+  status 413, which CCSDS 524.3-B-1 maps to the INTERNAL error.
   The Jetty client receives replies of at most 1 GiB, also without a maximum.
 * ZeroMQ applies the maximum to each part of a message.
   This transport sends a message in one part.
@@ -1121,6 +1121,14 @@ transport's HTTP server (and, for a reply carried in an HTTP response, its HTTP
 client), which decodes each message and passes it to one inbound chain
 (`HTTPTransport.receiveMessage`); with ordering on, the chain's ordering stage
 restores each flow's order.
+
+An HTTP exchange can fail after the send returned, because the JDK client reads
+the response later.
+The binding then calls `TransportContext.transmitError`, and the consumer gets
+an error in place of an answer: DELIVERY_FAILED if the connection broke or the
+response is not a MAL message, and the error of CCSDS 524.3-B-1, table 3-5, for
+an HTTP error.
+`HTTPFailedExchangeTest` covers both clients and the three binding modes.
 
 HTTP does not keep the order of a flow by itself. Each message is its own HTTP
 request on its own connection, and the server reads requests on a pool of

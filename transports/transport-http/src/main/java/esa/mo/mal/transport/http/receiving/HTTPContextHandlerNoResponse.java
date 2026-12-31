@@ -24,6 +24,7 @@ import esa.mo.mal.transport.http.HTTPBinding;
 import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
 import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpRequest;
+import esa.mo.mal.transport.http.api.IHttpResponse;
 import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.MALHttpHeaders;
 import esa.mo.mal.transport.http.util.SupplementsEncoder;
@@ -150,6 +151,17 @@ public class HTTPContextHandlerNoResponse extends HTTPContextHandlerNoEncoding {
         RLOGGER.log(Level.FINEST, "Received the following header:\n" + header.toString());
 
         return header;
+    }
+
+    @Override
+    public void processResponse(IHttpResponse response) throws HttpApiImplException {
+        if (refusal != null && HTTPBinding.messageExpectsHttpResponse(malMessageHeader)) {
+            // The sender gets a MAL error instead, in a message of its own
+            response.setStatusCode(204);
+            response.send();
+        } else {
+            super.processResponse(response);
+        }
     }
 
     @Override

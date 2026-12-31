@@ -793,6 +793,24 @@ public final class HTTPBinding implements TransportBinding {
         }
     }
 
+    /**
+     * Ends the interaction of a message that was sent, but whose HTTP exchange
+     * failed, so that no answer will come. For a message that has no answer,
+     * the failure is only logged.
+     *
+     * @param header The header of the message sent.
+     * @param errorNumber The error number.
+     * @param reason What happened in the exchange.
+     */
+    public void exchangeFailed(final MALMessageHeader header, final UInteger errorNumber,
+            final String reason) {
+        RLOGGER.log(Level.WARNING, "The HTTP exchange of a message to {0} failed: {1}",
+                new Object[]{header.getTo(), reason});
+        if (messageExpectsHttpResponse(header)) {
+            context.transmitError(header, errorNumber, reason);
+        }
+    }
+
     @Override
     public ChainChannel connect(final MALMessageHeader msgHeader,
             final String remoteRootURI) throws MALException {

@@ -429,6 +429,12 @@ public class TCPIPGoldenBytesTest {
         }
 
         @Override
+        public void transmitError(final MALMessageHeader header, final UInteger errorNumber,
+                final String text) {
+            transport.transmitError(header, errorNumber, text);
+        }
+
+        @Override
         public void closeConnection(final String remoteRootURI, final ChainChannel channel) {
             transport.closeConnection(remoteRootURI, channel);
         }
