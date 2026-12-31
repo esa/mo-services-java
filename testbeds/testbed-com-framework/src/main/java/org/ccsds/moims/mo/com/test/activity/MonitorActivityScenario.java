@@ -52,6 +52,12 @@ import static org.ccsds.moims.mo.testbed.util.LoggingBase.logMessage;
  */
 public class MonitorActivityScenario extends BaseActivityScenario {
 
+    /**
+     * How long to wait for a reply or an event that must come, in ms. The wait
+     * ends when it is there, so the limit can be long enough for a busy computer.
+     */
+    private static final int MAXIMUM_WAIT = 5000;
+
     final IdentifierList domain = new IdentifierList();
     private final Map monitorMap = new TreeMap();
     private int nextMonitorKey = 0;
@@ -295,7 +301,9 @@ public class MonitorActivityScenario extends BaseActivityScenario {
 
         MonitorActivityTestAdapter monitor = ((MonitorActivityTestAdapter) monitorMap.get(monitorKey));
         try {
-            retVal = monitor.cond.waitFor(2 * Configuration.COM_PERIOD_LONG);
+            // Without a reply, this gives the events some time to arrive
+            retVal = monitor.cond.waitFor(monitor.expectResponse
+                    ? MAXIMUM_WAIT : 2 * Configuration.COM_PERIOD_LONG);
         } catch (InterruptedException ex) {
             // do nothing, we are expecting this
         }
@@ -331,7 +339,7 @@ public class MonitorActivityScenario extends BaseActivityScenario {
         // last one (e.g. ACCEPTANCE) can still be in flight when this check runs.
         // Poll until all expected events have been received or a reasonable timeout
         // elapses, instead of sampling the received list only once.
-        final long deadline = System.currentTimeMillis() + 2 * Configuration.COM_PERIOD_LONG;
+        final long deadline = System.currentTimeMillis() + MAXIMUM_WAIT;
         boolean transEventsMatch;
         do {
             transEventsMatch = allTransportActivityReceived(transactivity);
@@ -391,9 +399,6 @@ public class MonitorActivityScenario extends BaseActivityScenario {
             Thread.sleep((long) Configuration.COM_PERIOD_LONG);
         } catch (Exception ex) {
         }
-        MonitorEventDetailsList eventList = monitorEventAdapter.getMonitorEventList();
-        int noExecutionEvents = eventList.noEvents("EXECUTION");
-        int noExecutionErrorEvents = eventList.noEvents("EXECUTION_ERROR");
         int expNoExecutionErrorEvents = 0;
         int expNoExecutionEvents = 0;
         int noExpEvents = 0;
@@ -410,6 +415,22 @@ public class MonitorActivityScenario extends BaseActivityScenario {
                 }
             }
         }
+
+        // The last events can still be on their way
+        final MonitorEventDetailsList eventList = monitorEventAdapter.getMonitorEventList();
+        final long deadline = System.currentTimeMillis() + MAXIMUM_WAIT;
+        while ((eventList.noEvents("EXECUTION") < expNoExecutionEvents
+                || eventList.noEvents("EXECUTION_ERROR") < expNoExecutionErrorEvents)
+                && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(Configuration.COM_PERIOD_SHORT);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        int noExecutionEvents = eventList.noEvents("EXECUTION");
+        int noExecutionErrorEvents = eventList.noEvents("EXECUTION_ERROR");
         logMessage(loggingClassName + ":checkExecutionActivity EXE = " + expNoExecutionEvents + " " + noExecutionEvents
                 + " EXE ERR " + expNoExecutionErrorEvents + " " + noExecutionErrorEvents);
         if (noExpEvents != 0) {
