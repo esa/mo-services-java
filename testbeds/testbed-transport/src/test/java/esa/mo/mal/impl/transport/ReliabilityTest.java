@@ -76,6 +76,13 @@ public class ReliabilityTest {
     private static final int ATTEMPTS = 4;
     private static final long WAIT_SECONDS = 20;
     /**
+     * The settings of the tests with random losses: the attempts follow at a
+     * steady pace. With the default backoff, a few losses in a row take longer
+     * than {@link #WAIT_SECONDS}.
+     */
+    private static final String[] STEADY_PACE = {ChainSettings.MAX_ATTEMPTS, "100",
+        ChainSettings.BACKOFF, "1"};
+    /**
      * The transaction of every ping: the MAL dispatches the messages of
      * different transactions in parallel, so only the messages of one
      * transaction are delivered to the endpoint in the order received.
@@ -172,7 +179,7 @@ public class ReliabilityTest {
 
     @Test(timeout = 120000)
     public void randomLossInBothDirectionsLosesNothingAndKeepsTheOrder() throws Exception {
-        final Pair pair = pair(true, ChainSettings.MAX_ATTEMPTS, "10");
+        final Pair pair = pair(true, STEADY_PACE);
         consumerFaults.lossRate(0.2, 1);
         providerFaults.lossRate(0.2, 2);
         final List<String> sent = sendPings(pair, 200);
@@ -185,7 +192,7 @@ public class ReliabilityTest {
 
     @Test(timeout = 60000)
     public void requestsAndRepliesSurviveLossInBothDirections() throws Exception {
-        final Pair pair = pair(true, ChainSettings.MAX_ATTEMPTS, "10");
+        final Pair pair = pair(true, STEADY_PACE);
         pair.answerRequests();
         consumerFaults.lossRate(0.3, 3);
         providerFaults.lossRate(0.3, 4);
