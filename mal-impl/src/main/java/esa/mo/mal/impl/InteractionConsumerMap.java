@@ -224,6 +224,19 @@ public class InteractionConsumerMap {
     }
 
     /**
+     * Forgets a transaction whose first message was not sent: no answer will
+     * come that would end it.
+     *
+     * @param id The transaction id.
+     */
+    void forget(final Long id) {
+        remove(id);
+        synchronized (syncOpResponseMap) {
+            syncOpResponseMap.remove(id);
+        }
+    }
+
+    /**
      * Waits for a response message.
      *
      * @param id The transaction id.

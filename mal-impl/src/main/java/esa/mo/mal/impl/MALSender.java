@@ -586,12 +586,34 @@ public class MALSender {
         return transId;
     }
 
+    /**
+     * Sends the message that initiates an interaction, and starts to wait for
+     * its answer. The transaction is forgotten if the message is not sent.
+     *
+     * @param endpoint The endpoint to send from.
+     * @param msg The message.
+     * @return The message as it was sent.
+     */
+    private MALMessage sendInitiation(final MALEndpoint endpoint, final MALMessage msg)
+            throws MALInteractionException, MALException {
+        boolean isSent = false;
+        try {
+            final MALMessage checked = securityManager.check(msg);
+            endpoint.sendMessage(checked);
+            isSent = true;
+            icmap.awaitAnswer(checked.getHeader());
+            return checked;
+        } finally {
+            if (!isSent) {
+                icmap.forget(msg.getHeader().getTransactionId());
+            }
+        }
+    }
+
     private MALMessageBody synchronousInteraction(final Long transId,
             final MALEndpoint endpoint, MALMessage msg) throws MALInteractionException, MALException {
         try {
-            msg = securityManager.check(msg);
-            endpoint.sendMessage(msg);
-            icmap.awaitAnswer(msg.getHeader());
+            msg = sendInitiation(endpoint, msg);
             final MALMessage rtn = icmap.waitForResponse(transId);
 
             if (rtn == null) {
@@ -625,9 +647,7 @@ public class MALSender {
     private MALMessage initiateAsynchronousInteraction(final MALEndpoint endpoint,
             MALMessage msg) throws MALInteractionException, MALException {
         try {
-            msg = securityManager.check(msg);
-            endpoint.sendMessage(msg);
-            icmap.awaitAnswer(msg.getHeader());
+            msg = sendInitiation(endpoint, msg);
         } catch (IllegalArgumentException ex) {
             throw new MALException("IllegalArgumentException", ex);
         } catch (MALException ex) {

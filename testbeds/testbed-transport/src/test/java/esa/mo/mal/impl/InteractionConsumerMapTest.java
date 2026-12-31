@@ -31,6 +31,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import org.ccsds.moims.mo.mal.AuthorisationFailException;
 import org.ccsds.moims.mo.mal.DeliveryFailedException;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALHelper;
@@ -43,6 +44,7 @@ import org.ccsds.moims.mo.mal.MALRequestOperation;
 import org.ccsds.moims.mo.mal.MALSubmitOperation;
 import org.ccsds.moims.mo.mal.OperationField;
 import org.ccsds.moims.mo.mal.ServiceKey;
+import org.ccsds.moims.mo.mal.accesscontrol.MALCheckErrorException;
 import org.ccsds.moims.mo.mal.consumer.MALInteractionListener;
 import org.ccsds.moims.mo.mal.provider.MALPublishInteractionListener;
 import org.ccsds.moims.mo.mal.structures.Blob;
@@ -61,6 +63,7 @@ import org.ccsds.moims.mo.mal.transport.MALMessage;
 import org.ccsds.moims.mo.mal.transport.MALMessageBody;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALMessageListener;
+import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -131,24 +134,8 @@ public class InteractionConsumerMapTest {
 
     @Test(timeout = 20000)
     public void aSynchronousCallEndsWhenTheProviderIsSilent() throws Exception {
-        final IdentifierList names = new IdentifierList();
-        names.add(new Identifier("subscription"));
-        final Map<String, Call> calls = new TreeMap<>();
-        calls.put("submit", () -> sender.synchronousInteraction(provider, SUBMIT,
-                MALSubmitOperation.SUBMIT_STAGE, null));
-        calls.put("request", () -> sender.synchronousInteraction(provider, REQUEST,
-                MALRequestOperation.REQUEST_STAGE, null));
-        calls.put("invoke", () -> sender.synchronousInteraction(provider, INVOKE,
-                MALInvokeOperation.INVOKE_STAGE, listener));
-        calls.put("progress", () -> sender.synchronousInteraction(provider, PROGRESS,
-                MALProgressOperation.PROGRESS_STAGE, listener));
-        calls.put("register", () -> sender.register(provider, PUBSUB, subscription(), listener));
-        calls.put("deregister", () -> sender.deregister(provider, PUBSUB, names));
-        calls.put("publish register", () -> sender.publishRegister("consumer", provider, PUBSUB,
-                null, null, publisher));
-        calls.put("publish deregister", () -> sender.publishDeregister(provider, PUBSUB));
         final Map<String, CompletableFuture<String>> outcomes = new TreeMap<>();
-        calls.forEach((name, call) -> outcomes.put(name, inAnotherThread(call)));
+        synchronousCalls().forEach((name, call) -> outcomes.put(name, inAnotherThread(call)));
         for (final Map.Entry<String, CompletableFuture<String>> outcome : outcomes.entrySet()) {
             assertEquals(outcome.getKey(), "error" + TIMED_OUT,
                     outcome.getValue().completeOnTimeout("nothing", WAIT_SECONDS,
@@ -230,6 +217,52 @@ public class InteractionConsumerMapTest {
                     request.getTransactionId().toString()));
         }
         assertNothingMoreIsTold();
+    }
+
+    /**
+     * Nobody answers a message that was not sent, so its transaction would stay
+     * for good.
+     */
+    @Test(timeout = 20000)
+    public void aMessageThatIsNotSentLeavesNoTransactionBehind() throws Exception {
+        final Map<String, Call> calls = synchronousCalls();
+        for (final AsynchronousCall call : asynchronousCalls()) {
+            calls.put("asynchronous " + calls.size(), call::make);
+        }
+        whenSent = request -> {
+            sent.add(request);
+            throw new MALTransmitErrorException(request, new DeliveryFailedException("test"), null);
+        };
+        for (final Map.Entry<String, Call> call : calls.entrySet()) {
+            assertEquals(call.getKey(), "error" + FAILED, outcome(call.getValue()));
+            assertForgotten(call.getKey(), sent.take());
+        }
+
+        // The same if the access control of the consumer refuses the message
+        final MALSender refused = new MALSender(message -> {
+            sent.add(message.getHeader());
+            throw new MALCheckErrorException(new AuthorisationFailException("test"), null);
+        }, transactions, new InteractionPubSubMap());
+        final String refusal = "error " + MALHelper.AUTHORISATION_FAIL_ERROR_NUMBER;
+        assertEquals(refusal, outcome(() -> refused.synchronousInteraction(provider, SUBMIT,
+                MALSubmitOperation.SUBMIT_STAGE, null)));
+        assertForgotten("refused", sent.take());
+        assertEquals(refusal, outcome(() -> refused.asynchronousInteraction(provider, SUBMIT,
+                MALSubmitOperation.SUBMIT_STAGE, listener)));
+        assertForgotten("refused", sent.take());
+        assertNothingMoreIsTold();
+    }
+
+    private void assertForgotten(final String call, final MALMessageHeader request)
+            throws MALInteractionException {
+        try {
+            answer(request, MALSubmitOperation.SUBMIT_ACK_STAGE);
+            fail(call + ": the transaction is still there");
+        } catch (MALException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains(
+                    request.getTransactionId().toString()));
+        }
+        assertNull(call, transactions.waitForResponse(request.getTransactionId()));
     }
 
     @Test(timeout = 20000)
@@ -314,6 +347,26 @@ public class InteractionConsumerMapTest {
         Long make() throws Exception {
             return call.call().getHeader().getTransactionId();
         }
+    }
+
+    private Map<String, Call> synchronousCalls() {
+        final IdentifierList names = new IdentifierList();
+        names.add(new Identifier("subscription"));
+        final Map<String, Call> calls = new TreeMap<>();
+        calls.put("submit", () -> sender.synchronousInteraction(provider, SUBMIT,
+                MALSubmitOperation.SUBMIT_STAGE, null));
+        calls.put("request", () -> sender.synchronousInteraction(provider, REQUEST,
+                MALRequestOperation.REQUEST_STAGE, null));
+        calls.put("invoke", () -> sender.synchronousInteraction(provider, INVOKE,
+                MALInvokeOperation.INVOKE_STAGE, listener));
+        calls.put("progress", () -> sender.synchronousInteraction(provider, PROGRESS,
+                MALProgressOperation.PROGRESS_STAGE, listener));
+        calls.put("register", () -> sender.register(provider, PUBSUB, subscription(), listener));
+        calls.put("deregister", () -> sender.deregister(provider, PUBSUB, names));
+        calls.put("publish register", () -> sender.publishRegister("consumer", provider, PUBSUB,
+                null, null, publisher));
+        calls.put("publish deregister", () -> sender.publishDeregister(provider, PUBSUB));
+        return calls;
     }
 
     private List<AsynchronousCall> asynchronousCalls() {
@@ -488,9 +541,12 @@ public class InteractionConsumerMapTest {
         }
 
         @Override
-        public void sendMessage(final MALMessage message) throws MALException {
+        public void sendMessage(final MALMessage message)
+                throws MALException, MALTransmitErrorException {
             try {
                 whenSent.receive(message.getHeader());
+            } catch (MALTransmitErrorException ex) {
+                throw ex;
             } catch (MALInteractionException ex) {
                 throw new MALException("The answer failed", ex);
             }
