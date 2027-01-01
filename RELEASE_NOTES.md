@@ -37,6 +37,8 @@ The different versions and respective updates are the following:
 * Reserves the memory for a received message as its data arrives, not for the length that the sender declares (TCP/IP and HTTP transports, the draft header of the SPP transport, and the Strings and Blobs of the binary encodings)
 * Refuses to decode a heterogeneous list with more than 1 million entries, as already done for the homogeneous lists
 * Limits the caches of parsed URIs, which grew with each new address in the received messages
+* Limits the memory that a transport keeps for the peers that it was connected to, which grew with each new peer
+* Fixes the connection of a peer that disconnects right after its first message staying in memory, and the peer not being reported as lost
 * Fixes the split binary encoding decoding wrong Booleans and NULLs in messages with more than about 524,000 Booleans and nullable fields
 * Fixes the TCP/IP transport not decoding messages of 256 MB or more, nor negative or large Integers in the header supplements
 * Fixes the XML encoding cutting texts with special characters (such as & and <), and long texts and Blobs

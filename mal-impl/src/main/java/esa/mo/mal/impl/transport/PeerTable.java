@@ -21,6 +21,8 @@
 package esa.mo.mal.impl.transport;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -55,21 +57,33 @@ final class PeerTable {
                 throws MALException, MALTransmitErrorException;
     }
 
+    /**
+     * The maximum number of lost peers that are remembered. The peer that was
+     * lost first is forgotten first, and is then connected to again.
+     */
+    static final int MAX_LOST_PEERS = 1024;
+    /**
+     * The maximum length of the root URI of a lost peer that is remembered.
+     */
+    static final int MAX_LOST_PEER_LENGTH = 512;
+
     private final TransportAddressing addressing;
     private final boolean connectWhenConsumerOffline;
     private final Opener opener;
     private final Consumer<String> peerLost;
     private final Map<String, ChainChannel> channels = new ConcurrentHashMap<>();
     /**
-     * One lock per peer root URI, held while connecting to it, so that one slow
-     * connection does not hold up sending to other peers.
+     * One lock per peer root URI that is being connected to, so that one slow
+     * connection does not hold up sending to other peers. The thread that
+     * connected removes the lock.
      */
     private final Map<String, Object> connectLocks = new ConcurrentHashMap<>();
     /**
-     * The root URIs of the peers that this transport was connected to, by
-     * either side.
+     * The root URIs of the peers whose connection, opened by either side, was
+     * lost. Only filled when connectWhenConsumerOffline is false.
      */
-    private final Set<String> connectedPeers = ConcurrentHashMap.newKeySet();
+    private final Set<String> lostPeers = Collections.synchronizedSet(
+            Collections.newSetFromMap(new LostPeers()));
 
     /**
      * @param addressing The transport's addressing.
@@ -102,31 +116,51 @@ final class PeerTable {
         if (channel != null && !channel.isClosed()) {
             return channel;
         }
-        synchronized (connectLocks.computeIfAbsent(remoteRootURI, uri -> new Object())) {
-            channel = channels.get(remoteRootURI);
-            if (channel != null && !channel.isClosed()) {
-                return channel;
+        while (true) {
+            final Object lock = connectLocks.computeIfAbsent(remoteRootURI, uri -> new Object());
+            synchronized (lock) {
+                if (connectLocks.get(remoteRootURI) != lock) {
+                    // The thread that held this lock has removed it, and
+                    // another thread may be connecting under a new one.
+                    continue;
+                }
+                try {
+                    return connect(header, remoteRootURI);
+                } finally {
+                    connectLocks.remove(remoteRootURI, lock);
+                }
             }
-            if (!connectWhenConsumerOffline && InteractionStages.isReply(header)
-                    && connectedPeers.contains(remoteRootURI)) {
-                LOGGER.log(Level.FINE, "The connection to the consumer {0} was lost and the "
-                        + "connectWhenConsumerOffline property prevents establishing a new one",
-                        remoteRootURI);
-                throw new MALTransmitErrorException(header, new DestinationUnknownException(null), null);
-            }
-            LOGGER.log(Level.INFO, "Establishing connection to: {0}", remoteRootURI);
-            try {
-                channel = opener.open(header, remoteRootURI);
-            } catch (MALTransmitErrorException e) {
-                throw e;
-            } catch (MALException e) {
-                LOGGER.log(Level.WARNING, "Could not connect to: " + remoteRootURI, e);
-                throw new MALTransmitErrorException(header, new DestinationUnknownException(null), null);
-            }
-            channels.put(remoteRootURI, channel);
-            connectedPeers.add(remoteRootURI);
+        }
+    }
+
+    /**
+     * Connects to a peer, unless another thread has just done so. Called with
+     * the peer's lock held.
+     */
+    private ChainChannel connect(final MALMessageHeader header, final String remoteRootURI)
+            throws MALTransmitErrorException {
+        ChainChannel channel = channels.get(remoteRootURI);
+        if (channel != null && !channel.isClosed()) {
             return channel;
         }
+        if (!connectWhenConsumerOffline && InteractionStages.isReply(header)
+                && (channel != null || lostPeers.contains(remoteRootURI))) {
+            LOGGER.log(Level.FINE, "The connection to the consumer {0} was lost and the "
+                    + "connectWhenConsumerOffline property prevents establishing a new one",
+                    remoteRootURI);
+            throw new MALTransmitErrorException(header, new DestinationUnknownException(null), null);
+        }
+        LOGGER.log(Level.INFO, "Establishing connection to: {0}", remoteRootURI);
+        try {
+            channel = opener.open(header, remoteRootURI);
+        } catch (MALTransmitErrorException e) {
+            throw e;
+        } catch (MALException e) {
+            LOGGER.log(Level.WARNING, "Could not connect to: " + remoteRootURI, e);
+            throw new MALTransmitErrorException(header, new DestinationUnknownException(null), null);
+        }
+        channels.put(remoteRootURI, channel);
+        return channel;
     }
 
     /**
@@ -139,10 +173,14 @@ final class PeerTable {
      */
     void registerIncoming(final ChainChannel source, final MALMessageHeader header) {
         final String sourceRootURI = addressing.getRootURI(new URI(header.getFrom().getValue()));
-        source.setRemoteURI(sourceRootURI);
-        connectedPeers.add(sourceRootURI);
         channels.compute(sourceRootURI, (uri, current)
                 -> (current == null || current.isClosed()) ? source : current);
+        source.setRemoteURI(sourceRootURI);
+        if (source.isClosed() && channels.get(sourceRootURI) == source) {
+            // The connection closed before its peer was known, so its close did
+            // not drop the channel nor report the peer as lost.
+            closeConnection(sourceRootURI, source);
+        }
     }
 
     /**
@@ -167,6 +205,11 @@ final class PeerTable {
                 // peer is not lost, so its open channel is kept.
                 LOGGER.log(Level.FINE, "Closed a superseded connection to {0}", localUriTo);
             } else {
+                if (registered != null) {
+                    // Before the channel is dropped, so that a reply finds one
+                    // or the other.
+                    rememberLost(localUriTo);
+                }
                 if (registered != null && channels.remove(localUriTo, registered)) {
                     // Closing a chain waits for its writer, which may be stuck on
                     // a stalled connection, so close it off this thread.
@@ -186,6 +229,12 @@ final class PeerTable {
         }
     }
 
+    private void rememberLost(final String remoteRootURI) {
+        if (!connectWhenConsumerOffline && remoteRootURI.length() <= MAX_LOST_PEER_LENGTH) {
+            lostPeers.add(remoteRootURI);
+        }
+    }
+
     /**
      * Closes every channel.
      */
@@ -202,5 +251,37 @@ final class PeerTable {
      */
     int size() {
         return channels.size();
+    }
+
+    /**
+     * @return The number of lost peers that are remembered (for tests).
+     */
+    int lostPeerCount() {
+        return lostPeers.size();
+    }
+
+    /**
+     * @return The number of connection locks (for tests).
+     */
+    int connectLockCount() {
+        return connectLocks.size();
+    }
+
+    /**
+     * The lost peers, in the order they were last lost; the oldest is removed
+     * when there are too many.
+     */
+    private static final class LostPeers extends LinkedHashMap<String, Boolean> {
+
+        private static final long serialVersionUID = 1L;
+
+        LostPeers() {
+            super(16, 0.75f, true);
+        }
+
+        @Override
+        protected boolean removeEldestEntry(final Map.Entry<String, Boolean> eldest) {
+            return size() > MAX_LOST_PEERS;
+        }
     }
 }

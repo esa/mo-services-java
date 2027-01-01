@@ -24,7 +24,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.fail;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import org.ccsds.moims.mo.mal.DestinationUnknownException;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALRequestOperation;
 import org.ccsds.moims.mo.mal.structures.Blob;
@@ -46,6 +50,8 @@ import org.junit.Test;
 public class PeerTableTest {
 
     private static final String PEER = "maltcp://10.0.0.1:1024";
+    private static final TransportAddressing ADDRESSING
+            = new TransportAddressing("maltcp", "://", '/', '@', false);
 
     /**
      * The property is about consumers that went away: a process that calls
@@ -139,10 +145,124 @@ public class PeerTableTest {
         assertFalse(second.isClosed());
     }
 
+    /**
+     * The peers choose their addresses, so the lost ones that are remembered
+     * are bounded in number. The latest ones are kept.
+     */
+    @Test
+    public void theNumberOfLostPeersIsBounded() throws Exception {
+        final CountingOpener opener = new CountingOpener(0);
+        final PeerTable peers = peers(false, opener);
+
+        for (int i = 0; i < 2 * PeerTable.MAX_LOST_PEERS; i++) {
+            connectAndLose(peers, "maltcp://10.0.0.3:" + i);
+        }
+
+        assertEquals(PeerTable.MAX_LOST_PEERS, peers.lostPeerCount());
+        assertEquals(0, peers.size());
+        try {
+            peers.outgoing(reply(), "maltcp://10.0.0.3:" + (2 * PeerTable.MAX_LOST_PEERS - 1));
+            fail("The last consumer that went away was connected to again");
+        } catch (MALTransmitErrorException expected) {
+            assertEquals(0, opener.opened);
+        }
+    }
+
+    /**
+     * A lost peer with an address over the maximum length is not remembered.
+     */
+    @Test
+    public void aLostPeerWithALongAddressIsNotRemembered() throws Exception {
+        final PeerTable peers = peers(false, new CountingOpener(0));
+        final String scheme = "maltcp://";
+        final String longest = scheme
+                + "a".repeat(PeerTable.MAX_LOST_PEER_LENGTH - scheme.length());
+
+        connectAndLose(peers, longest + "a");
+        assertEquals(0, peers.lostPeerCount());
+
+        connectAndLose(peers, longest);
+        assertEquals(1, peers.lostPeerCount());
+    }
+
+    /**
+     * By default the lost peers are not needed, so they are not remembered.
+     */
+    @Test
+    public void byDefaultTheLostPeersAreNotRemembered() throws Exception {
+        final PeerTable peers = peers(true, new CountingOpener(0));
+
+        connectAndLose(peers, PEER);
+
+        assertEquals(0, peers.lostPeerCount());
+    }
+
+    /**
+     * No lock is left behind, whether the connection succeeds or fails.
+     */
+    @Test
+    public void theConnectionLocksAreRemoved() throws Exception {
+        final PeerTable refused = peers(true, (header, uri) -> {
+            throw new MALTransmitErrorException(header, new DestinationUnknownException(null), null);
+        });
+        try {
+            refused.outgoing(reply(), PEER);
+            fail("The connection was expected to fail");
+        } catch (MALTransmitErrorException expected) {
+            assertEquals(0, refused.connectLockCount());
+        }
+
+        final PeerTable accepted = peers(true, new CountingOpener(0));
+        accepted.outgoing(reply(), PEER);
+        assertEquals(0, accepted.connectLockCount());
+    }
+
+    /**
+     * A connection that closes before its first message is registered is
+     * dropped, and its peer is reported as lost.
+     */
+    @Test
+    public void aConnectionThatClosedBeforeItsRegistrationIsDropped() throws Exception {
+        final List<String> lost = new ArrayList<>();
+        final PeerTable peers = new PeerTable(ADDRESSING, false, new CountingOpener(0), lost::add);
+        final StubChannel incoming = new StubChannel();
+
+        incoming.close();
+        peers.closeConnection(null, incoming);
+        peers.registerIncoming(incoming, request());
+
+        assertEquals(0, peers.size());
+        assertEquals(Collections.singletonList(PEER), lost);
+        assertEquals(1, peers.lostPeerCount());
+    }
+
+    /**
+     * The same, when the peer has another connection that is open: the peer is
+     * not lost.
+     */
+    @Test
+    public void aClosedConnectionDoesNotDropTheOpenOneOfItsPeer() throws Exception {
+        final List<String> lost = new ArrayList<>();
+        final PeerTable peers = new PeerTable(ADDRESSING, false, new CountingOpener(0), lost::add);
+        final StubChannel closed = new StubChannel();
+        peers.registerIncoming(new StubChannel(), request());
+
+        closed.close();
+        peers.registerIncoming(closed, request());
+
+        assertEquals(1, peers.size());
+        assertEquals(Collections.emptyList(), lost);
+    }
+
+    private static void connectAndLose(final PeerTable peers, final String peer) {
+        final StubChannel incoming = new StubChannel();
+        peers.registerIncoming(incoming, header(peer, MALRequestOperation.REQUEST_STAGE));
+        peers.closeConnection(null, incoming);
+    }
+
     private static PeerTable peers(final boolean connectWhenConsumerOffline,
-            final CountingOpener opener) {
-        final TransportAddressing addressing = new TransportAddressing("maltcp", "://", '/', '@', false);
-        return new PeerTable(addressing, connectWhenConsumerOffline, opener, lost -> {
+            final PeerTable.Opener opener) {
+        return new PeerTable(ADDRESSING, connectWhenConsumerOffline, opener, lost -> {
         });
     }
 
