@@ -77,7 +77,9 @@ public final class ChainTransport implements MALTransport, TransportContext {
 
     /**
      * Whether messages to an endpoint of the same transport are delivered
-     * in-process, not through the binding. Optional; defaults to true.
+     * in-process, not through the binding. Optional; defaults to true. If it is
+     * false, the broker of a provider cannot tell its provider from a peer that
+     * states the address of the provider.
      */
     public static final String INPROC_PROPERTY
             = "org.ccsds.moims.mo.mal.transport.gen.fastInProcessMessages";
@@ -183,6 +185,14 @@ public final class ChainTransport implements MALTransport, TransportContext {
      */
     public String getProtocol() {
         return protocol;
+    }
+
+    /**
+     * @return True if the messages between the endpoints of this transport are
+     * delivered without a link (see {@link #INPROC_PROPERTY}).
+     */
+    public boolean isInProcessSupported() {
+        return inProcessSupport;
     }
 
     /**
@@ -410,6 +420,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
                 && addressing.matchesLocalBase(remoteRootURI)
                 && endpoints.containsRoutingName(endpointUriPart)) {
             LOGGER.log(Level.FINE, "Routing msg internally to: {0}", endpointUriPart);
+            msg.setInProcess();
             inbound.queue(msg);
             return;
         }

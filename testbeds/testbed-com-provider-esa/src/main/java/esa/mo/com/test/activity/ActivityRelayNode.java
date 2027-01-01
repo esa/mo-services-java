@@ -149,7 +149,7 @@ public class ActivityRelayNode {
                 new UInteger(1),
                 null,
                 true,
-                null,
+                testService.createSharedBroker(LocalMALInstance.ACTIVITY_EVENT_NAME + relayName + "Broker"),
                 null);
         LoggingBase.logMessage("ActivityRelayNode:createMonitorEventPublisher - calling store UI\n");
         FileBasedDirectory.storeURI(LocalMALInstance.ACTIVITY_EVENT_NAME + relayName, malProvider.getURI(), malProvider.getBrokerURI());

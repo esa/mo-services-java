@@ -40,6 +40,7 @@ The different versions and respective updates are the following:
 * Limits the memory that a transport keeps for the peers that it was connected to, which grew with each new peer
 * Fixes the connection of a peer that disconnects right after its first message staying in memory, and the peer not being reported as lost
 * Sends the replies, and the updates of a subscription, over the TCP/IP connection that the request or the subscription arrived on
+* The broker of a provider accepts updates only from that provider, and a shared broker tells the publishers apart by their TCP/IP connection: before, a peer could publish as another provider, or break its registration, by stating its address (providers that publish on the same broker need one created with the MALBrokerManager, not the broker of another provider)
 * Starts the interactions with a peer only over a TCP/IP connection to its address, and no longer over a connection that the peer opened: a peer that is called must accept connections
 * Writes each reply over HTTP to the response of its own request, also when several requests have the same transaction identifier
 * Fixes a request over HTTP to an unknown endpoint, or in an unknown encoding, which could wait for its timeout instead of getting the error

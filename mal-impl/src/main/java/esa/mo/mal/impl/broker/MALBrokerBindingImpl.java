@@ -24,6 +24,7 @@ package esa.mo.mal.impl.broker;
 import esa.mo.mal.impl.MALContextImpl;
 import esa.mo.mal.impl.ServiceComponentImpl;
 import esa.mo.mal.impl.transport.ChainChannel;
+import esa.mo.mal.impl.transport.ChainTransport;
 import esa.mo.mal.impl.transport.TransportMessage;
 import java.util.Map;
 import java.util.logging.Level;
@@ -32,6 +33,7 @@ import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
 import org.ccsds.moims.mo.mal.structures.*;
 import org.ccsds.moims.mo.mal.transport.MALEndpoint;
 import org.ccsds.moims.mo.mal.transport.MALMessage;
+import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransmitErrorListener;
 
 /**
@@ -41,6 +43,10 @@ public class MALBrokerBindingImpl extends ServiceComponentImpl implements MALBro
 
     private final MALBrokerImpl brokerImpl;
     private MALTransmitErrorListener listener;
+    /**
+     * The provider that owns the broker, or null if the broker is shared.
+     */
+    private volatile URI owner;
 
     /**
      * Constructor.
@@ -129,6 +135,47 @@ public class MALBrokerBindingImpl extends ServiceComponentImpl implements MALBro
      */
     void init() {
         this.brokerImpl.addBinding(this);
+    }
+
+    /**
+     * Makes this the broker of one provider: no other may publish on it.
+     *
+     * @param provider The URI of the provider.
+     */
+    public void setOwner(final URI provider) {
+        this.owner = provider;
+    }
+
+    /**
+     * Returns whether a message states the provider that owns this broker as
+     * its sender.
+     *
+     * @param header The header of the message.
+     * @return True if the broker is not shared, and the message states the
+     * address of its provider.
+     */
+    public boolean isFromOwner(final MALMessageHeader header) {
+        final URI provider = owner;
+        return provider != null && provider.getValue().equals(header.getFrom().getValue());
+    }
+
+    /**
+     * Returns whether the sender of a message may publish on this broker. A
+     * shared broker is open to all publishers. The broker of a provider is only
+     * open to that provider, whose messages do not arrive over a link.
+     *
+     * @param header The header of the message.
+     * @param received The message as the transport received it, or null if it
+     * is not known.
+     * @return True if the sender may publish.
+     */
+    public boolean mayPublish(final MALMessageHeader header, final TransportMessage received) {
+        if (owner == null) {
+            return true;
+        }
+        final boolean checkDelivery = transport instanceof ChainTransport
+                && ((ChainTransport) transport).isInProcessSupported();
+        return isFromOwner(header) && (!checkDelivery || (received != null && received.isInProcess()));
     }
 
     @Override

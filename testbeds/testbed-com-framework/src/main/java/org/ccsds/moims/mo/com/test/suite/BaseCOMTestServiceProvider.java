@@ -147,7 +147,7 @@ public abstract class BaseCOMTestServiceProvider extends UriCOMTestServiceProvid
                 new UInteger(1), // number of priority levels
                 null,
                 Boolean.TRUE, // isPublisher
-                null,
+                createSharedBroker(LocalMALInstance.ACTIVITY_EVENT_NAME + "Broker"),
                 null);
 
         MALProvider eventTestProvider = defaultProviderMgr.createProvider(
@@ -226,6 +226,29 @@ public abstract class BaseCOMTestServiceProvider extends UriCOMTestServiceProvid
                 activityEventRelayProvider.getURI(), activityEventRelayProvider.getBrokerURI());
 
         return activityEventRelayProvider;
+    }
+
+    /**
+     * Creates a broker for the activity events. The consumer of the tests
+     * publishes some of them too, and the broker of a provider only accepts
+     * the updates of that provider.
+     *
+     * @param name The local name of the broker.
+     * @return The URI of the broker.
+     * @throws MALException If the broker cannot be created.
+     */
+    public URI createSharedBroker(String name) throws MALException {
+        return defaultMal.createBrokerManager().createBrokerBinding(
+                null,
+                name,
+                getProtocol(),
+                new Blob(new byte[0]),
+                new QoSLevel[]{
+                    QoSLevel.ASSURED
+                },
+                new UInteger(1), // number of priority levels
+                new Hashtable(),
+                null).getURI();
     }
 
     abstract protected void initProviders();

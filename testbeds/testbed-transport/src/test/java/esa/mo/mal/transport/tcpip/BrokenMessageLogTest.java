@@ -124,6 +124,10 @@ public class BrokenMessageLogTest {
     @Test(timeout = 60000)
     public void aBrokenMessageToAProviderIsOneLine() throws Exception {
         final MALProvider provider = provider();
+        // The broker of the provider refuses a peer that publishes, unread
+        final URI broker = context.createBrokerManager().createBrokerBinding(null, "broker", "maltcp",
+                new Blob(new byte[0]), new QoSLevel[]{QoSLevel.ASSURED}, new UInteger(1),
+                new HashMap<Object, Object>(), new NamedValueList()).getURI();
         final Map<String, Object> lines = new TreeMap<String, Object>();
         final Map<String, Object> expected = new TreeMap<String, Object>();
         final List<String> answered = new ArrayList<String>();
@@ -140,7 +144,7 @@ public class BrokenMessageLogTest {
             {"DEREGISTER", InteractionType.PUBSUB, 7, TestArea.MONITOR, "monitor", "subscriptionIds"}}) {
 
             final InteractionType type = (InteractionType) kind[1];
-            final URI to = (type == InteractionType.PUBSUB) ? provider.getBrokerURI() : provider.getURI();
+            final URI to = (type == InteractionType.PUBSUB) ? broker : provider.getURI();
             expected.put((String) kind[0], 1);
             received.clear();
             lines.put((String) kind[0], log.linesAfter(() -> send(peer, to, type, (Integer) kind[2], 1L,

@@ -478,6 +478,9 @@ public class MALReceiver implements MALMessageListener {
         final MALBrokerBindingImpl brokerHandler = brokers.get(msg.getHeader().getTo().getValue());
 
         if (brokerHandler != null) {
+            if (isRefusedPublisher(brokerHandler, msg, address)) {
+                return;
+            }
             if (msg.getBody() instanceof MALPublishRegisterBody) {
                 // update register list
                 final MALInteraction interaction = new PubSubIPProviderHandler(sender, address, msg);
@@ -533,6 +536,9 @@ public class MALReceiver implements MALMessageListener {
             final MALBrokerBindingImpl brokerHandler = brokers.get(msg.getHeader().getTo().getValue());
 
             if (null != brokerHandler) {
+                if (isRefusedPublisher(brokerHandler, msg, address)) {
+                    return;
+                }
                 if (msg.getBody() instanceof MALPublishBody) {
                     try {
                         final MALInteraction interaction = new PubSubIPProviderHandler(sender, address, msg);
@@ -564,6 +570,38 @@ public class MALReceiver implements MALMessageListener {
                         new DestinationUnknownException("Broker unknown at this address"));
             }
         }
+    }
+
+    /**
+     * Refuses a message of a publisher that may not publish on the broker, such
+     * as a peer that states the address of the provider of the broker.
+     *
+     * @return True if the message was refused, and answered where possible.
+     */
+    private boolean isRefusedPublisher(final MALBrokerBindingImpl broker, final MALMessage msg,
+            final Address address) {
+        final MALMessageHeader header = msg.getHeader();
+        final TransportMessage received = (address == null) ? null : address.getReceived();
+
+        if (broker.mayPublish(header, received)) {
+            return false;
+        }
+
+        MALContextFactoryImpl.LOGGER.log(Level.WARNING,
+                "Refused a message that is not from the provider of the broker {0}. It states the sender: {1}",
+                new Object[]{header.getTo(), header.getFrom()});
+
+        // Without a way back to the sender, the answer goes to the address that
+        // it states: to the provider, which did not send the message
+        final boolean answersTheSender = received != null
+                && (received.getConnection() != null || received.getReplyHandle() != null);
+
+        if (answersTheSender || !broker.isFromOwner(header)) {
+            sender.returnError(address, header, header.calculateReturnStage(),
+                    new AuthorisationFailException("Only the provider of this broker may publish on it"));
+        }
+
+        return true;
     }
 
     private void handleNotify(final MALMessage msg) throws MALInteractionException, MALException {
@@ -651,6 +689,9 @@ public class MALReceiver implements MALMessageListener {
         final MALBrokerBindingImpl brokerHandler = brokers.get(msg.getHeader().getTo().getValue());
 
         if (null != brokerHandler) {
+            if (isRefusedPublisher(brokerHandler, msg, address)) {
+                return;
+            }
             // update register list
             final MALInteraction interaction = new PubSubIPProviderHandler(sender, address, msg);
             brokerHandler.getBrokerImpl().getHandler().handlePublishDeregister(interaction);

@@ -59,8 +59,24 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
     private record ConsumerKey(String uri, ChainChannel connection) {
     }
 
+    /**
+     * A publisher of one operation: its URI and its connection, as for a
+     * consumer.
+     */
+    private record PublisherKey(String uri, int operation, ChainChannel connection) {
+
+        /**
+         * Returns whether this is another connection of the given publisher,
+         * which closed.
+         */
+        boolean isClosedConnectionOf(final PublisherKey publisher) {
+            return connection != null && connection.isClosed()
+                    && operation == publisher.operation && uri.equals(publisher.uri);
+        }
+    }
+
     private final List<MALBrokerBindingImpl> brokers = new LinkedList<>();
-    private final Map<String, Map<String, PublisherSource>> providers = new HashMap<>();
+    private final Map<PublisherKey, PublisherSource> publishers = new HashMap<>();
     private final Map<String, Map<ConsumerKey, SubscriptionSource>> consumers = new HashMap<>();
 
     /**
@@ -101,7 +117,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         final String providerKey = hdr.getFrom().getValue();
 
         report(providerKey);
-        PublisherSource s = this.getPublisherSource(providerKey, hdr, true);
+        PublisherSource s = this.getPublisherSource(interaction, true);
         s.setSubscriptionKeyNames(body.getSubscriptionKeyNames());
         report(providerKey);
     }
@@ -111,7 +127,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
             final MALPublishBody body) throws MALInteractionException, MALException {
         final MALMessageHeader hdr = interaction.getMessageHeader();
         // Generate the Notify Messages (the matching is done inside it!)
-        final List<NotifyMessage> notifyList = this.generateNotifyMessages(hdr, body);
+        final List<NotifyMessage> notifyList = this.generateNotifyMessages(interaction, body);
         final String brokerKey = hdr.getTo().getValue();
 
         final MALBrokerBindingImpl binding = this.getBinding(brokerKey);
@@ -178,15 +194,12 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         final String providerKey = hdr.getFrom().getValue();
 
         report(providerKey);
-        final Map<String, PublisherSource> subs = this.getProviderRegistrations(providerKey);
 
-        if (subs.remove(getPublisherKey(hdr)) != null) {
+        if (this.getPublisherSource(interaction, false) != null) {
+            publishers.remove(getPublisherKey(interaction));
             MALBrokerImpl.LOGGER.log(Level.FINE, "Removing publisher! Details: {0}", hdr);
         }
 
-        if (subs.isEmpty()) {
-            providers.remove(providerKey);
-        }
         report(providerKey);
     }
 
@@ -204,11 +217,11 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         return null;
     }
 
-    private synchronized List<NotifyMessage> generateNotifyMessages(final MALMessageHeader srcHdr,
+    private synchronized List<NotifyMessage> generateNotifyMessages(final MALInteraction interaction,
             final MALPublishBody publishBody) throws MALInteractionException, MALException {
         MALBrokerImpl.LOGGER.fine("Checking if Provider is registered...");
-        final String providerKey = srcHdr.getFrom().getValue();
-        PublisherSource details = this.getPublisherSource(providerKey, srcHdr, false);
+        final MALMessageHeader srcHdr = interaction.getMessageHeader();
+        PublisherSource details = this.getPublisherSource(interaction, false);
 
         if (details == null) {
             String msg = "Provider not registered! Please register the provider"
@@ -281,8 +294,10 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         if (MALBrokerImpl.LOGGER.isLoggable(Level.FINE)) {
             MALBrokerImpl.LOGGER.fine("START REPORT");
 
-            for (PublisherSource publisherSource : this.getProviderRegistrations(key).values()) {
-                publisherSource.report();
+            for (Map.Entry<PublisherKey, PublisherSource> publisher : publishers.entrySet()) {
+                if (publisher.getKey().uri().equals(key)) {
+                    publisher.getValue().report();
+                }
             }
 
             for (SubscriptionSource subscriptionSource : this.getConsumerSubscriptions(key).values()) {
@@ -326,8 +341,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
 
         final Map<ConsumerKey, SubscriptionSource> subs = this.getConsumerSubscriptions(brokerKey);
         final MALMessageHeader hdr = interaction.getMessageHeader();
-        final ChainChannel connection = (interaction instanceof IPProviderHandler)
-                ? ((IPProviderHandler) interaction).getConnection() : null;
+        final ChainChannel connection = getConnection(interaction);
         final ConsumerKey key = new ConsumerKey(hdr.getFrom().getValue(), connection);
         SubscriptionSource subSource = subs.get(key);
 
@@ -358,33 +372,68 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         }
     }
 
-    private Map<String, PublisherSource> getProviderRegistrations(final String providerKey) {
-        Map<String, PublisherSource> provider = providers.get(providerKey);
+    /**
+     * Returns the registration of a publisher. A publisher registers only once,
+     * so it keeps its registration when its connection closes and it connects
+     * again.
+     */
+    private PublisherSource getPublisherSource(final MALInteraction interaction, final boolean create) {
+        final PublisherKey key = getPublisherKey(interaction);
+        PublisherSource publisher = publishers.get(key);
 
-        if (provider == null) {
-            provider = new HashMap<>();
-            providers.put(providerKey, provider);
-        }
+        if (publisher == null) {
+            publisher = this.removeDisconnectedPublisher(key);
 
-        return provider;
-    }
+            if ((publisher == null) && create) {
+                publisher = new PublisherSource(key.uri() + "_" + key.operation());
+                MALBrokerImpl.LOGGER.log(Level.FINE, "New publisher registering: {0}",
+                        interaction.getMessageHeader());
+            }
 
-    private PublisherSource getPublisherSource(final String providerKey, final MALMessageHeader hdr, final boolean create) {
-        final Map<String, PublisherSource> subs = this.getProviderRegistrations(providerKey);
-        String key = getPublisherKey(hdr);
-        PublisherSource publisher = subs.get(key);
-
-        if ((publisher == null) && create) {
-            publisher = new PublisherSource(key);
-            subs.put(key, publisher);
-            MALBrokerImpl.LOGGER.log(Level.FINE, "New publisher registering: {0}", hdr);
+            if (publisher != null) {
+                publishers.put(key, publisher);
+            }
         }
 
         return publisher;
     }
 
-    private static String getPublisherKey(final MALMessageHeader hdr) {
-        return hdr.getFrom().getValue() + "_" + hdr.getOperation().getValue();
+    /**
+     * Removes the registrations that a publisher made over connections that are
+     * closed now.
+     *
+     * @return One of the removed registrations, or null if there was none.
+     */
+    private PublisherSource removeDisconnectedPublisher(final PublisherKey key) {
+        final Iterator<Map.Entry<PublisherKey, PublisherSource>> all = publishers.entrySet().iterator();
+        PublisherSource removed = null;
+
+        while (all.hasNext()) {
+            final Map.Entry<PublisherKey, PublisherSource> publisher = all.next();
+
+            if (publisher.getKey().isClosedConnectionOf(key)) {
+                removed = publisher.getValue();
+                all.remove();
+            }
+        }
+
+        return removed;
+    }
+
+    private static PublisherKey getPublisherKey(final MALInteraction interaction) {
+        final MALMessageHeader hdr = interaction.getMessageHeader();
+
+        return new PublisherKey(hdr.getFrom().getValue(), hdr.getOperation().getValue(),
+                getConnection(interaction));
+    }
+
+    /**
+     * Returns the connection that a message arrived on, or null if the
+     * transport has none.
+     */
+    private static ChainChannel getConnection(final MALInteraction interaction) {
+        return (interaction instanceof IPProviderHandler)
+                ? ((IPProviderHandler) interaction).getConnection() : null;
     }
 
     private synchronized void handleConsumerCommunicationError(final String brokerKey, final ConsumerKey consumer) {

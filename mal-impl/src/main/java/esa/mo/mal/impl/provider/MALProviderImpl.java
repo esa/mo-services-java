@@ -22,6 +22,7 @@ package esa.mo.mal.impl.provider;
 
 import esa.mo.mal.impl.MALContextImpl;
 import esa.mo.mal.impl.ServiceComponentImpl;
+import esa.mo.mal.impl.broker.MALBrokerBindingImpl;
 import java.util.HashMap;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.MALException;
@@ -107,6 +108,7 @@ public class MALProviderImpl extends ServiceComponentImpl implements MALProvider
                         defaultQoSProperties,
                         null);
                 this.localBrokerUri = this.localBrokerBinding.getURI();
+                this.ownBroker();
             } else {
                 this.localBrokerBinding = null;
                 this.localBrokerUri = null;
@@ -172,6 +174,7 @@ public class MALProviderImpl extends ServiceComponentImpl implements MALProvider
                         defaultQoSProperties,
                         null);
                 this.localBrokerUri = this.localBrokerBinding.getURI();
+                this.ownBroker();
             } else {
                 this.localBrokerBinding = null;
                 this.localBrokerUri = null;
@@ -179,6 +182,15 @@ public class MALProviderImpl extends ServiceComponentImpl implements MALProvider
         } else {
             this.localBrokerBinding = null;
             this.localBrokerUri = null;
+        }
+    }
+
+    /**
+     * Only this provider may publish on its own broker.
+     */
+    private void ownBroker() {
+        if (localBrokerBinding instanceof MALBrokerBindingImpl) {
+            ((MALBrokerBindingImpl) localBrokerBinding).setOwner(this.getURI());
         }
     }
 

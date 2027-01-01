@@ -68,6 +68,10 @@ public class TransportMessage implements MALMessage, java.io.Serializable {
      * What the binding needs to answer the message, if anything.
      */
     private transient Object replyHandle;
+    /**
+     * Whether the transport delivered the message without a link.
+     */
+    private transient boolean inProcess;
 
     /**
      * @param header The message header.
@@ -168,6 +172,22 @@ public class TransportMessage implements MALMessage, java.io.Serializable {
     public void setAnswerTo(final TransportMessage received) {
         this.connection = received.connection;
         this.replyHandle = received.replyHandle;
+    }
+
+    /**
+     * @return True if an endpoint of the same transport sent the message, and
+     * the transport delivered it without a link. Then the address of its sender
+     * is not only what a peer states.
+     */
+    public boolean isInProcess() {
+        return inProcess;
+    }
+
+    /**
+     * Marks the message as delivered without a link.
+     */
+    void setInProcess() {
+        this.inProcess = true;
     }
 
     /**
