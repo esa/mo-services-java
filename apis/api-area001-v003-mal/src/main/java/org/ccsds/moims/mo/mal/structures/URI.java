@@ -36,6 +36,18 @@ public class URI implements Attribute {
     private static final long serialVersionUID = Attribute.URI_SHORT_FORM;
 
     /**
+     * The maximum number of entries in cachedRootURIs. The map is cleared when
+     * it is full, because the URIs of received messages are chosen by the peer.
+     */
+    static final int MAX_CACHED_URIS = 1024;
+
+    /**
+     * The maximum length of a URI that is cached. Longer URIs are parsed on
+     * each call.
+     */
+    static final int MAX_CACHED_URI_LENGTH = 512;
+
+    /**
      * Map of cachedRootURIs. This associates a full URI to its root URI.
      */
     private final static ConcurrentHashMap<String, String> cachedRootURIs
@@ -103,10 +115,23 @@ public class URI implements Attribute {
             }
 
             rootURI = value.substring(0, serviceDelimPosition);
-            cachedRootURIs.put(value, rootURI);
+
+            if (value.length() <= MAX_CACHED_URI_LENGTH) {
+                if (cachedRootURIs.size() >= MAX_CACHED_URIS) {
+                    cachedRootURIs.clear();
+                }
+                cachedRootURIs.put(value, rootURI);
+            }
         }
 
         return rootURI;
+    }
+
+    /**
+     * @return The number of cached root URIs (for tests).
+     */
+    static int cachedRootURICount() {
+        return cachedRootURIs.size();
     }
 
     /**

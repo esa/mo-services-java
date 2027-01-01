@@ -34,6 +34,17 @@ import org.ccsds.moims.mo.mal.structures.URI;
 public class TransportAddressing {
 
     /**
+     * The maximum number of entries in cachedRoutingParts. The map is cleared
+     * when it is full, because the URIs of received messages are chosen by the
+     * peer.
+     */
+    static final int MAX_CACHED_URIS = 1024;
+    /**
+     * The maximum length of a URI that is cached. Longer URIs are parsed on
+     * each call.
+     */
+    static final int MAX_CACHED_URI_LENGTH = 512;
+    /**
      * The string used to represent this protocol.
      */
     private final String protocol;
@@ -202,7 +213,8 @@ public class TransportAddressing {
 
     /**
      * Returns the routing part of a URI, i.e. the endpoint identifier. Results
-     * are cached, as the same URIs are parsed repeatedly.
+     * are cached, as the same URIs are parsed repeatedly. The cache is bounded
+     * in the number of URIs and in their length.
      *
      * @param uriValue The URI value.
      * @return The routing part of the URI.
@@ -218,9 +230,22 @@ public class TransportAddressing {
             }
 
             routingPart = uriValue.substring(iFirst + 1, iSecond);
-            cachedRoutingParts.put(uriValue, routingPart);
+
+            if (uriValue.length() <= MAX_CACHED_URI_LENGTH) {
+                if (cachedRoutingParts.size() >= MAX_CACHED_URIS) {
+                    cachedRoutingParts.clear();
+                }
+                cachedRoutingParts.put(uriValue, routingPart);
+            }
         }
 
         return routingPart;
+    }
+
+    /**
+     * @return The number of cached routing parts (for tests).
+     */
+    int cachedRoutingPartCount() {
+        return cachedRoutingParts.size();
     }
 }

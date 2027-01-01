@@ -36,6 +36,7 @@ The different versions and respective updates are the following:
 * Fixes the broker keeping the registration of a provider that deregistered; the deregistration is handled after the updates that the provider published before it
 * Reserves the memory for a received message as its data arrives, not for the length that the sender declares (TCP/IP and HTTP transports, the draft header of the SPP transport, and the Strings and Blobs of the binary encodings)
 * Refuses to decode a heterogeneous list with more than 1 million entries, as already done for the homogeneous lists
+* Limits the caches of parsed URIs, which grew with each new address in the received messages
 * Fixes the split binary encoding decoding wrong Booleans and NULLs in messages with more than about 524,000 Booleans and nullable fields
 * Fixes the TCP/IP transport not decoding messages of 256 MB or more, nor negative or large Integers in the header supplements
 * Fixes the XML encoding cutting texts with special characters (such as & and <), and long texts and Blobs
