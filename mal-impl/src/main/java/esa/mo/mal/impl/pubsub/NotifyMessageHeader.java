@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.impl.pubsub;
 
+import esa.mo.mal.impl.transport.ChainChannel;
 import java.util.Map;
 import org.ccsds.moims.mo.mal.structures.Identifier;
 
@@ -42,6 +43,10 @@ public class NotifyMessageHeader {
      * The QoS properties of the subscription.
      */
     private final Map qosProps;
+    /**
+     * The connection that the subscription arrived on; may be null.
+     */
+    private final ChainChannel connection;
 
     /**
      * Constructor.
@@ -49,11 +54,24 @@ public class NotifyMessageHeader {
      * @param uriTo The URI of the subscriber.
      * @param transactionId The transaction id of the subscription.
      * @param qosProps The QoS properties of the subscription.
+     * @param connection The connection that the subscription arrived on, or
+     * null if the transport has none.
      */
-    public NotifyMessageHeader(Identifier uriTo, Long transactionId, Map qosProps) {
+    public NotifyMessageHeader(Identifier uriTo, Long transactionId, Map qosProps,
+            ChainChannel connection) {
         this.uriTo = uriTo;
         this.transactionId = transactionId;
         this.qosProps = qosProps;
+        this.connection = connection;
+    }
+
+    /**
+     * Returns the connection to notify the subscriber over.
+     *
+     * @return The connection, or null to notify by address.
+     */
+    public ChainChannel getConnection() {
+        return connection;
     }
 
     /**

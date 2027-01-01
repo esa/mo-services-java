@@ -20,14 +20,17 @@
  */
 package esa.mo.mal.impl.broker;
 
+import esa.mo.mal.impl.interactionpatterns.IPProviderHandler;
 import esa.mo.mal.impl.pubsub.NotifyMessage;
 import esa.mo.mal.impl.pubsub.NotifyMessageBody;
 import esa.mo.mal.impl.pubsub.SubscriptionSource;
 import esa.mo.mal.impl.pubsub.PublisherSource;
 import esa.mo.mal.impl.pubsub.UpdateKeyValues;
+import esa.mo.mal.impl.transport.ChainChannel;
 import esa.mo.mal.impl.util.MALCloseable;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -48,9 +51,17 @@ import org.ccsds.moims.mo.mal.transport.*;
  */
 public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
 
+    /**
+     * A consumer: its URI, which is only what it states, and the connection
+     * that its messages arrive on, or null if the transport has none. A peer
+     * that states the URI of another consumer is another consumer.
+     */
+    private record ConsumerKey(String uri, ChainChannel connection) {
+    }
+
     private final List<MALBrokerBindingImpl> brokers = new LinkedList<>();
     private final Map<String, Map<String, PublisherSource>> providers = new HashMap<>();
-    private final Map<String, Map<String, SubscriptionSource>> consumers = new HashMap<>();
+    private final Map<String, Map<ConsumerKey, SubscriptionSource>> consumers = new HashMap<>();
 
     /**
      * Constructor.
@@ -77,7 +88,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
 
         report(brokerKey);
         if (subscription != null) {
-            SubscriptionSource sub = this.getConsumerEntry(brokerKey, hdr, true);
+            SubscriptionSource sub = this.getConsumerEntry(brokerKey, interaction, true);
             sub.addSubscription(hdr, subscription);
         }
         report(brokerKey);
@@ -103,29 +114,32 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         final List<NotifyMessage> notifyList = this.generateNotifyMessages(hdr, body);
         final String brokerKey = hdr.getTo().getValue();
 
+        final MALBrokerBindingImpl binding = this.getBinding(brokerKey);
+
         // Dispatch the Notify messages
         for (NotifyMessage msg : notifyList) {
-            String consumerURI = msg.getHeader().getUriTo().getValue();
-            MALBrokerBinding binding = this.getBinding(consumerURI);
+            final String consumerURI = msg.getHeader().getUriTo().getValue();
+            final ChainChannel connection = msg.getHeader().getConnection();
+            final ConsumerKey consumer = new ConsumerKey(consumerURI, connection);
 
             if (binding == null) {
                 MALBrokerImpl.LOGGER.log(Level.WARNING,
                         "The Broker was unable to find a binding to URI: {0}",
                         consumerURI);
-                handleConsumerCommunicationError(brokerKey, consumerURI);
+                handleConsumerCommunicationError(brokerKey, consumer);
                 continue;
             }
 
             NotifyMessageBody msgBody = msg.getBody();
 
             try {
-                binding.sendNotify(msgBody.getArea(),
+                binding.sendNotify(connection,
+                        msgBody.getArea(),
                         msgBody.getService(),
                         msgBody.getOperation(),
                         msgBody.getVersion(),
                         new URI(consumerURI),
                         msg.getHeader().getTransactionId(),
-                        msgBody.getDomain(),
                         msg.getHeader().getQosProps(),
                         msgBody.getSubscriptionId(),
                         hdr.getSupplements(),
@@ -135,7 +149,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
                 MALBrokerImpl.LOGGER.log(Level.WARNING,
                         "The Broker was unable to send the NOTIFY message:\n{0}",
                         msgBody.toString());
-                handleConsumerCommunicationError(brokerKey, consumerURI);
+                handleConsumerCommunicationError(brokerKey, consumer);
             }
         }
     }
@@ -150,7 +164,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         report(brokerKey);
 
         if ((subIds != null) && !subIds.isEmpty()) {
-            SubscriptionSource sub = this.getConsumerEntry(brokerKey, hdr, false);
+            SubscriptionSource sub = this.getConsumerEntry(brokerKey, interaction, false);
             internalDeregisterSubscriptions(brokerKey, sub, subIds);
         }
 
@@ -176,9 +190,13 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         report(providerKey);
     }
 
-    private synchronized MALBrokerBinding getBinding(String uriTo) {
+    /**
+     * Returns the binding of a broker. Its consumers registered with it, so it
+     * is the one that reaches them.
+     */
+    private synchronized MALBrokerBindingImpl getBinding(final String brokerKey) {
         for (MALBrokerBindingImpl binding : brokers) {
-            if (binding.hasSubscriber(uriTo)) {
+            if (binding.getURI().getValue().equals(brokerKey)) {
                 return binding;
             }
         }
@@ -241,6 +259,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         List<NotifyMessage> notifyMessages = new LinkedList<>();
 
         final String brokerKey = srcHdr.getTo().getValue();
+        this.removeDisconnectedConsumers(brokerKey);
         Collection<SubscriptionSource> subSources = this.getConsumerSubscriptions(brokerKey).values();
 
         // Iterate through all the consumers and generate
@@ -283,13 +302,13 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
      * @return True if subscriptions are held for that consumer.
      */
     synchronized boolean hasSubscriptions(final String brokerKey, final String consumerURI) {
-        final Map<String, SubscriptionSource> subs = consumers.get(brokerKey);
+        final Map<ConsumerKey, SubscriptionSource> subs = consumers.get(brokerKey);
 
-        return subs != null && subs.containsKey(consumerURI);
+        return subs != null && subs.keySet().stream().anyMatch(key -> key.uri().equals(consumerURI));
     }
 
-    private Map<String, SubscriptionSource> getConsumerSubscriptions(final String brokerKey) {
-        Map<String, SubscriptionSource> subs = consumers.get(brokerKey);
+    private Map<ConsumerKey, SubscriptionSource> getConsumerSubscriptions(final String brokerKey) {
+        Map<ConsumerKey, SubscriptionSource> subs = consumers.get(brokerKey);
 
         if (subs == null) {
             subs = new HashMap<>();
@@ -300,17 +319,43 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
     }
 
     private SubscriptionSource getConsumerEntry(final String brokerKey,
-            final MALMessageHeader hdr, final boolean create) {
-        final Map<String, SubscriptionSource> subs = this.getConsumerSubscriptions(brokerKey);
-        final String consumerKey = hdr.getFrom().getValue();
-        SubscriptionSource subSource = subs.get(consumerKey);
+            final MALInteraction interaction, final boolean create) {
+        if (create) {
+            this.removeDisconnectedConsumers(brokerKey);
+        }
+
+        final Map<ConsumerKey, SubscriptionSource> subs = this.getConsumerSubscriptions(brokerKey);
+        final MALMessageHeader hdr = interaction.getMessageHeader();
+        final ChainChannel connection = (interaction instanceof IPProviderHandler)
+                ? ((IPProviderHandler) interaction).getConnection() : null;
+        final ConsumerKey key = new ConsumerKey(hdr.getFrom().getValue(), connection);
+        SubscriptionSource subSource = subs.get(key);
 
         if ((subSource == null) && create) {
-            subSource = new SubscriptionSource(hdr);
-            subs.put(consumerKey, subSource);
+            subSource = new SubscriptionSource(hdr, connection);
+            subs.put(key, subSource);
         }
 
         return subSource;
+    }
+
+    /**
+     * Removes the consumers whose connection closed. The transport does not
+     * report each of them: a peer is not lost while another connection states
+     * the same address.
+     */
+    private void removeDisconnectedConsumers(final String brokerKey) {
+        final Iterator<SubscriptionSource> all = this.getConsumerSubscriptions(brokerKey).values().iterator();
+
+        while (all.hasNext()) {
+            final SubscriptionSource consumer = all.next();
+
+            if (consumer.isDisconnected()) {
+                MALBrokerImpl.LOGGER.log(Level.FINE,
+                        "Removing the Subscriptions of a Consumer that disconnected: {0}", consumer.getSignature());
+                all.remove();
+            }
+        }
     }
 
     private Map<String, PublisherSource> getProviderRegistrations(final String providerKey) {
@@ -342,8 +387,8 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
         return hdr.getFrom().getValue() + "_" + hdr.getOperation().getValue();
     }
 
-    private void handleConsumerCommunicationError(final String brokerKey, final String consumerURI) {
-        final SubscriptionSource entry = this.getConsumerSubscriptions(brokerKey).get(consumerURI);
+    private synchronized void handleConsumerCommunicationError(final String brokerKey, final ConsumerKey consumer) {
+        final SubscriptionSource entry = this.getConsumerSubscriptions(brokerKey).get(consumer);
 
         if (entry != null) {
             entry.incrementCommsErrorCount();
@@ -351,7 +396,7 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
             // Deregister the subscription if it is unreachable
             if (entry.getCommsErrorCount() != 0) {
                 MALBrokerImpl.LOGGER.log(Level.WARNING,
-                        "Removing the Consumer Subscription: {0}", consumerURI);
+                        "Removing the Consumer Subscription: {0}", consumer.uri());
 
                 internalDeregisterSubscriptions(brokerKey, entry, null);
             }
@@ -363,7 +408,9 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
      * the transport reports as gone.
      *
      * Without this the subscriptions are only dropped one at a time, each after
-     * a NOTIFY has failed to reach a consumer that is no longer there.
+     * a NOTIFY has failed to reach a consumer that is no longer there. A
+     * consumer whose own connection is open is kept: the connection that was
+     * lost only stated the same address.
      *
      * @param remoteUriPrefix The prefix shared by the URIs of the lost peer.
      */
@@ -372,27 +419,26 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
             return;
         }
 
-        // Collected first, because deregistering removes entries from the very
-        // maps that are being walked.
-        final List<String[]> lost = new LinkedList<>();
+        final Iterator<Map<ConsumerKey, SubscriptionSource>> brokerSubs = consumers.values().iterator();
 
-        for (Map.Entry<String, Map<String, SubscriptionSource>> broker : consumers.entrySet()) {
-            for (String consumerURI : broker.getValue().keySet()) {
-                if (consumerURI.startsWith(remoteUriPrefix)) {
-                    lost.add(new String[]{broker.getKey(), consumerURI});
+        while (brokerSubs.hasNext()) {
+            final Map<ConsumerKey, SubscriptionSource> subs = brokerSubs.next();
+            subs.entrySet().removeIf(entry -> {
+                final String consumerURI = entry.getKey().uri();
+                final ChainChannel connection = entry.getKey().connection();
+                final boolean lost = consumerURI.startsWith(remoteUriPrefix)
+                        && (connection == null || connection.isClosed());
+
+                if (lost) {
+                    MALBrokerImpl.LOGGER.log(Level.FINE,
+                            "Removing the Subscriptions of a Consumer that is gone: {0}", consumerURI);
                 }
-            }
-        }
 
-        for (String[] entry : lost) {
-            final String brokerKey = entry[0];
-            final String consumerURI = entry[1];
-            final SubscriptionSource subSource = getConsumerSubscriptions(brokerKey).get(consumerURI);
+                return lost;
+            });
 
-            if (subSource != null) {
-                MALBrokerImpl.LOGGER.log(Level.FINE,
-                        "Removing the Subscriptions of a Consumer that is gone: {0}", consumerURI);
-                internalDeregisterSubscriptions(brokerKey, subSource, null);
+            if (subs.isEmpty()) {
+                brokerSubs.remove();
             }
         }
     }
@@ -405,8 +451,8 @@ public class MALBrokerHandlerImpl implements MALBrokerHandler, MALCloseable {
 
         subSource.removeSubscriptions(subscriptionIds);
         if (!subSource.active()) {
-            Map<String, SubscriptionSource> subs = getConsumerSubscriptions(brokerKey);
-            subs.remove(subSource.getSignature());
+            Map<ConsumerKey, SubscriptionSource> subs = getConsumerSubscriptions(brokerKey);
+            subs.remove(new ConsumerKey(subSource.getSignature(), subSource.getConnection()));
 
             if (subs.isEmpty()) {
                 consumers.remove(brokerKey);

@@ -489,6 +489,7 @@ final class Reliability {
         synchronized (receiveLock) {
             flow = receiveFlow(id, seq.getValue());
             flow.header = header;
+            flow.connection = message.getConnection();
             accept(flow, seq.getValue(), message);
             acknowledge = !flow.ackScheduled;
             flow.ackScheduled = true;
@@ -636,10 +637,12 @@ final class Reliability {
      */
     private void acknowledge(final ReceiveFlow flow) {
         final MALMessageHeader received;
+        final ChainChannel connection;
         final NamedValueList supplements = new NamedValueList();
         synchronized (receiveLock) {
             flow.ackScheduled = false;
             received = flow.header;
+            connection = flow.connection;
             long mask = 0;
             for (final Integer seq : flow.received) {
                 final int bit = (seq - flow.expected) & SEQUENCE_MASK;
@@ -655,6 +658,7 @@ final class Reliability {
         try {
             final TransportMessage ack = network.acknowledgement(received, supplements);
             if (ack != null) {
+                ack.setConnection(connection);
                 network.transmit(ack);
                 acknowledgements.incrementAndGet();
             }
@@ -862,6 +866,10 @@ final class Reliability {
          * acknowledgement.
          */
         private MALMessageHeader header;
+        /**
+         * The connection that the latest message arrived on; may be null.
+         */
+        private ChainChannel connection;
         private long gapSince = -1;
         private boolean gapTimerArmed;
         private boolean ackScheduled;

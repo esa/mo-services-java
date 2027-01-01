@@ -323,7 +323,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
         final BodyEncoding received = BodyEncoding.ofId(encodingId);
         if (received == null) {
             final String text = "Unknown body encoding identifier: " + encodingId;
-            returnErrorMessage(null, header, MALHelper.BAD_ENCODING_ERROR_NUMBER, text);
+            returnErrorMessage(null, header, null, MALHelper.BAD_ENCODING_ERROR_NUMBER, text);
             throw new MALException(text);
         }
         return streams.forEncoding(received);
@@ -334,6 +334,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
         if (message == null) {
             return;
         }
+        message.setConnection(source);
         final Runnable registration = (source != null) ? () -> {
             if (source.getRemoteURI() == null) {
                 peers.registerIncoming(source, message.getHeader());
@@ -356,7 +357,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
             final String text) throws MALException {
         // Over HTTP a reply finds its request by the address it comes from
         returnErrorMessage(endpoints.getByRoutingName(getRoutingPart(header.getTo().getValue())),
-                header, errorNumber, text);
+                header, null, errorNumber, text);
     }
 
     @Override
@@ -400,9 +401,11 @@ public final class ChainTransport implements MALTransport, TransportContext {
         final String destinationURI = header.getTo().getValue();
         final String remoteRootURI = addressing.getRootURI(new URI(destinationURI));
 
-        // A message to an endpoint of this transport is delivered in-process.
+        // A message to an endpoint of this transport is delivered in-process,
+        // but not the answer to a peer that states a local address as its own.
         final String endpointUriPart = getRoutingPart(destinationURI);
         if (inProcessSupport
+                && msg.getConnection() == null
                 && addressing.matchesLocalBase(remoteRootURI)
                 && endpoints.containsRoutingName(endpointUriPart)) {
             LOGGER.log(Level.FINE, "Routing msg internally to: {0}", endpointUriPart);
@@ -431,7 +434,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
                     new Object[]{remoteRootURI, destinationURI});
 
             final String targetURI = addressing.getRootURI(binding.route(msg));
-            final ChainChannel channel = peers.outgoing(header, targetURI);
+            final ChainChannel channel = peers.channelFor(header, msg.getConnection(), targetURI);
             final AtomicReference<Exception> encodeFailure = new AtomicReference<>();
             CompletableFuture<Void> written;
             try {
@@ -488,7 +491,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
             if (failure != null) {
                 LOGGER.log(Level.WARNING, "Could not write to " + targetURI, failure);
                 if (!channel.isClosed()) {
-                    ForkJoinPool.commonPool().execute(() -> communicationError(targetURI, null));
+                    ForkJoinPool.commonPool().execute(() -> communicationError(targetURI, channel));
                 }
             }
         });
@@ -531,8 +534,8 @@ public final class ChainTransport implements MALTransport, TransportContext {
                         + "uri, in particular, the ending part! Usually happens when there "
                         + "are previous PUBSUB connections from a previously closed application.",
                         endpointUriPart);
-                returnErrorMessage(null, msg.getHeader(), MALHelper.DESTINATION_UNKNOWN_ERROR_NUMBER,
-                        "Endpoint not found: " + endpointUriPart);
+                returnErrorMessage(null, msg.getHeader(), msg.getConnection(),
+                        MALHelper.DESTINATION_UNKNOWN_ERROR_NUMBER, "Endpoint not found: " + endpointUriPart);
             }
         } catch (Exception | Error e) {
             LOGGER.log((e instanceof Error) ? Level.SEVERE : Level.WARNING,
@@ -540,7 +543,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
             final StringWriter wrt = new StringWriter();
             e.printStackTrace(new PrintWriter(wrt));
             try {
-                returnErrorMessage(endpoint, msg.getHeader(), MALHelper.INTERNAL_ERROR_NUMBER,
+                returnErrorMessage(endpoint, msg.getHeader(), msg.getConnection(), MALHelper.INTERNAL_ERROR_NUMBER,
                         "Error occurred: " + e.toString() + " : " + wrt.toString());
             } catch (MALException ex) {
                 LOGGER.log(Level.SEVERE, "Error occurred while trying to return error msg!", ex);
@@ -569,12 +572,13 @@ public final class ChainTransport implements MALTransport, TransportContext {
     }
 
     private void returnErrorMessage(final Endpoint endpoint, final MALMessageHeader srcHdr,
-            final UInteger errorNumber, final String errorMsg) throws MALException {
-        errorReplies.returnError(endpoint, srcHdr, errorNumber, errorMsg);
+            final ChainChannel connection, final UInteger errorNumber, final String errorMsg)
+            throws MALException {
+        errorReplies.returnError(endpoint, srcHdr, connection, errorNumber, errorMsg);
     }
 
     /**
-     * @return The number of peers with a registered channel (for diagnostics
+     * @return The number of registered channels (for diagnostics
      * and tests).
      */
     int channelCount() {

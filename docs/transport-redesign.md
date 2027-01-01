@@ -1090,9 +1090,16 @@ how a transport moves bytes.
   is also reported as a communication error, which replaces the channel and
   tells the endpoints the peer is lost. An encoding failure is an
   INTERNAL error unless the transport names one (TCP/IP: BAD_ENCODING).
-* **Receiving.** A transport hands each decoded message to `receive`. A duplex
-  channel (a TCP connection) learns its peer from its first message and is
-  registered for the replies to that peer; one-way transports pass no channel,
+* **Receiving.** A transport hands each decoded message to `receive`. Over a
+  duplex channel (a TCP connection), the message keeps the channel it arrived
+  on, and the MAL sends the replies, and the updates of a subscription, over
+  that channel. The sender's address is only what the header states, so it does
+  not select the connection: two peers that state the same address each get
+  their own replies. Once the channel closed, a reply goes over a new connection
+  to the address (`connectwhenconsumeroffline`), never over that of another
+  peer. Messages that start an interaction only use the channels that the
+  transport opened. A reply that an application creates from the header alone,
+  without the MAL, is still sent by address. One-way transports pass no channel,
   and their replies go out over a channel to the sender.
 * **Two corrections on the way.** A connection that closes after its peer has
   reconnected no longer drops the peer's newer connection or reports the peer

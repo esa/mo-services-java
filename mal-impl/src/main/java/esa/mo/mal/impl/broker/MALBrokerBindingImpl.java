@@ -23,9 +23,9 @@ package esa.mo.mal.impl.broker;
 
 import esa.mo.mal.impl.MALContextImpl;
 import esa.mo.mal.impl.ServiceComponentImpl;
+import esa.mo.mal.impl.transport.ChainChannel;
+import esa.mo.mal.impl.transport.TransportMessage;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.*;
 import org.ccsds.moims.mo.mal.broker.MALBrokerBinding;
@@ -39,7 +39,6 @@ import org.ccsds.moims.mo.mal.transport.MALTransmitErrorListener;
  */
 public class MALBrokerBindingImpl extends ServiceComponentImpl implements MALBrokerBinding {
 
-    private final Set<String> subscriberSet = new TreeSet<>();
     private final MALBrokerImpl brokerImpl;
     private MALTransmitErrorListener listener;
 
@@ -146,6 +145,28 @@ public class MALBrokerBindingImpl extends ServiceComponentImpl implements MALBro
             final UpdateHeader updateHeader,
             final Object... updateObjects)
             throws IllegalArgumentException, MALInteractionException, MALException {
+        return sendNotify(null, area, service, operation, version, subscriber, transactionId,
+                notifyQosProps, subscriptionId, supplements, updateHeader, updateObjects);
+    }
+
+    /**
+     * Sends a NOTIFY over the connection of the subscriber.
+     *
+     * @param connection The connection that the subscription arrived on, or
+     * null to send by the address of the subscriber.
+     */
+    MALMessage sendNotify(final ChainChannel connection,
+            final UShort area,
+            final UShort service,
+            final UShort operation,
+            final UOctet version,
+            final URI subscriber,
+            final Long transactionId,
+            final Map notifyQosProps,
+            final Identifier subscriptionId,
+            final NamedValueList supplements,
+            final UpdateHeader updateHeader,
+            final Object... updateObjects) throws MALInteractionException, MALException {
         final Object[] body = new Object[2 + updateObjects.length];
         body[0] = subscriptionId;
         body[1] = updateHeader;
@@ -171,6 +192,9 @@ public class MALBrokerBindingImpl extends ServiceComponentImpl implements MALBro
                 body);
 
         super.sendHandler.getSecurityManager().check(msg);
+        if (msg instanceof TransportMessage) {
+            ((TransportMessage) msg).setConnection(connection);
+        }
         endpoint.sendMessage(msg);
         return msg;
     }
@@ -268,35 +292,4 @@ public class MALBrokerBindingImpl extends ServiceComponentImpl implements MALBro
     public MALBrokerImpl getBrokerImpl() {
         return brokerImpl;
     }
-
-    /**
-     * Adds a subscriber from this binding.
-     *
-     * @param uriTo The URI of the subscriber.
-     * @param subscriptionId The subscription ID being added.
-     */
-    public void addSubscriber(String uriTo, String subscriptionId) {
-        subscriberSet.add(subscriptionId + uriTo);
-    }
-
-    /**
-     * Removes a subscriber from this binding.
-     *
-     * @param uriTo The URI of the subscriber.
-     * @param subscriptionId The subscription ID being removed.
-     */
-    public void removeSubscriber(String uriTo, String subscriptionId) {
-        subscriberSet.remove(subscriptionId + uriTo);
-    }
-
-    /**
-     * Returns true if the uri supplied is known by this binding.
-     *
-     * @param uri URI of the subscriber to search for.
-     * @return True if a subscriber known to this binding.
-     */
-    public boolean hasSubscriber(String uri) {
-        return subscriberSet.stream().anyMatch(k -> k.endsWith(uri));
-    }
-
 }

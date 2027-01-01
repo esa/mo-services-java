@@ -59,6 +59,11 @@ public class TransportMessage implements MALMessage, java.io.Serializable {
      * The stream factory of the message's encoding.
      */
     protected MALElementStreamFactory encFactory;
+    /**
+     * The connection that the message arrived on or, for an answer, the one
+     * that the answered message arrived on.
+     */
+    private transient ChainChannel connection;
 
     /**
      * @param header The message header.
@@ -109,6 +114,26 @@ public class TransportMessage implements MALMessage, java.io.Serializable {
     @Override
     public Map getQoSProperties() {
         return qosProperties;
+    }
+
+    /**
+     * @return For a received message, the connection it arrived on. For a
+     * message to send, the connection to send it over. Null if there is none:
+     * the message is then sent by its destination address.
+     */
+    public ChainChannel getConnection() {
+        return connection;
+    }
+
+    /**
+     * Sets the connection of the message. An answer is sent over the connection
+     * that the answered message arrived on, because the address in the header
+     * is only what the sender states.
+     *
+     * @param connection The connection; may be null.
+     */
+    public void setConnection(final ChainChannel connection) {
+        this.connection = connection;
     }
 
     /**

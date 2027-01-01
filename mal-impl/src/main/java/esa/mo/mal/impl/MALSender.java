@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.impl;
 
+import esa.mo.mal.impl.transport.TransportMessage;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -486,7 +487,7 @@ public class MALSender {
                     rspn);
 
             msg = securityManager.check(msg);
-            endpoint.sendMessage(msg);
+            sendAnswer(msgAddress, msg);
         } catch (MALException ex) {
             MALContextFactoryImpl.LOGGER.log(Level.WARNING,
                     "(1) Error returning response to consumer : " + srcHdr.getFrom() + " : ", ex);
@@ -558,6 +559,18 @@ public class MALSender {
         final NamedValueList supplements = new NamedValueList();
         Priority.write(supplements, Priority.read(request.getSupplements()));
         return supplements;
+    }
+
+    /**
+     * Sends an answer over the connection that the answered message arrived on,
+     * if the transport has connections.
+     */
+    private static void sendAnswer(final Address address, final MALMessage answer)
+            throws MALTransmitErrorException, MALException {
+        if (answer instanceof TransportMessage) {
+            ((TransportMessage) answer).setConnection(address.getConnection());
+        }
+        address.getEndpoint().sendMessage(answer);
     }
 
     private MALMessage initiateOnewayInteraction(final MALEndpoint endpoint,
@@ -685,7 +698,7 @@ public class MALSender {
                     error.getExtraInformation());
 
             msg = securityManager.check(msg);
-            endpoint.sendMessage(msg);
+            sendAnswer(msgAddress, msg);
         } catch (MALException ex) {
             MALContextFactoryImpl.LOGGER.log(Level.WARNING,
                     "(1) Error occurred while trying to return error to consumer: "

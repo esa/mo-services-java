@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.impl;
 
+import esa.mo.mal.impl.transport.ChainChannel;
 import org.ccsds.moims.mo.mal.provider.MALInteractionHandler;
 import org.ccsds.moims.mo.mal.structures.Blob;
 import org.ccsds.moims.mo.mal.transport.MALEndpoint;
@@ -41,6 +42,10 @@ public final class Address {
      * The internal interaction handler that uses this address.
      */
     private final MALInteractionHandler handler;
+    /**
+     * The connection to answer over; null to answer by address.
+     */
+    private final ChainChannel connection;
 
     /**
      * Constructor.
@@ -50,9 +55,35 @@ public final class Address {
      * @param handler Interaction handler.
      */
     public Address(MALEndpoint endpoint, Blob authenticationId, MALInteractionHandler handler) {
+        this(endpoint, authenticationId, handler, null);
+    }
+
+    private Address(MALEndpoint endpoint, Blob authenticationId, MALInteractionHandler handler,
+            ChainChannel connection) {
         this.endpoint = endpoint;
         this.authenticationId = authenticationId;
         this.handler = handler;
+        this.connection = connection;
+    }
+
+    /**
+     * Returns this address for the answers to one message.
+     *
+     * @param arrival The connection that the message arrived on, or null if it
+     * is not known.
+     * @return The address that answers over that connection.
+     */
+    Address answeringOver(final ChainChannel arrival) {
+        return (arrival == null) ? this : new Address(endpoint, authenticationId, handler, arrival);
+    }
+
+    /**
+     * Returns the connection to answer over.
+     *
+     * @return The connection, or null to answer by address.
+     */
+    public ChainChannel getConnection() {
+        return connection;
     }
 
     /**

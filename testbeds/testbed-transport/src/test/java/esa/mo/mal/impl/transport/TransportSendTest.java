@@ -234,9 +234,113 @@ public class TransportSendTest {
         assertTrue(received.await(5, TimeUnit.SECONDS));
         assertEquals(CONSUMER, accepted.getRemoteURI());
 
-        ep.sendMessage(message(ep, CONSUMER + "/c"));
+        ep.sendMessage(reply(ep, CONSUMER + "/c"));
         assertEquals("no outgoing connection opened", 0, binding.opened.size());
         assertEquals(1, accepted.frames.size());
+    }
+
+    /**
+     * The address on an accepted connection is only what its peer states, so a
+     * message that starts an interaction is sent to the address itself.
+     */
+    @Test(timeout = 10000)
+    public void anInteractionIsNotStartedOverAnAcceptedConnection() throws Exception {
+        binding = new TestBinding();
+        transport = transport(binding, null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final TestChannel accepted = accept(ep);
+
+        ep.sendMessage(message(ep, CONSUMER + "/c"));
+
+        assertEquals("connections opened", 1, binding.opened.size());
+        assertEquals(1, binding.opened.get(0).frames.size());
+        assertEquals(0, accepted.frames.size());
+    }
+
+    /**
+     * Each of two peers that state the same address gets its own answers.
+     */
+    @Test(timeout = 10000)
+    public void anAnswerGoesOverTheConnectionOfItsMessage() throws Exception {
+        binding = new TestBinding();
+        transport = transport(binding, null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final TestChannel first = accept(ep);
+        final TestChannel second = accept(ep);
+
+        ep.sendMessage(answer(ep, CONSUMER + "/c", second));
+
+        assertEquals(0, first.frames.size());
+        assertEquals(1, second.frames.size());
+        assertEquals(0, binding.opened.size());
+    }
+
+    /**
+     * Once the connection closed, the answer goes to the address itself and not
+     * to the other peer that states it.
+     */
+    @Test(timeout = 10000)
+    public void anAnswerWithoutItsConnectionIsNotSentToAnotherPeer() throws Exception {
+        binding = new TestBinding();
+        transport = transport(binding, null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final TestChannel other = accept(ep);
+        final TestChannel own = accept(ep);
+        own.closed = true;
+
+        ep.sendMessage(answer(ep, CONSUMER + "/c", own));
+
+        assertEquals(0, other.frames.size());
+        assertEquals("connections opened", 1, binding.opened.size());
+    }
+
+    @Test(timeout = 10000)
+    public void anAnswerWithoutItsConnectionFailsWhenReconnectingIsDisabled() throws Exception {
+        binding = new TestBinding();
+        transport = transport(binding, ChainTransport.CONNECT_WHEN_CONSUMER_OFFLINE_PROPERTY);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final TestChannel other = accept(ep);
+        final TestChannel own = accept(ep);
+        own.closed = true;
+
+        assertError(DestinationUnknownException.class,
+                () -> ep.sendMessage(answer(ep, CONSUMER + "/c", own)));
+
+        assertEquals(0, other.frames.size());
+        assertEquals("connections opened", 0, binding.opened.size());
+    }
+
+    /**
+     * A peer that states the address of a local endpoint gets its answer; the
+     * endpoint does not.
+     */
+    @Test(timeout = 10000)
+    public void anAnswerToAPeerIsNotDeliveredToALocalEndpoint() throws Exception {
+        binding = new TestBinding();
+        transport = transport(binding, null);
+        final MALEndpoint ep = transport.createEndpoint("ep", null, null);
+        final TestChannel peer = new TestChannel(TestChannel.Outcome.WRITTEN);
+
+        ep.sendMessage(answer(ep, ep.getURI().getValue(), peer));
+
+        assertEquals(1, peer.frames.size());
+    }
+
+    /**
+     * @return A connection of a peer that states the address of the consumer.
+     */
+    private TestChannel accept(final MALEndpoint ep) throws Exception {
+        final TestChannel accepted = new TestChannel(TestChannel.Outcome.WRITTEN);
+        transport.receive(accepted, request(transport, CONSUMER + "/c", ep.getURI()));
+        waitUntil(() -> accepted.getRemoteURI() != null);
+        return accepted;
+    }
+
+    private static MALMessage answer(final MALEndpoint ep, final String to,
+            final ChainChannel connection) throws MALException {
+        final MALMessage answer = reply(ep, to);
+        ((TransportMessage) answer).setConnection(connection);
+        return answer;
     }
 
     @Test(timeout = 10000)
@@ -262,7 +366,7 @@ public class TransportSendTest {
 
         transport.closeConnection(null, first);
         assertEquals("the consumer is still connected", "[]", lost.toString());
-        ep.sendMessage(message(ep, CONSUMER + "/c"));
+        ep.sendMessage(reply(ep, CONSUMER + "/c"));
         assertEquals(1, second.frames.size());
     }
 

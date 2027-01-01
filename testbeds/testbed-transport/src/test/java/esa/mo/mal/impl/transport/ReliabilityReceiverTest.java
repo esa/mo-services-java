@@ -22,6 +22,7 @@ package esa.mo.mal.impl.transport;
 
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
+import java.lang.reflect.Proxy;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,6 +45,7 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.chain.OrderSeq;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import org.junit.After;
 import org.junit.Test;
@@ -140,6 +142,20 @@ public class ReliabilityReceiverTest {
                 network.acknowledgements.size());
     }
 
+    /**
+     * The sender of a flow may have reconnected, so the connection of its
+     * latest message is the one that leads to it.
+     */
+    @Test
+    public void anAcknowledgementGoesOverTheConnectionOfTheLatestMessage() throws Exception {
+        start(true, ChainSettings.ACK_DELAY, "100");
+        final ChainChannel latest = connection();
+        receive(FLOW, connection(), 0);
+        receive(FLOW, latest, 1);
+        waitForAcknowledgements(1);
+        assertSame(latest, network.connections.get(0));
+    }
+
     @Test
     public void anAcknowledgementIsConsumedAndAMessageWithoutSequenceIsPassedOn()
             throws Exception {
@@ -170,13 +186,29 @@ public class ReliabilityReceiverTest {
      * its transaction identifier).
      */
     private void receive(final long flow, final int... sequences) {
+        receive(flow, null, sequences);
+    }
+
+    private void receive(final long flow, final ChainChannel connection, final int... sequences) {
         for (final int seq : sequences) {
             final NamedValueList supplements = new NamedValueList();
             OrderSeq.write(supplements, new UShort(seq));
             supplements.add(new NamedValue(Reliability.FLOW_ID,
                     new ULong(BigInteger.valueOf(flow))));
-            reliability.receive(message(seq, supplements));
+            final TransportMessage message = message(seq, supplements);
+            message.setConnection(connection);
+            reliability.receive(message);
         }
+    }
+
+    /**
+     * @return A connection that is only compared, never used.
+     */
+    private static ChainChannel connection() {
+        return (ChainChannel) Proxy.newProxyInstance(ChainChannel.class.getClassLoader(),
+                new Class<?>[]{ChainChannel.class}, (proxy, method, arguments) -> {
+                    throw new UnsupportedOperationException(method.getName());
+                });
     }
 
     private static TransportMessage message(final long transaction,
@@ -228,6 +260,7 @@ public class ReliabilityReceiverTest {
 
         private final List<Long> delivered = new CopyOnWriteArrayList<>();
         private final List<NamedValueList> acknowledgements = new CopyOnWriteArrayList<>();
+        private final List<ChainChannel> connections = new CopyOnWriteArrayList<>();
 
         List<Long> delivered() {
             return new ArrayList<>(delivered);
@@ -237,6 +270,9 @@ public class ReliabilityReceiverTest {
         public void transmit(final TransportMessage message) {
             final NamedValueList supplements = message.getHeader().getSupplements();
             assertNotNull(value(supplements, Reliability.ACK_SEQ));
+            if (message.getConnection() != null) {
+                connections.add(message.getConnection());
+            }
             acknowledgements.add(supplements);
         }
 

@@ -21,6 +21,7 @@
 package esa.mo.mal.impl.pubsub;
 
 import esa.mo.mal.impl.broker.MALBrokerImpl;
+import esa.mo.mal.impl.transport.ChainChannel;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedList;
@@ -37,7 +38,9 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALPublishBody;
 
 /**
- * The SubscriptionSource represents a single consumer source indexed by URI.
+ * The SubscriptionSource represents a single consumer source: a consumer URI on
+ * one connection. The same URI on another connection is another source, because
+ * the URI is only what the sender of the subscription states.
  */
 public class SubscriptionSource {
 
@@ -46,16 +49,20 @@ public class SubscriptionSource {
     private final ArrayList<SingleSubscription> required = new ArrayList<>();
     private final NotifyMessageHeader msgHeaderDetails;
     private final String signatureURI;
+    private final ChainChannel connection;
     private int commsErrorCount = 0;
 
     /**
      * Constructor.
      *
      * @param hdr The message header of the subscription message.
+     * @param connection The connection that the subscription message arrived
+     * on, or null if the transport has none.
      */
-    public SubscriptionSource(final MALMessageHeader hdr) {
+    public SubscriptionSource(final MALMessageHeader hdr, final ChainChannel connection) {
         this.signatureURI = hdr.getFrom().getValue();
-        msgHeaderDetails = new NotifyMessageHeader(hdr.getFrom(), hdr.getTransactionId(), null);
+        msgHeaderDetails = new NotifyMessageHeader(hdr.getFrom(), hdr.getTransactionId(), null, connection);
+        this.connection = connection;
     }
 
     /**
@@ -109,6 +116,25 @@ public class SubscriptionSource {
      */
     public String getSignature() {
         return signatureURI;
+    }
+
+    /**
+     * Returns the connection of the consumer.
+     *
+     * @return The connection, or null if the transport has none.
+     */
+    public ChainChannel getConnection() {
+        return connection;
+    }
+
+    /**
+     * States if the connection of the consumer closed, so that no update can
+     * reach it.
+     *
+     * @return True if it closed; false if it is open or the transport has none.
+     */
+    public boolean isDisconnected() {
+        return connection != null && connection.isClosed();
     }
 
     /**

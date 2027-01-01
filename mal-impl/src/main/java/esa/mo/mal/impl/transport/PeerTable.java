@@ -38,10 +38,19 @@ import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 
 /**
- * The channel a transport keeps to each peer, by the peer's root URI: opened
- * on first use, replaced once it closes, registered from a duplex channel's
- * first received message, and dropped with a report of the lost peer when its
- * connection closes.
+ * The channels that a transport keeps to its peers, by the root URI of the peer.
+ *
+ * <p>
+ * The channels that the transport opened lead to the address that it connected
+ * to. They carry the messages that start an interaction. The channels that
+ * the peers opened are kept apart, because their address is only what the first
+ * message on them states. An answer is sent over the channel that the answered
+ * message arrived on. Only an answer without one, which the user of an endpoint
+ * created from the header alone, looks for a channel by the stated address.
+ *
+ * <p>
+ * A channel is replaced once it closes, and dropped with a report of the lost
+ * peer when its connection closes.
  */
 final class PeerTable {
 
@@ -71,7 +80,14 @@ final class PeerTable {
     private final boolean connectWhenConsumerOffline;
     private final Opener opener;
     private final Consumer<String> peerLost;
+    /**
+     * The channels that this transport opened.
+     */
     private final Map<String, ChainChannel> channels = new ConcurrentHashMap<>();
+    /**
+     * The channels that the peers opened, by the address that they state.
+     */
+    private final Map<String, ChainChannel> accepted = new ConcurrentHashMap<>();
     /**
      * One lock per peer root URI that is being connected to, so that one slow
      * connection does not hold up sending to other peers. The thread that
@@ -103,7 +119,39 @@ final class PeerTable {
     }
 
     /**
-     * Returns the open channel to a peer, connecting if there is none.
+     * Returns the channel to send a message over.
+     *
+     * @param header The header of the message.
+     * @param arrival For an answer, the channel that the answered message
+     * arrived on; null if the message is not an answer, or if it is not known.
+     * @param remoteRootURI The root URI of the peer.
+     * @return The open channel.
+     * @throws MALTransmitErrorException If the peer cannot be reached.
+     */
+    ChainChannel channelFor(final MALMessageHeader header, final ChainChannel arrival,
+            final String remoteRootURI) throws MALTransmitErrorException {
+        if (arrival != null) {
+            if (!arrival.isClosed()) {
+                return arrival;
+            }
+            // Another peer may state the same address now, so only a new
+            // connection to that address is tried.
+            if (!connectWhenConsumerOffline && InteractionStages.isReply(header)) {
+                throw consumerLost(header, remoteRootURI);
+            }
+        } else if (InteractionStages.isReply(header)) {
+            final ChainChannel opened = channels.get(remoteRootURI);
+            final ChainChannel stated = accepted.get(remoteRootURI);
+            if (!isOpen(opened) && isOpen(stated)) {
+                return stated;
+            }
+        }
+        return outgoing(header, remoteRootURI);
+    }
+
+    /**
+     * Returns the open channel that this transport opened to a peer, connecting
+     * if there is none.
      *
      * @param header The header of the message that needs the channel.
      * @param remoteRootURI The root URI of the peer.
@@ -144,11 +192,9 @@ final class PeerTable {
             return channel;
         }
         if (!connectWhenConsumerOffline && InteractionStages.isReply(header)
-                && (channel != null || lostPeers.contains(remoteRootURI))) {
-            LOGGER.log(Level.FINE, "The connection to the consumer {0} was lost and the "
-                    + "connectWhenConsumerOffline property prevents establishing a new one",
-                    remoteRootURI);
-            throw new MALTransmitErrorException(header, new DestinationUnknownException(null), null);
+                && (channel != null || accepted.containsKey(remoteRootURI)
+                || lostPeers.contains(remoteRootURI))) {
+            throw consumerLost(header, remoteRootURI);
         }
         LOGGER.log(Level.INFO, "Establishing connection to: {0}", remoteRootURI);
         try {
@@ -163,9 +209,17 @@ final class PeerTable {
         return channel;
     }
 
+    private static MALTransmitErrorException consumerLost(final MALMessageHeader header,
+            final String remoteRootURI) {
+        LOGGER.log(Level.FINE, "The connection to the consumer {0} was lost and the "
+                + "connectWhenConsumerOffline property prevents establishing a new one",
+                remoteRootURI);
+        return new MALTransmitErrorException(header, new DestinationUnknownException(null), null);
+    }
+
     /**
-     * Registers a duplex channel, on its first received message, as the
-     * channel to the message's sender, unless an open channel to it exists
+     * Registers a channel that a peer opened, on its first received message,
+     * by the address that the message states, unless an open one states it
      * already.
      *
      * @param source The channel the message arrived on.
@@ -173,10 +227,9 @@ final class PeerTable {
      */
     void registerIncoming(final ChainChannel source, final MALMessageHeader header) {
         final String sourceRootURI = addressing.getRootURI(new URI(header.getFrom().getValue()));
-        channels.compute(sourceRootURI, (uri, current)
-                -> (current == null || current.isClosed()) ? source : current);
+        accepted.compute(sourceRootURI, (uri, current) -> isOpen(current) ? current : source);
         source.setRemoteURI(sourceRootURI);
-        if (source.isClosed() && channels.get(sourceRootURI) == source) {
+        if (source.isClosed() && accepted.get(sourceRootURI) == source) {
             // The connection closed before its peer was known, so its close did
             // not drop the channel nor report the peer as lost.
             closeConnection(sourceRootURI, source);
@@ -189,44 +242,55 @@ final class PeerTable {
      *
      * @param uriTo The root URI of the peer, or null to take it from the
      * channel.
-     * @param channel The channel that closed or failed, or null if not known.
+     * @param channel The channel that closed or failed, or null for the one
+     * that this transport opened to the peer.
      */
     void closeConnection(final String uriTo, final ChainChannel channel) {
-        String localUriTo = uriTo;
-        if ((localUriTo == null) && (channel != null)) {
-            localUriTo = channel.getRemoteURI();
-        }
+        final String peer = (uriTo == null && channel != null) ? channel.getRemoteURI() : uriTo;
 
-        if (localUriTo != null) {
-            final ChainChannel registered = channels.get(localUriTo);
-            if (channel != null && registered != null && registered != channel
-                    && !registered.isClosed()) {
-                // An older connection to a peer that has since reconnected: the
-                // peer is not lost, so its open channel is kept.
-                LOGGER.log(Level.FINE, "Closed a superseded connection to {0}", localUriTo);
-            } else {
-                if (registered != null) {
+        if (peer != null) {
+            final ChainChannel opened = channels.get(peer);
+            final ChainChannel stated = accepted.get(peer);
+            final ChainChannel closing = (channel != null) ? channel : opened;
+            final boolean registered = closing != null && (closing == opened || closing == stated);
+            final boolean connected = (opened != closing && isOpen(opened))
+                    || (stated != closing && isOpen(stated));
+
+            if (registered) {
+                if (!connected) {
                     // Before the channel is dropped, so that a reply finds one
                     // or the other.
-                    rememberLost(localUriTo);
+                    rememberLost(peer);
                 }
-                if (registered != null && channels.remove(localUriTo, registered)) {
-                    // Closing a chain waits for its writer, which may be stuck on
-                    // a stalled connection, so close it off this thread.
-                    ForkJoinPool.commonPool().execute(registered::close);
-                } else {
+                channels.remove(peer, closing);
+                accepted.remove(peer, closing);
+                // Closing a chain waits for its writer, which may be stuck on
+                // a stalled connection, so close it off this thread.
+                ForkJoinPool.commonPool().execute(closing::close);
+            }
+
+            if (connected) {
+                // Such as an older connection to a peer that has since
+                // reconnected: the peer is not lost.
+                LOGGER.log(Level.FINE, "Closed one of the connections to {0}", peer);
+            } else {
+                if (!registered) {
                     LOGGER.log(Level.WARNING,
                             "Could not locate associated data channel to close "
                             + "communications, perhaps it was closed before. URI : {0} ",
-                            localUriTo);
+                            peer);
                 }
-                peerLost.accept(localUriTo);
+                peerLost.accept(peer);
             }
         }
 
         if (channel != null) {
             channel.close();
         }
+    }
+
+    private static boolean isOpen(final ChainChannel channel) {
+        return channel != null && !channel.isClosed();
     }
 
     private void rememberLost(final String remoteRootURI) {
@@ -240,17 +304,19 @@ final class PeerTable {
      */
     void closeAll() {
         final List<ChainChannel> all = new ArrayList<>(channels.values());
+        all.addAll(accepted.values());
         channels.clear();
+        accepted.clear();
         for (final ChainChannel channel : all) {
             channel.close();
         }
     }
 
     /**
-     * @return The number of peers with a registered channel.
+     * @return The number of registered channels.
      */
     int size() {
-        return channels.size();
+        return channels.size() + accepted.size();
     }
 
     /**

@@ -22,6 +22,7 @@ package esa.mo.mal.impl.interactionpatterns;
 
 import esa.mo.mal.impl.Address;
 import esa.mo.mal.impl.MALSender;
+import esa.mo.mal.impl.transport.ChainChannel;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Level;
@@ -60,6 +61,15 @@ public abstract class IPProviderHandler implements MALInteraction {
     @Override
     public MALMessageHeader getMessageHeader() {
         return msg.getHeader();
+    }
+
+    /**
+     * Returns the connection that the message arrived on.
+     *
+     * @return The connection, or null if the transport has none.
+     */
+    public ChainChannel getConnection() {
+        return (address == null) ? null : address.getConnection();
     }
 
     @Override
