@@ -110,7 +110,7 @@ public abstract class IPProviderHandler implements MALInteraction {
      */
     protected MALMessage returnResponse(final UOctet stage, final Object... result) throws MALException {
         return sender.returnResponse(address, msg.getHeader(),
-                stage, operation, qosProperties, result);
+                stage, getOperation(), qosProperties, result);
     }
 
     /**
@@ -123,7 +123,7 @@ public abstract class IPProviderHandler implements MALInteraction {
      */
     protected MALMessage returnResponse(final UOctet stage, final MALEncodedBody body) throws MALException {
         return sender.returnResponse(address, msg.getHeader(),
-                stage, operation, qosProperties, body);
+                stage, getOperation(), qosProperties, body);
     }
 
     /**

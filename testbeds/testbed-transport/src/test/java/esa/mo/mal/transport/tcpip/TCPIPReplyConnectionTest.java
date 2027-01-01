@@ -34,7 +34,6 @@ import org.ccsds.moims.mo.mal.MALInteractionException;
 import org.ccsds.moims.mo.mal.MALPubSubOperation;
 import org.ccsds.moims.mo.mal.MOErrorException;
 import org.ccsds.moims.mo.mal.UnknownException;
-import org.ccsds.moims.mo.mal.provider.MALInteraction;
 import org.ccsds.moims.mo.mal.provider.MALInteractionHandler;
 import org.ccsds.moims.mo.mal.provider.MALProvider;
 import org.ccsds.moims.mo.mal.provider.MALPublishInteractionListener;
@@ -278,10 +277,6 @@ public class TCPIPReplyConnectionTest {
         final MALInteractionHandler handler = (MALInteractionHandler) Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[]{MALInteractionHandler.class}, (proxy, method, arguments) -> {
                     handled.add(method.getName());
-                    if (arguments[0] instanceof MALInteraction) {
-                        // As the generated providers do
-                        ((MALInteraction) arguments[0]).getOperation();
-                    }
                     if (method.getName().equals("handleRequest")) {
                         ((MALRequest) arguments[0]).sendResponse(new Identifier("reply"));
                     } else if (method.getName().equals("handleSubmit")) {
