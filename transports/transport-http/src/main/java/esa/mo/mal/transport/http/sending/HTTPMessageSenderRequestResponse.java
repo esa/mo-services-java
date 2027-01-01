@@ -75,8 +75,7 @@ public class HTTPMessageSenderRequestResponse extends HTTPMessageSender {
      */
     private void sendEncodedMessageViaHttpResponse(MALMessage message, byte[] data) throws IOException {
         MALMessageHeader header = message.getHeader();
-        IHttpResponse httpResponse = transport.retrieveOpenHttpResponse(header.getFrom().getValue(),
-                header.getTransactionId());
+        IHttpResponse httpResponse = transport.retrieveOpenHttpResponse(message);
         if (httpResponse == null) {
             throw new IOException("HTTPMessageSender: httpResponse is NULL at sendEncodedMessageViaHttpResponse()");
         }

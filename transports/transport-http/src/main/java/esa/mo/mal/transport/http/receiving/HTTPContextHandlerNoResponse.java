@@ -22,6 +22,7 @@ package esa.mo.mal.transport.http.receiving;
 
 import esa.mo.mal.transport.http.HTTPBinding;
 import static esa.mo.mal.transport.http.HTTPBinding.RLOGGER;
+import esa.mo.mal.transport.http.OpenHttpResponse;
 import esa.mo.mal.transport.http.api.IContextHandler;
 import esa.mo.mal.transport.http.api.IHttpRequest;
 import esa.mo.mal.transport.http.api.IHttpResponse;
@@ -50,6 +51,10 @@ public class HTTPContextHandlerNoResponse extends HTTPContextHandlerNoEncoding {
 
     protected MALMessageHeader malMessageHeader;
     protected int bodyEncodingId;
+    /**
+     * The HTTP response kept open for the answer; null if it was sent.
+     */
+    protected OpenHttpResponse replyHandle;
 
     /**
      * Constructor.
@@ -171,10 +176,11 @@ public class HTTPContextHandlerNoResponse extends HTTPContextHandlerNoEncoding {
     @Override
     public void finishHandling() {
         if (refusal != null) {
-            transport.refuseMessage(malMessageHeader, refusal);
+            transport.refuseMessage(malMessageHeader, replyHandle, refusal);
             return;
         }
-        HTTPMessageReceiver receiver = new HTTPMessageReceiver(transport, malMessageHeader, 200, bodyEncodingId);
+        HTTPMessageReceiver receiver = new HTTPMessageReceiver(transport, malMessageHeader, 200,
+                bodyEncodingId, replyHandle);
         receiver.receive(data);
     }
 

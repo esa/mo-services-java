@@ -20,8 +20,8 @@
  */
 package esa.mo.mal.transport.http.receiving;
 
+import esa.mo.mal.transport.http.OpenHttpResponse;
 import java.util.Arrays;
-
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
 /**
@@ -33,6 +33,7 @@ public class HTTPHeaderAndBody {
     private final byte[] encodedPacketData;
     private final int statusCode;
     private final int bodyEncodingId;
+    private final OpenHttpResponse replyHandle;
 
     /**
      * Constructor
@@ -42,13 +43,15 @@ public class HTTPHeaderAndBody {
      * @param statusCode The status code.
      * @param bodyEncodingId The body encoding identifier named by the HTTP
      * headers.
+     * @param replyHandle The open HTTP response to the message, or null.
      */
     public HTTPHeaderAndBody(MALMessageHeader header, byte[] encodedPacketData, int statusCode,
-            int bodyEncodingId) {
+            int bodyEncodingId, OpenHttpResponse replyHandle) {
         this.header = header;
         this.encodedPacketData = encodedPacketData;
         this.statusCode = statusCode;
         this.bodyEncodingId = bodyEncodingId;
+        this.replyHandle = replyHandle;
     }
 
     public MALMessageHeader getHeader() {
@@ -65,6 +68,10 @@ public class HTTPHeaderAndBody {
 
     public int getBodyEncodingId() {
         return bodyEncodingId;
+    }
+
+    public OpenHttpResponse getReplyHandle() {
+        return replyHandle;
     }
 
     @Override

@@ -52,8 +52,6 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
@@ -70,6 +68,7 @@ import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementOutputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
 import org.ccsds.moims.mo.mal.structures.*;
+import org.ccsds.moims.mo.mal.transport.MALMessage;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.transport.MALTransmitErrorException;
 
@@ -186,12 +185,12 @@ public final class HTTPBinding implements TransportBinding {
     private int timeout = 0;
 
     /**
-     * Store for mappings from URI+transactionId to open HTTP response for
-     * messages where a subsequent MAL message is expected after submitting the
-     * HTTP request and needs to be encoded and passed within the HTTP response
+     * The open HTTP responses, for the answers that do not carry theirs: those
+     * that an application creates without the MAL. The first of the requests
+     * that have the same key is kept.
      */
-    private final Map<String, IHttpResponse> openHttpResponses = Collections
-            .synchronizedMap(new HashMap<String, IHttpResponse>());
+    private final Map<OpenHttpResponse.Key, OpenHttpResponse> openHttpResponses
+            = new ConcurrentHashMap<>();
 
     /**
      * This Executor can be used to run submitted tasks asynchronously (e.g.
@@ -798,12 +797,14 @@ public final class HTTPBinding implements TransportBinding {
         // this transport's encoding.
         MALElementStreamFactory encFactory = statusCode >= 400
                 ? context.getStreamFactory()
-                : context.getStreamFactory(header, messageSource.getBodyEncodingId());
+                : context.getStreamFactory(header, messageSource.getReplyHandle(),
+                        messageSource.getBodyEncodingId());
         final ByteArrayInputStream bais = new ByteArrayInputStream(packetData);
         final MALElementInputStream enc = encFactory.createInputStream(bais);
 
         LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
         returnable = new TransportMessage(header, lazyBody, encFactory, context.getProperties());
+        returnable.setReplyHandle(messageSource.getReplyHandle());
 
         sb.append("\nDecoded message:");
         sb.append(returnable.getBody().toString());
@@ -838,9 +839,11 @@ public final class HTTPBinding implements TransportBinding {
      * place of a reply.
      *
      * @param header The header of the message.
+     * @param replyHandle The open HTTP response to the message, or null.
      * @param reason Why the message was refused.
      */
-    public void refuseMessage(final MALMessageHeader header, final String reason) {
+    public void refuseMessage(final MALMessageHeader header, final OpenHttpResponse replyHandle,
+            final String reason) {
         RLOGGER.log(Level.WARNING, "{0} (from {1})", new Object[]{reason, header.getFrom()});
         final int type = header.getInteractionType().getValue();
         if (type == InteractionType.SEND_VALUE || (type == InteractionType.PUBSUB_VALUE
@@ -849,7 +852,8 @@ public final class HTTPBinding implements TransportBinding {
         }
         try {
             if (messageExpectsHttpResponse(header)) {
-                context.returnError(header, MALHelper.DELIVERY_FAILED_ERROR_NUMBER, reason);
+                context.returnError(header, replyHandle,
+                        MALHelper.DELIVERY_FAILED_ERROR_NUMBER, reason);
                 return;
             }
             final MALMessageHeader error = new MALMessageHeader(header.getFrom(),
@@ -992,30 +996,41 @@ public final class HTTPBinding implements TransportBinding {
     }
 
     /**
-     * Stores an open HTTP response for the message's unique URI+transactionId.
+     * Keeps the HTTP response to a request open for the answer of the MAL.
      *
-     * @param uri the to header field
-     * @param transactionId the transactionId
-     * @param abstractHttpResponse the open AbstractHttpResponse
+     * @param request The header of the request.
+     * @param response The HTTP response.
+     * @return The reply handle of the request.
      */
-    public void storeOpenHttpResponse(String uri, Long transactionId,
-            IHttpResponse abstractHttpResponse) {
-        String key = uri + transactionId.toString();
-        openHttpResponses.put(key, abstractHttpResponse);
+    public OpenHttpResponse storeOpenHttpResponse(final MALMessageHeader request,
+            final IHttpResponse response) {
+        final OpenHttpResponse open = new OpenHttpResponse(new OpenHttpResponse.Key(
+                request.getFrom().getValue(), request.getTo().getValue(),
+                request.getTransactionId()), response);
+        openHttpResponses.putIfAbsent(open.key(), open);
+        return open;
     }
 
     /**
-     * Retrieves an open HTTP response for the message's unique
-     * URI+transactionId.
+     * Returns the open HTTP response for an answer. It is returned once.
      *
-     * @param uri the URIFrom header field
-     * @param transactionId the transactionId
-     * @return the open AbstractHttpResponse
+     * @param answer The answer.
+     * @return The HTTP response to the answered request, or null if there is
+     * none, or none any more.
      */
-    public IHttpResponse retrieveOpenHttpResponse(String uri, Long transactionId) {
-        String key = uri + transactionId.toString();
-        IHttpResponse abstractHttpResponse = openHttpResponses.remove(key);
-        return abstractHttpResponse;
+    public IHttpResponse retrieveOpenHttpResponse(final MALMessage answer) {
+        final Object handle = (answer instanceof TransportMessage)
+                ? ((TransportMessage) answer).getReplyHandle() : null;
+        final MALMessageHeader header = answer.getHeader();
+        final OpenHttpResponse open = (handle instanceof OpenHttpResponse)
+                ? (OpenHttpResponse) handle
+                : openHttpResponses.get(new OpenHttpResponse.Key(header.getTo().getValue(),
+                        header.getFrom().getValue(), header.getTransactionId()));
+        if (open == null) {
+            return null;
+        }
+        openHttpResponses.remove(open.key(), open);
+        return open.take();
     }
 
     /**

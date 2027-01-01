@@ -64,6 +64,10 @@ public class TransportMessage implements MALMessage, java.io.Serializable {
      * that the answered message arrived on.
      */
     private transient ChainChannel connection;
+    /**
+     * What the binding needs to answer the message, if anything.
+     */
+    private transient Object replyHandle;
 
     /**
      * @param header The message header.
@@ -134,6 +138,36 @@ public class TransportMessage implements MALMessage, java.io.Serializable {
      */
     public void setConnection(final ChainChannel connection) {
         this.connection = connection;
+    }
+
+    /**
+     * @return For a received message, what its binding needs to answer it, such
+     * as the HTTP response that is still open. For an answer, that of the
+     * answered message. Null if there is none.
+     */
+    public Object getReplyHandle() {
+        return replyHandle;
+    }
+
+    /**
+     * Sets what the binding needs to answer the message. Only the binding knows
+     * what it is; the MAL passes it from a received message to its answers.
+     *
+     * @param replyHandle The handle; may be null.
+     */
+    public void setReplyHandle(final Object replyHandle) {
+        this.replyHandle = replyHandle;
+    }
+
+    /**
+     * Makes this message an answer to a received one: it is sent the way that
+     * leads to the sender of that message.
+     *
+     * @param received The answered message.
+     */
+    public void setAnswerTo(final TransportMessage received) {
+        this.connection = received.connection;
+        this.replyHandle = received.replyHandle;
     }
 
     /**

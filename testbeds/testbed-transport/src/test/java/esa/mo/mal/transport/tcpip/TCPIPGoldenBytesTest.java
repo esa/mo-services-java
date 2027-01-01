@@ -408,8 +408,8 @@ public class TCPIPGoldenBytesTest {
 
         @Override
         public MALElementStreamFactory getStreamFactory(final MALMessageHeader header,
-                final int encodingId) throws MALException {
-            return transport.getStreamFactory(header, encodingId);
+                final Object replyHandle, final int encodingId) throws MALException {
+            return transport.getStreamFactory(header, replyHandle, encodingId);
         }
 
         @Override
@@ -423,9 +423,9 @@ public class TCPIPGoldenBytesTest {
         }
 
         @Override
-        public void returnError(final MALMessageHeader header, final UInteger errorNumber,
-                final String text) throws MALException {
-            transport.returnError(header, errorNumber, text);
+        public void returnError(final MALMessageHeader header, final Object replyHandle,
+                final UInteger errorNumber, final String text) throws MALException {
+            transport.returnError(header, replyHandle, errorNumber, text);
         }
 
         @Override

@@ -97,12 +97,14 @@ public class ErrorReplyBuilder {
      * @param srcHdr The header of the received message.
      * @param connection The connection that the message arrived on, or null to
      * answer by address.
+     * @param replyHandle What the binding needs to answer the message, or null.
      * @param errorNumber The error number.
      * @param errorMsg The error message.
      * @throws MALException if the response message could not be encoded.
      */
     public void returnError(final Endpoint endpoint, final MALMessageHeader srcHdr,
-            final ChainChannel connection, final UInteger errorNumber, final String errorMsg) throws MALException {
+            final ChainChannel connection, final Object replyHandle, final UInteger errorNumber,
+            final String errorMsg) throws MALException {
         try {
             InteractionType interactionType = srcHdr.getInteractionType();
             final short stage = (null != srcHdr.getInteractionStage())
@@ -141,6 +143,7 @@ public class ErrorReplyBuilder {
                     errorNumber, new Union(errorMsg));
 
             retMsg.setConnection(connection);
+            retMsg.setReplyHandle(replyHandle);
             transport.sendMessage(retMsg);
         } catch (MALTransmitErrorException ex) {
             ChainTransport.LOGGER.log(Level.WARNING,

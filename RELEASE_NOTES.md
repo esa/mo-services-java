@@ -41,6 +41,8 @@ The different versions and respective updates are the following:
 * Fixes the connection of a peer that disconnects right after its first message staying in memory, and the peer not being reported as lost
 * Sends the replies, and the updates of a subscription, over the TCP/IP connection that the request or the subscription arrived on
 * Starts the interactions with a peer only over a TCP/IP connection to its address, and no longer over a connection that the peer opened: a peer that is called must accept connections
+* Writes each reply over HTTP to the response of its own request, also when several requests have the same transaction identifier
+* Fixes a request over HTTP to an unknown endpoint, or in an unknown encoding, which could wait for its timeout instead of getting the error
 * Fixes a provider whose handler replies without calling getOperation() first, whose replies were not sent
 * Fixes the split binary encoding decoding wrong Booleans and NULLs in messages with more than about 524,000 Booleans and nullable fields
 * Fixes the TCP/IP transport not decoding messages of 256 MB or more, nor negative or large Integers in the header supplements

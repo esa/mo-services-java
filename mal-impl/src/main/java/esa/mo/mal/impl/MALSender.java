@@ -562,13 +562,13 @@ public class MALSender {
     }
 
     /**
-     * Sends an answer over the connection that the answered message arrived on,
-     * if the transport has connections.
+     * Sends an answer the way that leads to the sender of the answered message,
+     * such as the connection that the message arrived on.
      */
     private static void sendAnswer(final Address address, final MALMessage answer)
             throws MALTransmitErrorException, MALException {
-        if (answer instanceof TransportMessage) {
-            ((TransportMessage) answer).setConnection(address.getConnection());
+        if (answer instanceof TransportMessage && address.getReceived() != null) {
+            ((TransportMessage) answer).setAnswerTo(address.getReceived());
         }
         address.getEndpoint().sendMessage(answer);
     }

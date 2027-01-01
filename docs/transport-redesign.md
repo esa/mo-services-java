@@ -1101,6 +1101,9 @@ how a transport moves bytes.
   transport opened. A reply that an application creates from the header alone,
   without the MAL, is still sent by address. One-way transports pass no channel,
   and their replies go out over a channel to the sender.
+  Over HTTP there is no lasting connection: the message carries the HTTP
+  response that is still open (its reply handle), and its answer is written to
+  that response.
 * **Two corrections on the way.** A connection that closes after its peer has
   reconnected no longer drops the peer's newer connection or reports the peer
   as lost (the generic layer removed whatever channel was registered for the

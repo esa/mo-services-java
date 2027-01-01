@@ -314,7 +314,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
 
     @Override
     public MALElementStreamFactory getStreamFactory(final MALMessageHeader header,
-            final int encodingId) throws MALException {
+            final Object replyHandle, final int encodingId) throws MALException {
         if (streams.ownEncoding() == null) {
             // An encoding without an identifier cannot be named by a sender,
             // so every body is decoded with it.
@@ -323,7 +323,8 @@ public final class ChainTransport implements MALTransport, TransportContext {
         final BodyEncoding received = BodyEncoding.ofId(encodingId);
         if (received == null) {
             final String text = "Unknown body encoding identifier: " + encodingId;
-            returnErrorMessage(null, header, null, MALHelper.BAD_ENCODING_ERROR_NUMBER, text);
+            returnErrorMessage(null, header, null, replyHandle,
+                    MALHelper.BAD_ENCODING_ERROR_NUMBER, text);
             throw new MALException(text);
         }
         return streams.forEncoding(received);
@@ -353,11 +354,10 @@ public final class ChainTransport implements MALTransport, TransportContext {
     }
 
     @Override
-    public void returnError(final MALMessageHeader header, final UInteger errorNumber,
-            final String text) throws MALException {
-        // Over HTTP a reply finds its request by the address it comes from
+    public void returnError(final MALMessageHeader header, final Object replyHandle,
+            final UInteger errorNumber, final String text) throws MALException {
         returnErrorMessage(endpoints.getByRoutingName(getRoutingPart(header.getTo().getValue())),
-                header, null, errorNumber, text);
+                header, null, replyHandle, errorNumber, text);
     }
 
     @Override
@@ -406,6 +406,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
         final String endpointUriPart = getRoutingPart(destinationURI);
         if (inProcessSupport
                 && msg.getConnection() == null
+                && msg.getReplyHandle() == null
                 && addressing.matchesLocalBase(remoteRootURI)
                 && endpoints.containsRoutingName(endpointUriPart)) {
             LOGGER.log(Level.FINE, "Routing msg internally to: {0}", endpointUriPart);
@@ -534,7 +535,7 @@ public final class ChainTransport implements MALTransport, TransportContext {
                         + "uri, in particular, the ending part! Usually happens when there "
                         + "are previous PUBSUB connections from a previously closed application.",
                         endpointUriPart);
-                returnErrorMessage(null, msg.getHeader(), msg.getConnection(),
+                returnErrorMessage(null, msg.getHeader(), msg.getConnection(), msg.getReplyHandle(),
                         MALHelper.DESTINATION_UNKNOWN_ERROR_NUMBER, "Endpoint not found: " + endpointUriPart);
             }
         } catch (Exception | Error e) {
@@ -543,7 +544,8 @@ public final class ChainTransport implements MALTransport, TransportContext {
             final StringWriter wrt = new StringWriter();
             e.printStackTrace(new PrintWriter(wrt));
             try {
-                returnErrorMessage(endpoint, msg.getHeader(), msg.getConnection(), MALHelper.INTERNAL_ERROR_NUMBER,
+                returnErrorMessage(endpoint, msg.getHeader(), msg.getConnection(), msg.getReplyHandle(),
+                        MALHelper.INTERNAL_ERROR_NUMBER,
                         "Error occurred: " + e.toString() + " : " + wrt.toString());
             } catch (MALException ex) {
                 LOGGER.log(Level.SEVERE, "Error occurred while trying to return error msg!", ex);
@@ -572,9 +574,9 @@ public final class ChainTransport implements MALTransport, TransportContext {
     }
 
     private void returnErrorMessage(final Endpoint endpoint, final MALMessageHeader srcHdr,
-            final ChainChannel connection, final UInteger errorNumber, final String errorMsg)
-            throws MALException {
-        errorReplies.returnError(endpoint, srcHdr, connection, errorNumber, errorMsg);
+            final ChainChannel connection, final Object replyHandle, final UInteger errorNumber,
+            final String errorMsg) throws MALException {
+        errorReplies.returnError(endpoint, srcHdr, connection, replyHandle, errorNumber, errorMsg);
     }
 
     /**

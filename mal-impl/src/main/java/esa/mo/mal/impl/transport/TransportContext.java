@@ -80,8 +80,25 @@ public interface TransportContext {
      * @throws MALException If the identifier names no known encoding, after a
      * BAD_ENCODING error has been returned to the sender.
      */
-    MALElementStreamFactory getStreamFactory(MALMessageHeader header, int encodingId)
-            throws MALException;
+    default MALElementStreamFactory getStreamFactory(MALMessageHeader header, int encodingId)
+            throws MALException {
+        return getStreamFactory(header, null, encodingId);
+    }
+
+    /**
+     * Returns the stream factory for decoding a received body, selected by the
+     * encoding identifier of its header.
+     *
+     * @param header The header of the received message.
+     * @param replyHandle What the binding needs to answer the message (see
+     * {@link TransportMessage#getReplyHandle()}); may be null.
+     * @param encodingId The encoding identifier carried by the header.
+     * @return The stream factory for the body.
+     * @throws MALException If the identifier names no known encoding, after a
+     * BAD_ENCODING error has been returned to the sender.
+     */
+    MALElementStreamFactory getStreamFactory(MALMessageHeader header, Object replyHandle,
+            int encodingId) throws MALException;
 
     /**
      * The entry point for received messages. If the message arrived on a
@@ -112,8 +129,24 @@ public interface TransportContext {
      * @param text The error's description.
      * @throws MALException If the error message cannot be created.
      */
-    void returnError(MALMessageHeader header, UInteger errorNumber, String text)
-            throws MALException;
+    default void returnError(MALMessageHeader header, UInteger errorNumber, String text)
+            throws MALException {
+        returnError(header, null, errorNumber, text);
+    }
+
+    /**
+     * Answers a received message with an error, where its interaction expects
+     * one.
+     *
+     * @param header The header of the received message.
+     * @param replyHandle What the binding needs to answer the message (see
+     * {@link TransportMessage#getReplyHandle()}); may be null.
+     * @param errorNumber The error number.
+     * @param text The error's description.
+     * @throws MALException If the error message cannot be created.
+     */
+    void returnError(MALMessageHeader header, Object replyHandle, UInteger errorNumber,
+            String text) throws MALException;
 
     /**
      * Tells the sender of a message that no answer will come, when this turns

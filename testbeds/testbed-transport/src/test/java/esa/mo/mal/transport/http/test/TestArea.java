@@ -103,4 +103,12 @@ final class TestArea {
         }
         registered = true;
     }
+
+    /**
+     * @return The service, once the area is registered.
+     */
+    static ServiceInfo service() {
+        return MALContextFactory.lookupArea(new UShort(AREA), new UOctet(AREA_VERSION))
+                .getServiceByNumber(new UShort(SERVICE));
+    }
 }

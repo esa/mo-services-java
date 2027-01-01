@@ -29,7 +29,6 @@ import esa.mo.mal.impl.interactionpatterns.PubSubIPProviderHandler;
 import esa.mo.mal.impl.interactionpatterns.RequestIPProviderHandler;
 import esa.mo.mal.impl.interactionpatterns.SendIPProviderHandler;
 import esa.mo.mal.impl.interactionpatterns.SubmitIPProviderHandler;
-import esa.mo.mal.impl.transport.ChainChannel;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.UnreadableBodyException;
 import java.util.HashMap;
@@ -123,8 +122,8 @@ public class MALReceiver implements MALMessageListener {
     @Override
     public void onMessage(final MALEndpoint callingEndpoint, MALMessage msg) {
         // Taken first: the access control may return another message
-        final ChainChannel connection = (msg instanceof TransportMessage)
-                ? ((TransportMessage) msg).getConnection() : null;
+        final TransportMessage received = (msg instanceof TransportMessage)
+                ? (TransportMessage) msg : null;
         Address address = null;
 
         try {
@@ -137,13 +136,13 @@ public class MALReceiver implements MALMessageListener {
 
             switch (msg.getHeader().getInteractionType().getValue()) {
                 case InteractionType.SEND_VALUE:
-                    address = lookupAddress(callingEndpoint, msg, connection);
+                    address = lookupAddress(callingEndpoint, msg, received);
                     handleSend(msg, address);
                     break;
                 case InteractionType.SUBMIT_VALUE:
                     switch (stage) {
                         case MALSubmitOperation._SUBMIT_STAGE:
-                            address = lookupAddress(callingEndpoint, msg, connection);
+                            address = lookupAddress(callingEndpoint, msg, received);
                             handleSubmit(msg, address);
                             break;
                         case MALSubmitOperation._SUBMIT_ACK_STAGE:
@@ -156,7 +155,7 @@ public class MALReceiver implements MALMessageListener {
                 case InteractionType.REQUEST_VALUE:
                     switch (stage) {
                         case MALRequestOperation._REQUEST_STAGE:
-                            address = lookupAddress(callingEndpoint, msg, connection);
+                            address = lookupAddress(callingEndpoint, msg, received);
                             handleRequest(msg, address);
                             break;
                         case MALRequestOperation._REQUEST_RESPONSE_STAGE:
@@ -169,7 +168,7 @@ public class MALReceiver implements MALMessageListener {
                 case InteractionType.INVOKE_VALUE:
                     switch (stage) {
                         case MALInvokeOperation._INVOKE_STAGE:
-                            address = lookupAddress(callingEndpoint, msg, connection);
+                            address = lookupAddress(callingEndpoint, msg, received);
                             handleInvoke(msg, address);
                             break;
                         case MALInvokeOperation._INVOKE_ACK_STAGE:
@@ -183,7 +182,7 @@ public class MALReceiver implements MALMessageListener {
                 case InteractionType.PROGRESS_VALUE:
                     switch (stage) {
                         case MALProgressOperation._PROGRESS_STAGE:
-                            address = lookupAddress(callingEndpoint, msg, connection);
+                            address = lookupAddress(callingEndpoint, msg, received);
                             handleProgress(msg, address);
                             break;
                         case MALProgressOperation._PROGRESS_ACK_STAGE:
@@ -204,11 +203,11 @@ public class MALReceiver implements MALMessageListener {
                             consumersMap.handleStage(msg);
                             break;
                         case MALPubSubOperation._REGISTER_STAGE:
-                            address = lookupAddress(callingEndpoint, null, connection);
+                            address = lookupAddress(callingEndpoint, null, received);
                             handleRegister(msg, address);
                             break;
                         case MALPubSubOperation._PUBLISH_REGISTER_STAGE:
-                            address = lookupAddress(callingEndpoint, null, connection);
+                            address = lookupAddress(callingEndpoint, null, received);
                             handlePublishRegister(msg, address);
                             break;
                         case MALPubSubOperation._PUBLISH_STAGE:
@@ -219,7 +218,7 @@ public class MALReceiver implements MALMessageListener {
                             // address would only log a spurious warning. handlePublish
                             // does not use the address for error messages anyway.
                             if (!msg.getHeader().getIsErrorMessage()) {
-                                address = lookupAddress(callingEndpoint, null, connection);
+                                address = lookupAddress(callingEndpoint, null, received);
                             }
                             handlePublish(msg, address);
                             break;
@@ -227,11 +226,11 @@ public class MALReceiver implements MALMessageListener {
                             handleNotify(msg);
                             break;
                         case MALPubSubOperation._DEREGISTER_STAGE:
-                            address = lookupAddress(callingEndpoint, null, connection);
+                            address = lookupAddress(callingEndpoint, null, received);
                             handleDeregister(msg, address);
                             break;
                         case MALPubSubOperation._PUBLISH_DEREGISTER_STAGE:
-                            address = lookupAddress(callingEndpoint, null, connection);
+                            address = lookupAddress(callingEndpoint, null, received);
                             handlePublishDeregister(msg, address);
                             break;
                         default:
@@ -245,7 +244,7 @@ public class MALReceiver implements MALMessageListener {
         } catch (MALInteractionException ex) {
             // try to determine address info if null
             if (address == null) {
-                address = lookupReturnAddress(callingEndpoint, msg, connection);
+                address = lookupReturnAddress(callingEndpoint, msg, received);
             }
 
             final UOctet rspnInteractionStage = msg.getHeader().calculateReturnStage();
@@ -264,14 +263,14 @@ public class MALReceiver implements MALMessageListener {
 
             if (rspnInteractionStage != null) {
                 if (address == null) {
-                    address = lookupReturnAddress(callingEndpoint, msg, connection);
+                    address = lookupReturnAddress(callingEndpoint, msg, received);
                 }
                 sender.returnError(address, msg.getHeader(), rspnInteractionStage, ex);
             }
         } catch (MALException ex) {
             // try to determine address info if null
             if (address == null) {
-                address = lookupReturnAddress(callingEndpoint, msg, connection);
+                address = lookupReturnAddress(callingEndpoint, msg, received);
             }
 
             final UOctet rspnInteractionStage = msg.getHeader().calculateReturnStage();
@@ -680,11 +679,11 @@ public class MALReceiver implements MALMessageListener {
      *
      * @param callingEndpoint The endpoint that received the message.
      * @param msg The message.
-     * @param connection The connection that the message arrived on, or null.
+     * @param received The message as the transport received it, or null.
      * @return The address, or null if none is found.
      */
     private Address lookupReturnAddress(final MALEndpoint callingEndpoint, final MALMessage msg,
-            final ChainChannel connection) {
+            final TransportMessage received) {
         final MALMessageHeader header = msg.getHeader();
         if (header.getInteractionType() != null
                 && header.getInteractionType().getValue() == InteractionType.PUBSUB_VALUE
@@ -695,16 +694,16 @@ public class MALReceiver implements MALMessageListener {
                 case MALPubSubOperation._PUBLISH_STAGE:
                 case MALPubSubOperation._DEREGISTER_STAGE:
                 case MALPubSubOperation._PUBLISH_DEREGISTER_STAGE:
-                    return lookupAddress(callingEndpoint, null, connection);
+                    return lookupAddress(callingEndpoint, null, received);
                 default:
                     break;
             }
         }
-        return lookupAddress(callingEndpoint, msg, connection);
+        return lookupAddress(callingEndpoint, msg, received);
     }
 
     private Address lookupAddress(final MALEndpoint callingEndpoint, final MALMessage msg,
-            final ChainChannel connection) {
+            final TransportMessage received) {
         final EndPointPair key = new EndPointPair(callingEndpoint.getURI().getValue(), msg);
         Address addr = providerEndpointMap.get(key);
 
@@ -716,7 +715,7 @@ public class MALReceiver implements MALMessageListener {
             );
         }
 
-        return (addr == null) ? null : addr.answeringOver(connection);
+        return (addr == null) ? null : addr.answering(received);
     }
 
     private static class EndPointPair implements Comparable {

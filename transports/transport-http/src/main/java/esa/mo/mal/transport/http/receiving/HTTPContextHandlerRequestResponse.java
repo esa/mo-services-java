@@ -58,8 +58,7 @@ public class HTTPContextHandlerRequestResponse extends HTTPContextHandlerNoRespo
             // transport compresses.
             final boolean compress = acceptsGzip
                     && transport.compressionLevel() != HttpCompression.NO_COMPRESSION;
-            transport.storeOpenHttpResponse(malMessageHeader.getTo().getValue(),
-                    malMessageHeader.getTransactionId(), compress
+            replyHandle = transport.storeOpenHttpResponse(malMessageHeader, compress
                     ? HttpCompression.compressing(response, transport.compressionLevel())
                     : response);
         }

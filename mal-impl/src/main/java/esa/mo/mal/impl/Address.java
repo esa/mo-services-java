@@ -21,6 +21,7 @@
 package esa.mo.mal.impl;
 
 import esa.mo.mal.impl.transport.ChainChannel;
+import esa.mo.mal.impl.transport.TransportMessage;
 import org.ccsds.moims.mo.mal.provider.MALInteractionHandler;
 import org.ccsds.moims.mo.mal.structures.Blob;
 import org.ccsds.moims.mo.mal.transport.MALEndpoint;
@@ -43,9 +44,9 @@ public final class Address {
      */
     private final MALInteractionHandler handler;
     /**
-     * The connection to answer over; null to answer by address.
+     * The message to answer; null to answer by address.
      */
-    private final ChainChannel connection;
+    private final TransportMessage received;
 
     /**
      * Constructor.
@@ -59,31 +60,39 @@ public final class Address {
     }
 
     private Address(MALEndpoint endpoint, Blob authenticationId, MALInteractionHandler handler,
-            ChainChannel connection) {
+            TransportMessage received) {
         this.endpoint = endpoint;
         this.authenticationId = authenticationId;
         this.handler = handler;
-        this.connection = connection;
+        this.received = received;
     }
 
     /**
      * Returns this address for the answers to one message.
      *
-     * @param arrival The connection that the message arrived on, or null if it
-     * is not known.
-     * @return The address that answers over that connection.
+     * @param message The received message, or null if it is not known.
+     * @return The address that answers that message.
      */
-    Address answeringOver(final ChainChannel arrival) {
-        return (arrival == null) ? this : new Address(endpoint, authenticationId, handler, arrival);
+    Address answering(final TransportMessage message) {
+        return (message == null) ? this : new Address(endpoint, authenticationId, handler, message);
+    }
+
+    /**
+     * Returns the message to answer.
+     *
+     * @return The received message, or null to answer by address.
+     */
+    TransportMessage getReceived() {
+        return received;
     }
 
     /**
      * Returns the connection to answer over.
      *
-     * @return The connection, or null to answer by address.
+     * @return The connection, or null if there is none.
      */
     public ChainChannel getConnection() {
-        return connection;
+        return (received == null) ? null : received.getConnection();
     }
 
     /**

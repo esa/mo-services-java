@@ -89,14 +89,14 @@ public class HTTPClientProcessResponse extends HTTPClientShutDown {
         try {
             responseData = client.readFullResponseBody();
         } catch (BodyTooLargeException ex) {
-            transport.refuseMessage(malMessageHeader, ex.getMessage());
+            transport.refuseMessage(malMessageHeader, null, ex.getMessage());
             return;
         }
 
         final TransportMessage reply;
         try {
             reply = transport.decodeMessage(new HTTPHeaderAndBody(malMessageHeader,
-                    responseData, statusCode, bodyEncodingId));
+                    responseData, statusCode, bodyEncodingId, null));
         } catch (MALException ex) {
             transport.exchangeFailed(sent, MALHelper.BAD_ENCODING_ERROR_NUMBER, ex.getMessage());
             return;
