@@ -27,6 +27,7 @@ import esa.mo.mal.impl.transport.TransportAddressing;
 import esa.mo.mal.impl.transport.TransportBinding;
 import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.UnreadableMessageLog;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
 import java.io.ByteArrayInputStream;
@@ -373,7 +374,7 @@ public final class SPPBinding implements TransportBinding {
         try {
             return decodePacket(packet, source);
         } catch (MALException | RuntimeException ex) {
-            LOGGER.log(Level.SEVERE, "Error decoding a Space Packet", ex);
+            UnreadableMessageLog.log(null, "its Space Packet", ex);
             return null;
         }
     }

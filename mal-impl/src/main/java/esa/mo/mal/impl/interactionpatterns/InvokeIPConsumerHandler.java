@@ -22,6 +22,7 @@ package esa.mo.mal.impl.interactionpatterns;
 
 import esa.mo.mal.impl.MALContextFactoryImpl;
 import esa.mo.mal.impl.ResolvedErrorBody;
+import esa.mo.mal.impl.transport.body.UnreadableBodyException;
 import java.util.Map;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.IncorrectStateException;
@@ -101,6 +102,8 @@ public final class InvokeIPConsumerHandler extends IPConsumerHandler {
             MOErrorException incorrectStateError = new IncorrectStateException(
                     "The received message is not an INVOKE_ACK_STAGE, nor INVOKE_RESPONSE_STAGE!");
             listener.invokeResponseErrorReceived(header, incorrectStateError, qos);
+        } catch (UnreadableBodyException ex) {
+            // It is in the log already
         } catch (MALException ex) {
             // nothing we can do with this
             MALContextFactoryImpl.LOGGER.log(Level.WARNING,

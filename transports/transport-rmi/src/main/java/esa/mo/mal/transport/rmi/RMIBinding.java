@@ -25,6 +25,7 @@ import esa.mo.mal.impl.transport.PeerChannels;
 import esa.mo.mal.impl.transport.TransportBinding;
 import esa.mo.mal.impl.transport.TransportContext;
 import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.UnreadableMessageLog;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.impl.transport.chain.ChainSettings;
 import java.io.ByteArrayInputStream;
@@ -249,7 +250,7 @@ public final class RMIBinding implements TransportBinding {
         try {
             return decodeMessage(packet);
         } catch (MALException | RuntimeException ex) {
-            RLOGGER.log(Level.SEVERE, "Error decoding an RMI message", ex);
+            UnreadableMessageLog.log(null, "its header", ex);
             return null;
         }
     }

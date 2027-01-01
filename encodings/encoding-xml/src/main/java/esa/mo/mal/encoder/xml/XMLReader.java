@@ -295,7 +295,7 @@ public class XMLReader {
                 }
             }
         } catch (XMLStreamException e) {
-            RLOGGER.log(Level.SEVERE, "The Element could not be fully decoded! State: "
+            RLOGGER.log(Level.FINE, "The Element could not be fully decoded! State: "
                     + element + " and with returnable: " + returnable, e);
             throw new MALException(e.getMessage());
         }

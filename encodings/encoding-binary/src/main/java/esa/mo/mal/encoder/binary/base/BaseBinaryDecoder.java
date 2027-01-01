@@ -209,7 +209,7 @@ public abstract class BaseBinaryDecoder extends Decoder {
                 buf.offset += len;
                 return s;
             }
-            return null;
+            throw new MALException("The text cannot be read, its length is " + len);
         }
 
         @Override

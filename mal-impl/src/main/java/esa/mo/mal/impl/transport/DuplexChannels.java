@@ -223,8 +223,8 @@ public final class DuplexChannels implements InboundSink {
             try {
                 return decoder.decode(frame);
             } catch (MALException | RuntimeException ex) {
-                LOGGER.log(Level.WARNING, "Error decoding a message from " + link.remote(), ex);
-                transport.communicationError(null, this);
+                UnreadableMessageLog.log(link.remote(), "its header", ex);
+                transport.closeConnection(null, this);
                 return null;
             }
         }

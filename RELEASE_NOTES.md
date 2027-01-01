@@ -53,6 +53,7 @@ The different versions and respective updates are the following:
 * Fixes the keystore file that each HTTPS request left open
 * Fixes the connection that each HTTPS request left open for some seconds in the binding modes NoResponse and NoEncoding
 * Fixes the XML encoding refusing messages with more than 100,000 characters such as & and < on Java 24 and later
+* Logs a received message that cannot be read in one line, with its sender, operation and field: before, it was up to 112 lines (the stack trace is now logged at the level FINE)
 
 ### Version 15.1 (21 November 2026)
 * Adds a deserialization filter to the RMI transport's client-side lookup, closing a CWE-502 vector from an attacker-controlled From URI

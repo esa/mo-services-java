@@ -22,6 +22,7 @@ package esa.mo.mal.impl.interactionpatterns;
 
 import esa.mo.mal.impl.MALContextFactoryImpl;
 import esa.mo.mal.impl.ResolvedErrorBody;
+import esa.mo.mal.impl.transport.body.UnreadableBodyException;
 import java.util.Map;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.IncorrectStateException;
@@ -111,6 +112,8 @@ public final class ProgressIPConsumerHandler extends IPConsumerHandler {
             MOErrorException incorrectStateError = new IncorrectStateException(
                     "The received message is not a PROGRESS_ACK_STAGE, nor PROGRESS_UPDATE_STAGE, nor PROGRESS_RESPONSE_STAGE!");
             listener.progressUpdateErrorReceived(header, incorrectStateError, qos);
+        } catch (UnreadableBodyException ex) {
+            // It is in the log already
         } catch (MALException ex) {
             // nothing we can do with this
             MALContextFactoryImpl.LOGGER.log(Level.WARNING,

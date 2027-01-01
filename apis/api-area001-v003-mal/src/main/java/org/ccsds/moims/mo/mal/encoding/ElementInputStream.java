@@ -69,7 +69,7 @@ public abstract class ElementInputStream implements MALElementInputStream {
                 }
             }
         } catch (MALException ex) {
-            Logger.getLogger(ElementOutputStream.class.getName()).log(Level.SEVERE,
+            Logger.getLogger(ElementInputStream.class.getName()).log(Level.FINE,
                     "The following field could not be decoded: " + field.getFieldName(), ex);
             throw ex;
         }

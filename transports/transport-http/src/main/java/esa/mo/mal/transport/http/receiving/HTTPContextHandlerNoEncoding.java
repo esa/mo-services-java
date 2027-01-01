@@ -21,6 +21,7 @@
 package esa.mo.mal.transport.http.receiving;
 
 import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.UnreadableMessageLog;
 import esa.mo.mal.impl.transport.body.LazyMessageBody;
 import esa.mo.mal.transport.http.HTTPBinding;
 import esa.mo.mal.transport.http.api.IContextHandler;
@@ -31,8 +32,6 @@ import esa.mo.mal.transport.http.util.HttpApiImplException;
 import esa.mo.mal.transport.http.util.HttpCompression;
 import java.io.ByteArrayInputStream;
 import java.util.HashMap;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
@@ -123,7 +122,9 @@ public class HTTPContextHandlerNoEncoding implements IContextHandler {
 
             transport.receiveMessage(malMsg);
         } catch (MALException ex) {
-            Logger.getLogger(HTTPContextHandlerNoEncoding.class.getName()).log(Level.SEVERE, null, ex);
+            UnreadableMessageLog.log(null, "its header", ex);
+        } catch (RuntimeException ex) {
+            UnreadableMessageLog.log(null, "its header", ex);
         }
     }
 }

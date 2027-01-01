@@ -21,6 +21,7 @@
 package esa.mo.mal.impl.transport.body;
 
 import esa.mo.mal.impl.transport.ChainTransport;
+import esa.mo.mal.impl.transport.UnreadableMessageLog;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -125,8 +126,7 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
         try {
             decodeMessageBody();
         } catch (MALException ex) {
-            Logger.getLogger(LazyMessageBody.class.getName()).log(Level.SEVERE,
-                    "MAL encoded body encoding error", ex);
+            // It is in the log already
         }
 
         return bodyPartCount;
@@ -274,32 +274,16 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
 
             // Iterate through each message part and decode it
             for (int i = 0; i < bodyPartCount; i++) {
-                Object sf = fields[i].getTypeId();
-
                 try {
-                    messageParts[i] = decodeBodyPart(benc, fields[i], sf);
-                } catch (Exception ex) {
-                    String typeStr = "";
-
-                    if (sf != null) {
-                        TypeId typeId = new TypeId((Long) sf);
-                        typeStr = "' and typeId:'" + typeId.toString();
-                    }
-
-                    Logger.getLogger(LazyMessageBody.class.getName()).log(Level.SEVERE,
-                            "Error decoding Body part with fieldName:'"
-                            + fields[i].getFieldName() + typeStr
-                            + "' and with index: " + i, ex);
-                    throw ex;
+                    messageParts[i] = decodeBodyPart(benc, fields[i], fields[i].getTypeId());
+                } catch (MALException ex) {
+                    throw unreadable(fields[i], ex);
+                } catch (RuntimeException ex) {
+                    throw unreadable(fields[i], ex);
                 }
             }
-        } catch (MALException ex) {
-            ChainTransport.LOGGER.log(Level.WARNING,
-                    "(1) Unable to decode the Message Body!", ex);
-            throw ex;
         } catch (NotFoundException ex) {
-            ChainTransport.LOGGER.log(Level.WARNING,
-                    "(2) Unable to decode the Message Body!", ex);
+            UnreadableMessageLog.log(ctx.getHeader().getFrom(), "its operation is not known", ex);
             // The operation fields are unknown, so the body structure cannot be
             // recovered. Degrade to an empty body (the historical log-and-continue
             // behavior) instead of leaving messageParts null: otherwise the
@@ -309,6 +293,22 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
                 bodyPartCount = 0;
                 messageParts = new Element[0];
             }
+        }
+    }
+
+    private UnreadableBodyException unreadable(final OperationField field, final Exception cause) {
+        UnreadableMessageLog.log(ctx.getHeader().getFrom(),
+                this.getOperationName() + ", field '" + field.getFieldName() + "'", cause);
+        return new UnreadableBodyException(cause);
+    }
+
+    private String getOperationName() {
+        final MALMessageHeader header = ctx.getHeader();
+        try {
+            return header.getServiceInfo().getName() + "." + header.getMALOperation().getName();
+        } catch (NotFoundException ex) { // The fields of an error are always known
+            return "area " + header.getServiceArea() + ", service " + header.getService()
+                    + ", operation " + header.getOperation();
         }
     }
 

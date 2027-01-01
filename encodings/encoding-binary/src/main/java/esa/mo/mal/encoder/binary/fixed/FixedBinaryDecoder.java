@@ -183,7 +183,7 @@ public class FixedBinaryDecoder extends esa.mo.mal.encoder.binary.base.BaseBinar
                 return new String(buf.getBuf(),
                         buf.shiftOffsetAndReturnPrevious(len), len, UTF8_CHARSET);
             }
-            return null;
+            throw new MALException("The text cannot be read, its length is " + len);
         }
 
         @Override

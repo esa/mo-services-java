@@ -20,7 +20,6 @@
  */
 package esa.mo.mal.encoder.xml;
 
-import static esa.mo.mal.encoder.xml.XMLStreamFactory.RLOGGER;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.time.Instant;
@@ -50,6 +49,10 @@ public class XMLStreamReader implements MALDecoder {
         "jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit"};
 
     private XMLReader xmlReader;
+    /**
+     * Why there is nothing to read. Whoever reads the first element gets it.
+     */
+    private String unreadable = "The input is empty";
 
     public XMLStreamReader() {
     }
@@ -70,9 +73,15 @@ public class XMLStreamReader implements MALDecoder {
                 xmlReader = new XMLReader(eventReader, this);
             }
         } catch (Exception e) {
-            RLOGGER.severe(e.getMessage());
-            e.printStackTrace();
+            unreadable = "The input is not XML: " + e.getMessage();
         }
+    }
+
+    private XMLReader reader() throws MALException {
+        if (xmlReader == null) {
+            throw new MALException(unreadable);
+        }
+        return xmlReader;
     }
 
     @Override
@@ -371,7 +380,7 @@ public class XMLStreamReader implements MALDecoder {
 
     @Override
     public Element decodeElement(Element element) throws IllegalArgumentException, MALException {
-        return xmlReader.readNextElement(element);
+        return reader().readNextElement(element);
     }
 
     public Element decodeElementByType(String typeName, StartElement event) throws MALException {
@@ -430,7 +439,7 @@ public class XMLStreamReader implements MALDecoder {
     }
 
     public Element decodeUnion() throws MALException {
-        Element union = xmlReader.getDummyUnionForDecoding();
+        Element union = reader().getDummyUnionForDecoding();
         if (union != null) {
             return union.decode(this);
         }
@@ -464,15 +473,15 @@ public class XMLStreamReader implements MALDecoder {
     }
 
     public String decodeXMLElement() throws MALException {
-        return xmlReader.extractNextString(false);
+        return reader().extractNextString(false);
     }
 
     public String decodeNullableXMLElement() throws MALException {
-        return xmlReader.extractNextString(true);
+        return reader().extractNextString(true);
     }
 
     public XMLStreamListReader createListDecoder(List list) throws MALException {
-        return new XMLStreamListReader(xmlReader.getEventReader());
+        return new XMLStreamListReader(reader().getEventReader());
     }
 
     /**
@@ -521,7 +530,7 @@ public class XMLStreamReader implements MALDecoder {
 
     @Override
     public HomogeneousList decodeHomogeneousList(HomogeneousList list) throws MALException {
-        return (HomogeneousList) xmlReader.readNextElement(list);
+        return (HomogeneousList) reader().readNextElement(list);
     }
 
     @Override

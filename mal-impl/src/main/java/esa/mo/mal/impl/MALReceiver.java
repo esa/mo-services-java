@@ -29,6 +29,7 @@ import esa.mo.mal.impl.interactionpatterns.PubSubIPProviderHandler;
 import esa.mo.mal.impl.interactionpatterns.RequestIPProviderHandler;
 import esa.mo.mal.impl.interactionpatterns.SendIPProviderHandler;
 import esa.mo.mal.impl.interactionpatterns.SubmitIPProviderHandler;
+import esa.mo.mal.impl.transport.body.UnreadableBodyException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Level;
@@ -253,6 +254,15 @@ public class MALReceiver implements MALMessageListener {
                         rspnInteractionStage,
                         ex.getStandardError());
             }
+        } catch (UnreadableBodyException ex) { // It is in the log already
+            final UOctet rspnInteractionStage = msg.getHeader().calculateReturnStage();
+
+            if (rspnInteractionStage != null) {
+                if (address == null) {
+                    address = lookupReturnAddress(callingEndpoint, msg);
+                }
+                sender.returnError(address, msg.getHeader(), rspnInteractionStage, ex);
+            }
         } catch (MALException ex) {
             // try to determine address info if null
             if (address == null) {
@@ -312,6 +322,8 @@ public class MALReceiver implements MALMessageListener {
             MALContextFactoryImpl.LOGGER.log(Level.FINE,
                     "handleSend for type {0}", handler);
             handler.handleSend(new SendIPProviderHandler(sender, msg), msg.getBody());
+        } catch (UnreadableBodyException ex) {
+            // It is in the log already, and nobody waits for an answer
         } catch (MALException ex) {
             MALContextFactoryImpl.LOGGER.log(Level.WARNING,
                     "Error generated during reception of SEND pattern, dropping: {0}", ex);
@@ -507,6 +519,8 @@ public class MALReceiver implements MALMessageListener {
                                 msg.getHeader().getTo());
                         pubSubMap.listPublishListeners();
                     }
+                } catch (UnreadableBodyException ex) {
+                    // It is in the log already
                 } catch (MALException ex) {
                     MALContextFactoryImpl.LOGGER.log(Level.WARNING,
                             "Exception thrown processing publish error: {0}", ex);
@@ -561,6 +575,8 @@ public class MALReceiver implements MALMessageListener {
                 for (Map.Entry<String, MALInteractionListener> e : listeners.entrySet()) {
                     try {
                         e.getValue().notifyErrorReceived(hdr, err, msg.getQoSProperties());
+                    } catch (UnreadableBodyException ex) {
+                        // It is in the log already
                     } catch (MALException ex) {
                         MALContextFactoryImpl.LOGGER.log(Level.WARNING,
                                 "Exception thrown processing notify error: {0}", ex);

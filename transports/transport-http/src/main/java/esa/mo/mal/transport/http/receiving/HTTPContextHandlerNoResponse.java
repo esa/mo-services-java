@@ -85,7 +85,11 @@ public class HTTPContextHandlerNoResponse extends HTTPContextHandlerNoEncoding {
         bodyEncodingId = transport.bodyEncodingIdOf(request.getRequestHeader("Content-Type"),
                 request.getRequestHeader("X-MAL-Encoding"));
 
-        malMessageHeader = createMALHeaderFromHttp(request, uriTo, uriFrom);
+        try {
+            malMessageHeader = createMALHeaderFromHttp(request, uriTo, uriFrom);
+        } catch (RuntimeException ex) { // Such as a text instead of a number
+            throw new HttpApiImplException("The MAL header cannot be read: " + ex, ex);
+        }
 
         readBody(request);
     }

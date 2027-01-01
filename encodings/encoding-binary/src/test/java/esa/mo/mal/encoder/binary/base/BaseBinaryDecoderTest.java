@@ -90,7 +90,7 @@ public class BaseBinaryDecoderTest {
     private static byte[] variable(final int length) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         int rest = length;
-        while (rest > 127) {
+        while ((rest & ~127) != 0) {
             output.write((rest & 127) | 128);
             rest >>>= 7;
         }
@@ -156,6 +156,29 @@ public class BaseBinaryDecoderTest {
         input = new RecordingStream(variable(DECLARED), data);
         assertNotReserved("split flags", input, new SplitBinaryDecoder(input, null),
                 MALDecoder::decodeBoolean);
+    }
+
+    /**
+     * A length of 2 GB or more is a number below zero in Java. Such a text
+     * must not be taken for a missing one.
+     */
+    @Test
+    public void aTextThatIsTooLongIsRefused() {
+        final byte[] noFlags = {0};
+
+        for (int length : new int[]{Integer.MIN_VALUE, -1}) {
+            assertTextRefused(new FixedBinaryDecoder(fixed32(length), null, false), length);
+            assertTextRefused(new VariableBinaryDecoder(variable(length), null), length);
+            assertTextRefused(new SplitBinaryDecoder(join(noFlags, variable(length)), null), length);
+        }
+    }
+
+    private static void assertTextRefused(final MALDecoder decoder, final int length) {
+        try {
+            fail("Decoded the text '" + decoder.decodeString() + "'");
+        } catch (MALException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("its length is " + length));
+        }
     }
 
     @Test

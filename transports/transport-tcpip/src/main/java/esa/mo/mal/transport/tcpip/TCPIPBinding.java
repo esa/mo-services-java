@@ -699,7 +699,7 @@ public final class TCPIPBinding implements TransportBinding {
             LazyMessageBody lazyBody = LazyMessageBody.createMessageBody(header, encFactory, enc);
             return new TCPIPMessage(header, lazyBody, encFactory, context.getProperties());
         } catch (Exception ex) {
-            RLOGGER.log(Level.WARNING, "The header is: " + header.toString(), ex);
+            RLOGGER.log(Level.FINE, "The header is: " + header.toString(), ex);
             throw ex; // Rethrow the exception upwards!
         }
     }

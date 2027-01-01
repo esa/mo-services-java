@@ -21,9 +21,8 @@
 package esa.mo.mal.transport.http.receiving;
 
 import esa.mo.mal.impl.transport.TransportMessage;
+import esa.mo.mal.impl.transport.UnreadableMessageLog;
 import esa.mo.mal.transport.http.HTTPBinding;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 
@@ -66,7 +65,7 @@ public class HTTPMessageReceiver {
             TransportMessage malMsg = transport.decodeMessage(new HTTPHeaderAndBody(header, packet, statusCode, bodyEncodingId));
             transport.receiveMessage(malMsg);
         } catch (MALException ex) {
-            Logger.getLogger(HTTPMessageReceiver.class.getName()).log(Level.SEVERE, null, ex);
+            UnreadableMessageLog.log(header.getFrom(), "its encoding", ex);
         }
     }
 }

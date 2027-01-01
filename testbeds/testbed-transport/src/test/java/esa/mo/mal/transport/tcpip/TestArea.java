@@ -24,7 +24,10 @@ import org.ccsds.moims.mo.mal.MALArea;
 import org.ccsds.moims.mo.mal.MALContextFactory;
 import org.ccsds.moims.mo.mal.MALException;
 import org.ccsds.moims.mo.mal.MALHelper;
+import org.ccsds.moims.mo.mal.MALInvokeOperation;
 import org.ccsds.moims.mo.mal.MALOperation;
+import org.ccsds.moims.mo.mal.MALProgressOperation;
+import org.ccsds.moims.mo.mal.MALPubSubOperation;
 import org.ccsds.moims.mo.mal.MALRequestOperation;
 import org.ccsds.moims.mo.mal.MALSendOperation;
 import org.ccsds.moims.mo.mal.MALSubmitOperation;
@@ -40,8 +43,10 @@ import org.ccsds.moims.mo.mal.structures.UShort;
 
 /**
  * A small MAL area for tests, registered as the generated service helpers do:
- * one service with a SEND {@code ping(name)}, a SUBMIT {@code submit(value)} and
- * a REQUEST {@code request(name, value) -> reply}.
+ * one service with a SEND {@code ping(name)}, a SUBMIT {@code submit(value)},
+ * a REQUEST {@code request(name, value) -> reply}, an INVOKE {@code invoke(data)
+ * -> ack, response}, a PROGRESS {@code progress(name) -> ack, update, response}
+ * and a PUB-SUB {@code monitor -> value}.
  */
 final class TestArea {
 
@@ -51,6 +56,9 @@ final class TestArea {
     static final int PING = 1;
     static final int SUBMIT = 2;
     static final int REQUEST = 3;
+    static final int INVOKE = 4;
+    static final int PROGRESS = 5;
+    static final int MONITOR = 6;
 
     private static boolean registered;
 
@@ -75,11 +83,21 @@ final class TestArea {
                     new OperationField("value", true, Attribute.UINTEGER_SHORT_FORM)},
                 new OperationField[]{
                     new OperationField("reply", true, Attribute.IDENTIFIER_SHORT_FORM)});
+        final MALOperation invoke = new MALInvokeOperation(key, new UShort(INVOKE),
+                new Identifier("invoke"), new UShort(1), new OperationField[]{
+                    new OperationField("data", true, Attribute.BLOB_SHORT_FORM)},
+                identifier("ack"), identifier("response"));
+        final MALOperation progress = new MALProgressOperation(key, new UShort(PROGRESS),
+                new Identifier("progress"), new UShort(1), identifier("name"),
+                identifier("ack"), identifier("update"), identifier("response"));
+        final MALOperation monitor = new MALPubSubOperation(key, new UShort(MONITOR),
+                new Identifier("monitor"), new UShort(1), identifier("value"), null);
 
         // The service and its area refer to each other; the holder breaks the cycle.
         final MALArea[] area = new MALArea[1];
         final ServiceInfo service = new ServiceInfo(key, new Identifier("TestService"),
-                new Element[0], new MALOperation[]{ping, submit, request}) {
+                new Element[0], new MALOperation[]{
+                    ping, submit, request, invoke, progress, monitor}) {
             @Override
             public MALArea getArea() {
                 return area[0];
@@ -102,5 +120,22 @@ final class TestArea {
             // Already known to the context.
         }
         registered = true;
+    }
+
+    /**
+     * @param name The name of the field.
+     * @return One field that holds an Identifier.
+     */
+    private static OperationField[] identifier(final String name) {
+        return new OperationField[]{
+            new OperationField(name, true, Attribute.IDENTIFIER_SHORT_FORM)};
+    }
+
+    /**
+     * @return The service, once the area is registered.
+     */
+    static ServiceInfo service() {
+        return MALContextFactory.lookupArea(new UShort(AREA), new UOctet(AREA_VERSION))
+                .getServiceByNumber(new UShort(SERVICE));
     }
 }
