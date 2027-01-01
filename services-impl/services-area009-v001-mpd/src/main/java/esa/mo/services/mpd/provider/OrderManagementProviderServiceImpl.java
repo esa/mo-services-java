@@ -20,7 +20,9 @@
  */
 package esa.mo.services.mpd.provider;
 
+import esa.mo.services.mpd.util.FileTransferManager;
 import esa.mo.services.mpd.util.HelperMPD;
+import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
@@ -160,6 +162,15 @@ public class OrderManagementProviderServiceImpl extends OrderManagementInheritan
         if (deliverTo != null && !isSchemeSupported(deliverTo)) {
             String text = "The selected URI contains an unsupported scheme/protocol: " + deliverTo;
             throw new OrderFailedException(text);
+        }
+
+        if (deliverTo != null) {
+            try {
+                new FileTransferManager(deliverTo).checkTarget();
+            } catch (IOException ex) {
+                LOGGER.log(Level.WARNING, "The standing order was refused: {0}", ex.getMessage());
+                throw new OrderFailedException("The provider does not deliver files to the selected URI: " + deliverTo);
+            }
         }
 
         Long id = uniqueIds.getAndIncrement();

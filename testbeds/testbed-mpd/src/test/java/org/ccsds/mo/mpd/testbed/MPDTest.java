@@ -92,6 +92,8 @@ public abstract class MPDTest {
             // Create the directory if it does not exist:
             targetDir.mkdirs();
         }
+        // The provider of ESA only delivers files into the directory of this property:
+        System.setProperty("esa.mo.services.mpd.delivery.directory", targetDir.getAbsolutePath());
         return new URI("file://" + targetDir.getAbsolutePath());
     }
 

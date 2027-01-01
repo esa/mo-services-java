@@ -22,9 +22,13 @@ package esa.mo.services.mpd.util;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.commons.net.ftp.FTP;
@@ -35,8 +39,22 @@ import org.ccsds.moims.mo.mpd.structures.Product;
 /**
  * The FileTransferManager class is responsible for transferring files based on
  * the defined orders.
+ * <p>
+ * The consumer chooses where its products are delivered, so the files are only
+ * written inside the delivery directory of the provider, which is set with the
+ * property {@link #PROP_DELIVERY_DIRECTORY}. Without it, no files are delivered.
  */
 public class FileTransferManager {
+
+    /**
+     * The property with the delivery directory: products are only delivered as
+     * files into this directory and its subdirectories.
+     */
+    public static final String PROP_DELIVERY_DIRECTORY = "esa.mo.services.mpd.delivery.directory";
+
+    private static final Logger LOGGER = Logger.getLogger(FileTransferManager.class.getName());
+
+    private static final String FILE_SCHEME = "file://";
 
     private final URI deliverTo;
 
@@ -50,20 +68,26 @@ public class FileTransferManager {
     }
 
     /**
+     * Checks that the target is inside the delivery directory of this provider.
+     * The file system is not accessed for a target outside of it, so a consumer
+     * cannot find out which directories exist.
+     *
+     * @throws IOException if files cannot be delivered to the target.
+     */
+    public void checkTarget() throws IOException {
+        if (deliverTo.getValue().startsWith(FILE_SCHEME)) {
+            getTargetPath();
+        }
+    }
+
+    /**
      * Connect to the target.
      *
      * @throws IOException if target could not be reached.
      */
     public void connect() throws IOException {
-        String location = deliverTo.getValue(); // URI
-
-        if (location.startsWith("file://")) {
-            // Check if the directory exists...
-            File path = new File(location.replace("file://", ""));
-
-            if (!path.exists()) {
-                throw new IOException("The directory does not exist!");
-            }
+        if (deliverTo.getValue().startsWith(FILE_SCHEME)) {
+            getTargetDirectory();
         }
     }
 
@@ -77,51 +101,98 @@ public class FileTransferManager {
     public boolean executeTransfer(Product product, String filename) {
         String location = deliverTo.getValue(); // URI
 
-        if (location.startsWith("file://")) {
-            fileInternal(product, deliverTo, filename);
-            return true;
+        if (location.startsWith(FILE_SCHEME)) {
+            return fileInternal(product, filename);
         }
 
         if (location.startsWith("scp://")) {
-            Logger.getLogger(FileTransferManager.class.getName()).log(
-                    Level.WARNING, "The selected protocol is not supported: scp");
+            LOGGER.log(Level.WARNING, "The selected protocol is not supported: scp");
             return false;
         }
 
-        Logger.getLogger(FileTransferManager.class.getName()).log(Level.WARNING,
-                "The selected protocol is not supported! For location: {0}", location);
+        LOGGER.log(Level.WARNING, "The selected protocol is not supported! For location: {0}", location);
         return false;
     }
 
-    private static void fileInternal(Product product, URI deliverTo, String filename) {
-        // Extract file path:
-        String location = deliverTo.getValue(); // URI
-        File path = new File(location.replace("file://", ""));
+    private boolean fileInternal(Product product, String filename) {
+        try {
+            Path directory = getTargetDirectory();
+            Path file = getFile(directory, filename);
 
-        if (!path.exists()) {
-            path.mkdirs();
-        }
-
-        File productLocation = new File(path, filename);
-        // Create a Product on the specified location
-        if (productLocation.exists()) {
-            Logger.getLogger(FileTransferManager.class.getName()).log(
-                    Level.WARNING, "The file already exists! The file will be overridden.");
-        }
-        if (!productLocation.exists()) {
-            try {
-                productLocation.createNewFile();
-                try (FileOutputStream fos = new FileOutputStream(productLocation)) {
-                    byte[] productBody = product.getProductBody().getValue();
-                    productBody = (productBody == null) ? new byte[0] : productBody;
-                    fos.write(productBody);
-                    Logger.getLogger(FileTransferManager.class.getName()).log(
-                            Level.INFO, "The file was successfully written.");
-                }
-            } catch (IOException ex) {
-                Logger.getLogger(FileTransferManager.class.getName()).log(
-                        Level.SEVERE, "The file could not be created!", ex);
+            if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+                LOGGER.log(Level.WARNING, "The file already exists! The file will be overridden.");
             }
+
+            byte[] productBody = product.getProductBody().getValue();
+            productBody = (productBody == null) ? new byte[0] : productBody;
+            // A link with the name of the product could lead out of the directory
+            Files.write(file, productBody, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+            LOGGER.log(Level.INFO, "The file was successfully written.");
+            return true;
+        } catch (IOException ex) {
+            LOGGER.log(Level.SEVERE, "The file could not be created!", ex);
+            return false;
+        }
+    }
+
+    private static Path getDeliveryDirectory() throws IOException {
+        String directory = System.getProperty(PROP_DELIVERY_DIRECTORY);
+
+        if (directory == null || directory.trim().isEmpty()) {
+            throw new IOException("The delivery of files is disabled! To enable it, set the property: "
+                    + PROP_DELIVERY_DIRECTORY);
+        }
+
+        return toPath(directory.trim());
+    }
+
+    private Path getTargetPath() throws IOException {
+        Path target = toPath(deliverTo.getValue().substring(FILE_SCHEME.length()));
+
+        if (!target.startsWith(getDeliveryDirectory())) {
+            throw new IOException("The target is not inside the delivery directory!");
+        }
+
+        return target;
+    }
+
+    private Path getTargetDirectory() throws IOException {
+        Path target = getTargetPath();
+
+        if (!Files.isDirectory(target)) {
+            throw new IOException("The directory does not exist!");
+        }
+
+        // The links are followed here, as they can lead out of the directory
+        Path directory = target.toRealPath();
+
+        if (!directory.startsWith(getDeliveryDirectory().toRealPath())) {
+            throw new IOException("The target is not inside the delivery directory!");
+        }
+
+        return directory;
+    }
+
+    private static Path getFile(Path directory, String filename) throws IOException {
+        try {
+            Path file = directory.resolve(filename).normalize();
+
+            if (directory.equals(file.getParent()) && file.getFileName().toString().equals(filename)) {
+                return file;
+            }
+        } catch (InvalidPathException ex) {
+            throw new IOException("The filename is not valid!", ex);
+        }
+
+        throw new IOException("The filename must not contain a path!");
+    }
+
+    private static Path toPath(String location) throws IOException {
+        try {
+            return new File(location).toPath().toAbsolutePath().normalize();
+        } catch (InvalidPathException ex) {
+            throw new IOException("The path is not valid!", ex);
         }
     }
 

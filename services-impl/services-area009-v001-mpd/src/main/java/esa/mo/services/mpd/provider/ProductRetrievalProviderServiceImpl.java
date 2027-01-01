@@ -273,6 +273,7 @@ public class ProductRetrievalProviderServiceImpl extends ProductRetrievalInherit
                 interaction.sendUpdate(productSummary, filename, success);
             }
         } catch (IOException ex) {
+            LOGGER.log(Level.WARNING, "The products could not be delivered: {0}", ex.getMessage());
             String message = "The provider could not perform the file delivery!";
             throw new DeliveryFailedException(message);
         }

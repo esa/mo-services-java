@@ -173,11 +173,12 @@ public class ProductOrderDeliveryProviderServiceImpl extends ProductOrderDeliver
                     return;
                 }
                 FileTransferManager fileTransfer = new FileTransferManager(deliverTo);
-                boolean success = true;
+                boolean success;
                 try {
                     fileTransfer.connect();
-                    fileTransfer.executeTransfer(product, filename); // Do the File Transfer
+                    success = fileTransfer.executeTransfer(product, filename); // Do the File Transfer
                 } catch (IOException ex) {
+                    LOGGER.log(Level.WARNING, "The product could not be delivered: {0}", ex.getMessage());
                     success = false;
                 }
 
