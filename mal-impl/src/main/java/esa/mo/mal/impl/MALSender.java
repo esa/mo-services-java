@@ -81,7 +81,7 @@ public class MALSender {
             final Subscription subscription, final MALInteractionListener listener)
             throws MALInteractionException, MALException {
         String uri = details.getEndpoint().getURI().getValue();
-        ipsmap.registerNotifyListener(uri, subscription, listener);
+        ipsmap.registerNotifyListener(uri, details.getBrokerUri(), subscription, listener);
         initiateSynchronousInteraction(details,
                 op,
                 MALPubSubOperation.REGISTER_STAGE,
@@ -211,7 +211,7 @@ public class MALSender {
             final Subscription subscription,
             final MALInteractionListener listener) throws MALInteractionException, MALException {
         String uri = details.getEndpoint().getURI().getValue();
-        ipsmap.registerNotifyListener(uri, subscription, listener);
+        ipsmap.registerNotifyListener(uri, details.getBrokerUri(), subscription, listener);
         return asynchronousInteraction(details, op, MALPubSubOperation.REGISTER_STAGE, listener, subscription);
     }
 

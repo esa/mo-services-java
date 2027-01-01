@@ -132,6 +132,20 @@ public final class Endpoint implements MALEndpoint {
                 transport.getStreamFactory(), qosProperties, body);
     }
 
+    /**
+     * Returns whether a received message can come from a peer that this endpoint
+     * sent a message to before.
+     *
+     * @param message The received message.
+     * @param peer The URI that the earlier message was sent to.
+     * @return False if the message comes from another peer, or over a
+     * connection that its sender opened. True if it comes from that peer, or if
+     * the protocol does not tell the connection of a message.
+     */
+    public boolean mayComeFrom(final TransportMessage message, final URI peer) {
+        return transport.mayComeFrom(message, peer);
+    }
+
     @Override
     public void sendMessage(final MALMessage msg) throws MALTransmitErrorException {
         this.internalSendMessage((TransportMessage) msg);

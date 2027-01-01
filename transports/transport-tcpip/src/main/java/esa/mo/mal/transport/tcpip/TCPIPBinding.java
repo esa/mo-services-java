@@ -888,11 +888,11 @@ public final class TCPIPBinding implements TransportBinding {
     }
 
     @Override
-    public URI route(final TransportMessage message) {
-        String uri = message.getHeader().getTo().getValue();
+    public URI resolve(final URI destination) {
+        String uri = destination.getValue();
 
         if (aliasToIp.isEmpty()) {
-            return new URI(uri);
+            return destination;
         }
 
         int index = uri.indexOf("://") + 3;
@@ -905,7 +905,7 @@ public final class TCPIPBinding implements TransportBinding {
         if (aliasToIp.containsKey(ip)) {
             return new URI(protocol + aliasToIp.get(ip) + rest);
         } else {
-            return new URI(uri);
+            return destination;
         }
     }
 }

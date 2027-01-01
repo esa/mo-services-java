@@ -414,11 +414,9 @@ public final class ChainTransport implements MALTransport, TransportContext {
         // A message to an endpoint of this transport is delivered in-process,
         // but not the answer to a peer that states a local address as its own.
         final String endpointUriPart = getRoutingPart(destinationURI);
-        if (inProcessSupport
-                && msg.getConnection() == null
+        if (msg.getConnection() == null
                 && msg.getReplyHandle() == null
-                && addressing.matchesLocalBase(remoteRootURI)
-                && endpoints.containsRoutingName(endpointUriPart)) {
+                && isInProcess(remoteRootURI, endpointUriPart)) {
             LOGGER.log(Level.FINE, "Routing msg internally to: {0}", endpointUriPart);
             msg.setInProcess();
             inbound.queue(msg);
@@ -431,6 +429,39 @@ public final class ChainTransport implements MALTransport, TransportContext {
         } else {
             transmit(msg);
         }
+    }
+
+    /**
+     * @return True if the messages to an endpoint are delivered without a link.
+     */
+    private boolean isInProcess(final String rootURI, final String routingName) {
+        return inProcessSupport
+                && addressing.matchesLocalBase(rootURI)
+                && endpoints.containsRoutingName(routingName);
+    }
+
+    /**
+     * Returns whether a received message can come from a peer that this
+     * transport sent a message to before. The address in the header is only what
+     * the sender states, but this transport opened the connection to the peer
+     * itself.
+     *
+     * @param message The received message.
+     * @param peer The URI that the earlier message was sent to.
+     * @return False if the message comes from another peer, or over a
+     * connection that its sender opened. True if it comes from that peer, or if
+     * the protocol does not tell the connection of a message.
+     */
+    boolean mayComeFrom(final TransportMessage message, final URI peer) {
+        if (message.isInProcess()) {
+            return true;
+        }
+        if (isInProcess(addressing.getRootURI(peer), getRoutingPart(peer.getValue()))) {
+            return false;
+        }
+        final ChainChannel connection = message.getConnection();
+        return connection == null
+                || addressing.getRootURI(binding.resolve(peer)).equals(connection.getOpenedTo());
     }
 
     /**

@@ -29,9 +29,11 @@ import esa.mo.mal.impl.interactionpatterns.PubSubIPProviderHandler;
 import esa.mo.mal.impl.interactionpatterns.RequestIPProviderHandler;
 import esa.mo.mal.impl.interactionpatterns.SendIPProviderHandler;
 import esa.mo.mal.impl.interactionpatterns.SubmitIPProviderHandler;
+import esa.mo.mal.impl.transport.Endpoint;
 import esa.mo.mal.impl.transport.TransportMessage;
 import esa.mo.mal.impl.transport.body.UnreadableBodyException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.*;
@@ -41,6 +43,7 @@ import org.ccsds.moims.mo.mal.provider.*;
 import org.ccsds.moims.mo.mal.structures.InteractionType;
 import org.ccsds.moims.mo.mal.transport.MALMessageHeader;
 import org.ccsds.moims.mo.mal.structures.UOctet;
+import org.ccsds.moims.mo.mal.structures.URI;
 import org.ccsds.moims.mo.mal.transport.*;
 
 /**
@@ -223,7 +226,7 @@ public class MALReceiver implements MALMessageListener {
                             handlePublish(msg, address);
                             break;
                         case MALPubSubOperation._NOTIFY_STAGE:
-                            handleNotify(msg);
+                            handleNotify(msg, callingEndpoint, received);
                             break;
                         case MALPubSubOperation._DEREGISTER_STAGE:
                             address = lookupAddress(callingEndpoint, null, received);
@@ -604,50 +607,77 @@ public class MALReceiver implements MALMessageListener {
         return true;
     }
 
-    private void handleNotify(final MALMessage msg) throws MALInteractionException, MALException {
+    private void handleNotify(final MALMessage msg, final MALEndpoint callingEndpoint,
+            final TransportMessage received) throws MALInteractionException, MALException {
         final MALMessageHeader hdr = msg.getHeader();
 
         if (hdr.getIsErrorMessage()) {
-            final Map<String, MALInteractionListener> listeners = pubSubMap.getNotifyListenersAndRemove(hdr.getTo().getValue());
+            final String consumer = hdr.getTo().getValue();
 
-            if (listeners != null) {
-                final MALErrorBody err = new ResolvedErrorBody(msg.getHeader(), (MALErrorBody) msg.getBody());
-                for (Map.Entry<String, MALInteractionListener> e : listeners.entrySet()) {
-                    try {
-                        e.getValue().notifyErrorReceived(hdr, err, msg.getQoSProperties());
-                    } catch (UnreadableBodyException ex) {
-                        // It is in the log already
-                    } catch (MALException ex) {
-                        MALContextFactoryImpl.LOGGER.log(Level.WARNING,
-                                "Exception thrown processing notify error: {0}", ex);
-                    }
-                }
-            } else {
+            if (!pubSubMap.hasSubscribers(consumer)) {
                 MALContextFactoryImpl.LOGGER.log(Level.WARNING,
                         "Unknown notify consumer requested: {0}", hdr.getTo());
+                return;
+            }
+
+            final MALErrorBody err = new ResolvedErrorBody(msg.getHeader(), (MALErrorBody) msg.getBody());
+            final List<MALInteractionListener> listeners = pubSubMap.removeSubscribers(consumer,
+                    broker -> mayComeFrom(callingEndpoint, received, broker));
+
+            if (listeners.isEmpty()) {
+                logNotFromBroker(hdr);
+            }
+
+            for (MALInteractionListener listener : listeners) {
+                try {
+                    listener.notifyErrorReceived(hdr, err, msg.getQoSProperties());
+                } catch (UnreadableBodyException ex) {
+                    // It is in the log already
+                } catch (MALException ex) {
+                    MALContextFactoryImpl.LOGGER.log(Level.WARNING,
+                            "Exception thrown processing notify error: {0}", ex);
+                }
             }
         } else {
             final MALNotifyBody notifyBody = (MALNotifyBody) msg.getBody();
-            final MALInteractionListener rcv = pubSubMap.getNotifyListener(hdr.getTo(), notifyBody.getSubscriptionId());
+            final InteractionPubSubMap.Subscriber subscriber
+                    = pubSubMap.getSubscriber(hdr.getTo(), notifyBody.getSubscriptionId());
 
-            if (rcv != null) {
-                try {
-                    // Supply the selectedKeys so the consumer can interpret a
-                    // trimmed NOTIFY key value list (see CCSDS 521.0-B-3, 3.6.6.5).
-                    rcv.notifyReceived(hdr, notifyBody,
-                            pubSubMap.getSelectedKeys(hdr.getTo(), notifyBody.getSubscriptionId()),
-                            msg.getQoSProperties());
-                } catch (MALException ex) {
-                    MALContextFactoryImpl.LOGGER.log(Level.WARNING,
-                            "Error generated during handling of NOTIFY message, dropping: {0}", ex);
-                }
-            } else {
+            if (subscriber == null) {
                 MALContextFactoryImpl.LOGGER.log(Level.WARNING,
                         "Unknown notify consumer requested:\n >> uri: {0}\n >> subscriptionId: {1}",
                         new Object[]{hdr.getTo(), notifyBody.getSubscriptionId()});
                 pubSubMap.listPublishListeners();
+            } else if (!mayComeFrom(callingEndpoint, received, subscriber.broker())) {
+                logNotFromBroker(hdr);
+            } else {
+                try {
+                    // Supply the selectedKeys so the consumer can interpret a
+                    // trimmed NOTIFY key value list (see CCSDS 521.0-B-3, 3.6.6.5).
+                    subscriber.listener().notifyReceived(hdr, notifyBody,
+                            subscriber.selectedKeys(), msg.getQoSProperties());
+                } catch (MALException ex) {
+                    MALContextFactoryImpl.LOGGER.log(Level.WARNING,
+                            "Error generated during handling of NOTIFY message, dropping: {0}", ex);
+                }
             }
         }
+    }
+
+    /**
+     * Returns whether a message can come from the broker of a subscription,
+     * whatever address the message states as its sender.
+     */
+    private static boolean mayComeFrom(final MALEndpoint callingEndpoint, final TransportMessage received,
+            final URI broker) {
+        return received == null || !(callingEndpoint instanceof Endpoint)
+                || ((Endpoint) callingEndpoint).mayComeFrom(received, broker);
+    }
+
+    private static void logNotFromBroker(final MALMessageHeader header) {
+        MALContextFactoryImpl.LOGGER.log(Level.WARNING,
+                "Ignored an update for {0} that did not arrive over the connection to its broker. "
+                + "It states the sender: {1}", new Object[]{header.getTo(), header.getFrom()});
     }
 
     private void handleDeregister(final MALMessage msg,

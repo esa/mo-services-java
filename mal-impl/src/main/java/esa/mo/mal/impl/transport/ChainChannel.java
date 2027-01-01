@@ -67,6 +67,15 @@ public interface ChainChannel {
     String getRemoteURI();
 
     /**
+     * @return The root URI that this transport opened the connection to, or
+     * null if the peer opened it. Unlike the address that a peer states, it
+     * tells which peer is at the other end.
+     */
+    default String getOpenedTo() {
+        return null;
+    }
+
+    /**
      * Records the root URI of the peer, learnt from a received message.
      *
      * @param remoteURI The peer's root URI.

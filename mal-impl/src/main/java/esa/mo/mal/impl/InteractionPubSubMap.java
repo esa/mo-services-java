@@ -20,8 +20,11 @@
  */
 package esa.mo.mal.impl;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import org.ccsds.moims.mo.mal.consumer.MALInteractionListener;
 import org.ccsds.moims.mo.mal.provider.MALPublishInteractionListener;
@@ -37,11 +40,20 @@ import org.ccsds.moims.mo.mal.structures.URI;
 public class InteractionPubSubMap {
 
     private final Map<String, MALPublishInteractionListener> publisherMap = new HashMap<>();
-    private final Map<String, Map<String, MALInteractionListener>> notifyListenersMap = new HashMap<>();
-    private final Map<StringPair, MALInteractionListener> notifyMap = new HashMap<>();
-    // Holds the selectedKeys of each subscription so that the consumer can
-    // interpret a trimmed NOTIFY key value list (see CCSDS 521.0-B-3, 3.6.6.5).
-    private final Map<StringPair, IdentifierList> selectedKeysMap = new HashMap<>();
+    private final Map<StringPair, Subscriber> notifyMap = new HashMap<>();
+
+    /**
+     * A subscription of a consumer.
+     *
+     * @param uri The URI of the consumer.
+     * @param broker The URI of the broker that it subscribed to.
+     * @param listener The listener to call.
+     * @param selectedKeys The selectedKeys, so that the consumer can interpret
+     * a trimmed NOTIFY key value list (see CCSDS 521.0-B-3, 3.6.6.5). Null if
+     * trimming was not enabled.
+     */
+    record Subscriber(String uri, URI broker, MALInteractionListener listener, IdentifierList selectedKeys) {
+    }
 
     /**
      * Registers a publish listener.
@@ -91,12 +103,6 @@ public class InteractionPubSubMap {
             }
         }
         synchronized (notifyMap) {
-            str.append("Starting dump of error map\n");
-
-            for (String e : notifyListenersMap.keySet()) {
-                str.append("  >> ").append(e).append("\n");
-            }
-
             str.append("Starting dump of notify map\n");
 
             for (StringPair e : notifyMap.keySet()) {
@@ -133,104 +139,88 @@ public class InteractionPubSubMap {
      * Registers a notify listener.
      *
      * @param uri The URI.
+     * @param broker The URI of the broker that the consumer subscribes to.
      * @param subscription The subscription.
      * @param list The MAL interaction listeners.
      */
-    public void registerNotifyListener(final String uri,
+    public void registerNotifyListener(final String uri, final URI broker,
             final Subscription subscription, final MALInteractionListener list) {
         final String subId = subscription.getSubscriptionId().getValue();
         final StringPair id = new StringPair(uri, subId);
 
         synchronized (notifyMap) {
-            notifyMap.put(id, list);
-            selectedKeysMap.put(id, subscription.getSelectedKeys());
-            Map<String, MALInteractionListener> listeners = notifyListenersMap.get(uri);
-
-            if (listeners == null) {
-                listeners = new HashMap<>();
-                notifyListenersMap.put(uri, listeners);
-            }
-
+            notifyMap.put(id, new Subscriber(uri, broker, list, subscription.getSelectedKeys()));
             MALContextFactoryImpl.LOGGER.log(Level.FINE,
                     "PubSubMap({0}), adding notify handler: {1} : {2} : {3}",
                     new Object[]{this, uri, subId, list}
             );
-            listeners.put(subId, list);
         }
     }
 
     /**
-     * Returns the PUBSUB notify listener for the given uri and subscription.
-     *
-     * @param uri The URI.
-     * @param subscription The subscription.
-     * @return The PUBSUB notify listener.
-     */
-    public MALInteractionListener getNotifyListener(final Identifier uri, final Identifier subscription) {
-        final StringPair id = new StringPair(uri.getValue(), subscription.getValue());
-
-        MALContextFactoryImpl.LOGGER.log(Level.FINE,
-                "PubSubMap({0}), looking for notify handler: {1} : {2}",
-                new Object[]{this, uri, subscription}
-        );
-        synchronized (notifyMap) {
-            if (notifyMap.containsKey(id)) {
-                MALContextFactoryImpl.LOGGER.log(Level.FINE,
-                        "PubSubMap({0}), found notify handler: {1} : {2}",
-                        new Object[]{this, uri, subscription}
-                );
-                return notifyMap.get(id);
-            }
-        }
-
-        MALContextFactoryImpl.LOGGER.log(Level.FINE,
-                "PubSubMap({0}), failed to find notify handler: {1} : {2}",
-                new Object[]{this, uri, subscription}
-        );
-        return null;
-    }
-
-    /**
-     * Returns the selectedKeys of the subscription for the given uri and
-     * subscription id. A null return value means that trimming was not enabled
-     * and therefore the NOTIFY key values follow the order defined by the
-     * operation (see CCSDS 521.0-B-3, section 3.6.6.5).
+     * Returns the subscriber for the given uri and subscription.
      *
      * @param uri The URI.
      * @param subscription The subscription id.
-     * @return The selectedKeys, or null if trimming was not enabled.
+     * @return The subscriber, or null if there is none.
      */
-    public IdentifierList getSelectedKeys(final Identifier uri, final Identifier subscription) {
+    Subscriber getSubscriber(final Identifier uri, final Identifier subscription) {
         final StringPair id = new StringPair(uri.getValue(), subscription.getValue());
+        final Subscriber subscriber;
 
         synchronized (notifyMap) {
-            return selectedKeysMap.get(id);
+            subscriber = notifyMap.get(id);
         }
+
+        MALContextFactoryImpl.LOGGER.log(Level.FINE,
+                "PubSubMap({0}), looked for notify handler: {1} : {2}, found: {3}",
+                new Object[]{this, uri, subscription, subscriber != null}
+        );
+        return subscriber;
     }
 
     /**
-     * Returns a MAP representation of the notified listeners and removes them.
+     * Returns whether a consumer has subscriptions.
      *
-     * @param uri The URI.
-     * @return The notified listeners.
+     * @param uri The URI of the consumer.
+     * @return True if the consumer has at least one subscription.
      */
-    public Map<String, MALInteractionListener> getNotifyListenersAndRemove(final String uri) {
+    boolean hasSubscribers(final String uri) {
         synchronized (notifyMap) {
-            final Map<String, MALInteractionListener> listeners = notifyListenersMap.get(uri);
-
-            if (listeners != null) {
-                for (Map.Entry<String, MALInteractionListener> e : listeners.entrySet()) {
-                    MALContextFactoryImpl.LOGGER.log(Level.FINE,
-                            "PubSubMap({0}), removing notify handler: {1} : *",
-                            new Object[]{this, uri}
-                    );
-                    notifyMap.remove(new StringPair(uri, e.getKey()));
-                    selectedKeysMap.remove(new StringPair(uri, e.getKey()));
+            for (Subscriber subscriber : notifyMap.values()) {
+                if (subscriber.uri().equals(uri)) {
+                    return true;
                 }
             }
-
-            return listeners;
         }
+
+        return false;
+    }
+
+    /**
+     * Removes the subscriptions of a consumer to some brokers.
+     *
+     * @param uri The URI of the consumer.
+     * @param ofBroker Selects the brokers, by their URI.
+     * @return The listeners of the removed subscriptions.
+     */
+    List<MALInteractionListener> removeSubscribers(final String uri, final Predicate<URI> ofBroker) {
+        final List<MALInteractionListener> removed = new ArrayList<>();
+
+        synchronized (notifyMap) {
+            notifyMap.values().removeIf(subscriber -> {
+                final boolean remove = subscriber.uri().equals(uri) && ofBroker.test(subscriber.broker());
+                if (remove) {
+                    removed.add(subscriber.listener());
+                }
+                return remove;
+            });
+        }
+
+        MALContextFactoryImpl.LOGGER.log(Level.FINE,
+                "PubSubMap({0}), removed {1} notify handlers: {2} : *",
+                new Object[]{this, removed.size(), uri});
+        return removed;
     }
 
     /**
@@ -251,16 +241,6 @@ public class InteractionPubSubMap {
                             new Object[]{this, uri, unsubId}
                     );
                     notifyMap.remove(id);
-                    selectedKeysMap.remove(id);
-
-                    final Map<String, MALInteractionListener> listeners = notifyListenersMap.get(uri);
-                    if (listeners != null) {
-                        listeners.remove(unsubId);
-
-                        if (listeners.isEmpty()) {
-                            notifyListenersMap.remove(uri);
-                        }
-                    }
                 }
             }
         }

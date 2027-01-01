@@ -93,6 +93,15 @@ public final class MessageTarget {
     }
 
     /**
+     * Returns the URI of the broker.
+     *
+     * @return The URI of the broker.
+     */
+    public URI getBrokerUri() {
+        return brokerUri;
+    }
+
+    /**
      * Creates a MAL Message
      *
      * @param operation The MAL Operation

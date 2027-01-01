@@ -123,6 +123,7 @@ public final class DuplexChannels implements InboundSink {
         }
         final Link link = driver.connect(linkAddress, Collections.<String, Object>emptyMap());
         final LinkChannel channel = channelFor(link);
+        channel.openedTo = remoteRootURI;
         channel.setRemoteURI(remoteRootURI);
         outgoing.put(remoteRootURI, channel);
         if (link.isClosed()) {
@@ -195,6 +196,7 @@ public final class DuplexChannels implements InboundSink {
         private final Decoder decoder;
         private final AtomicBoolean closedFlag = new AtomicBoolean(false);
         private volatile String remoteURI;
+        private volatile String openedTo;
 
         LinkChannel(final Link link) {
             this.link = link;
@@ -249,6 +251,11 @@ public final class DuplexChannels implements InboundSink {
         @Override
         public String getRemoteURI() {
             return remoteURI;
+        }
+
+        @Override
+        public String getOpenedTo() {
+            return openedTo;
         }
 
         @Override

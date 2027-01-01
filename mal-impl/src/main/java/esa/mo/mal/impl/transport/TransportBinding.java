@@ -169,7 +169,16 @@ public interface TransportBinding {
      * by default its destination.
      */
     default URI route(final TransportMessage message) {
-        return new URI(message.getHeader().getTo().getValue());
+        return resolve(new URI(message.getHeader().getTo().getValue()));
+    }
+
+    /**
+     * @param destination The address of a peer.
+     * @return The address that the binding connects to for that peer; by
+     * default the same one.
+     */
+    default URI resolve(final URI destination) {
+        return destination;
     }
 
     /**
