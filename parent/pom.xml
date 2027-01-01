@@ -241,6 +241,15 @@
             <plugins>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <!-- The testbeds need the same version. The build jobs of the CI run
+                         the unit tests, which downloads this version and its JUnit 4
+                         provider into the cache that the testbed jobs restore. A build
+                         that skips the tests downloads the plugin but not the provider. -->
+                    <version>3.2.5</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-enforcer-plugin</artifactId>
                     <version>1.4.1</version>
                     <executions>
