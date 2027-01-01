@@ -23,8 +23,8 @@ package esa.mo.mal.transport.zmtp;
 import esa.mo.mal.encoder.zmtp.header.ZMTPHeaderDecoder;
 import esa.mo.mal.encoder.zmtp.header.ZMTPHeaderEncoder;
 import java.text.MessageFormat;
+import java.util.Base64;
 import java.util.logging.Logger;
-import javax.xml.bind.DatatypeConverter;
 import org.ccsds.moims.mo.mal.MALDecoder;
 import org.ccsds.moims.mo.mal.MALEncoder;
 import org.ccsds.moims.mo.mal.MALException;
@@ -240,7 +240,7 @@ public class ZMTPMessageHeader extends MALMessageHeader {
             authenticationId = decoder.decodeBlob();
         } else if (configuration != null && configuration.getDefaultAuth() != null && configuration.getDefaultAuth().length() > 0) {
             authenticationId = new Blob(
-                    DatatypeConverter.parseBase64Binary(configuration.getDefaultAuth()));
+                    Base64.getMimeDecoder().decode(configuration.getDefaultAuth()));
         } else {
             authenticationId = new Blob(new byte[0]);
         }

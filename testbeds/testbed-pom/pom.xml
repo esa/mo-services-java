@@ -73,12 +73,11 @@
     </developers>
   
     <properties>
-        <ant.plugin.version>1.7</ant.plugin.version>
+        <ant.plugin.version>3.2.0</ant.plugin.version>
         <!-- <fitnesse.version>20250223</fitnesse.version> -->
         <!-- <fitnesse.version>20201213</fitnesse.version> -->
-        <!-- Last Fitnesse version that works with GitHub Actions: 20220319 -->
-        <fitnesse.version>20250223</fitnesse.version>
-        <jacoco.version>0.8.10</jacoco.version>
+        <fitnesse.version>20261101</fitnesse.version>
+        <jacoco.version>0.8.16</jacoco.version>
         <fitnesse.output.dir>${project.build.directory}/surefire-reports</fitnesse.output.dir>
         <ccsds.testbed.util.version>${esa.mo.version}</ccsds.testbed.util.version>
         <cnes.version>3.2.2-SNAPSHOT</cnes.version>
@@ -256,7 +255,7 @@
                     <!-- 2.7.2 predates Java 9. Its isolated class loader has no parent,
                          so classes from platform modules such as jdk.httpserver are
                          invisible to the tests, which breaks the HTTP transport. -->
-                    <version>3.2.5</version>
+                    <version>3.6.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>

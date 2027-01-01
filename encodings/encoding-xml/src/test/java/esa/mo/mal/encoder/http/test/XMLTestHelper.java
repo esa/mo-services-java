@@ -12,8 +12,8 @@ import javax.xml.transform.stream.StreamSource;
 import javax.xml.validation.Schema;
 import javax.xml.validation.SchemaFactory;
 import javax.xml.validation.Validator;
-import org.custommonkey.xmlunit.XMLUnit;
-import org.custommonkey.xmlunit.XpathEngine;
+import javax.xml.xpath.XPathConstants;
+import javax.xml.xpath.XPathFactory;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
@@ -26,9 +26,7 @@ public class XMLTestHelper {
         InputSource is = new InputSource();
         is.setCharacterStream(new StringReader(xml));
         Document doc = db.parse(is);
-        XpathEngine engine = XMLUnit.newXpathEngine();
-        NodeList nodes = engine.getMatchingNodes(xpath, doc);
-        return nodes;
+        return (NodeList) XPathFactory.newInstance().newXPath().evaluate(xpath, doc, XPathConstants.NODESET);
     }
 
     public void assertAgainstSchema(String xml) {

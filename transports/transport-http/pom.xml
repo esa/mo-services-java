@@ -65,16 +65,9 @@
             <artifactId>encoding-xml</artifactId>
         </dependency>
         <dependency>
-            <groupId>javax.mail</groupId>
-            <artifactId>mail</artifactId>
-            <version>1.4</version>
-            <exclusions>
-                <exclusion>
-                    <!-- api-mal has javax.activation dependency -->
-                    <groupId>javax.activation</groupId>
-                    <artifactId>activation</artifactId>
-                </exclusion>
-            </exclusions>
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>jakarta.mail</artifactId>
+            <version>2.0.5</version>
         </dependency>
         <!-- Dependencies for Jetty -->
         <dependency>
