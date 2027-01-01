@@ -18,7 +18,7 @@
  * limitations under the License. 
  * ----------------------------------------------------------------------------
  */
-package esa.mo.navigator.mosdl.guis;
+package esa.mo.navigator;
 
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
@@ -179,7 +179,7 @@ public class SearchToolbar extends JToolBar implements ActionListener {
         // Edge case: When the cursor is above the first match
         counter = (counter == 0 && totalCount != 0) ? 1 : counter;
 
-        Logger.getLogger(FindAndReplaceDemo.class.getName()).log(Level.WARNING,
+        Logger.getLogger(SearchToolbar.class.getName()).log(Level.WARNING,
                 "The search took: {0} milliseconds", duration);
 
         return counter;

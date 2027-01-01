@@ -62,7 +62,9 @@ public final class XmlImporter implements Importer {
             reader = factory.createXMLStreamReader(in);
             return readSpecification(new StaxCursor(reader, source), source);
         } catch (XMLStreamException ex) {
-            throw new ImportException("Could not read " + source + ": " + ex.getMessage(), ex);
+            int line = (ex.getLocation() == null) ? 0 : ex.getLocation().getLineNumber();
+            throw new ImportException("Could not read " + source + ": " + ex.getMessage(),
+                    line, ex);
         } finally {
             if (reader != null) {
                 try {

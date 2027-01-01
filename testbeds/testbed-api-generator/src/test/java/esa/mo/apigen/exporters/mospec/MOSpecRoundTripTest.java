@@ -24,12 +24,14 @@ import esa.mo.apigen.exporters.xml.ModelComparison;
 import esa.mo.apigen.exporters.xml.XmlExporter;
 import esa.mo.apigen.importers.mospec.MOSpecImporter;
 import esa.mo.apigen.importers.xml.XmlImporter;
+import esa.mo.apigen.model.ErrorReference;
 import esa.mo.apigen.model.SourceRef;
 import esa.mo.apigen.model.Specification;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.io.StringReader;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,6 +39,7 @@ import java.util.List;
 import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -115,6 +118,57 @@ public class MOSpecRoundTripTest {
             fail(failures.size() + " of " + checked + " round trip(s) failed:\n    "
                     + join(failures));
         }
+    }
+
+    /**
+     * An operation can list the same error several times, once for each reason to return it,
+     * and can have errors whose names end in the same word. Each must keep its own text.
+     */
+    @Test
+    public void repeatedErrorsKeepTheirOwnDocumentation() throws Exception {
+        String info = "<mal:extraInformation comment=\"%s\"><mal:type area=\"MAL\""
+                + " name=\"UInteger\" list=\"false\"/></mal:extraInformation>";
+        String error = "<mal:errorRef comment=\"%s\"><mal:type area=\"%s\" name=\"%s\""
+                + " list=\"false\"/>%s</mal:errorRef>";
+        String xml = "<mal:specification xmlns:mal=\"http://www.ccsds.org/schema/ServiceSchema-v003\">"
+                + "<mal:area name=\"Test\" number=\"200\" version=\"1\">"
+                + "<mal:service name=\"Test\" number=\"1\"><mal:capabilitySet number=\"1\">"
+                + "<mal:submitIP name=\"set\" number=\"1\"><mal:messages><mal:submit/></mal:messages>"
+                + "<mal:errors>"
+                + String.format(error, "first", "Test", "Invalid Argument", String.format(info, "info 1"))
+                + String.format(error, "second", "Test", "Invalid Argument", "")
+                + String.format(error, "third", "Test", "Invalid Argument", String.format(info, "info 3"))
+                + String.format(error, "short", "Test", "Argument", "")
+                + String.format(error, "of the MAL", "MAL", "Argument", "")
+                + "</mal:errors></mal:submitIP></mal:capabilitySet></mal:service>"
+                + "</mal:area></mal:specification>";
+        Specification original = new XmlImporter().read(new StringReader(xml),
+                new SourceRef("test.xml", null));
+
+        for (DocMode mode : Arrays.asList(DocMode.BULK, DocMode.INLINE)) {
+            String text = new MOSpecExporter(mode).toText(original);
+            Specification reread = new MOSpecImporter().read(text, new SourceRef("test", null));
+            ModelComparison comparison = new ModelComparison();
+            comparison.compare(original, reread);
+            assertTrue(mode + ": " + comparison.getDifferences() + "\n" + text,
+                    comparison.isEqual());
+        }
+
+        // Without a text for the first error, the text of the second must not move up
+        List<ErrorReference> errors = errorsOf(original);
+        errors.get(0).setComment(null);
+        errors.get(0).getExtraInformation().setComment(null);
+        List<ErrorReference> reread = errorsOf(new MOSpecImporter().read(
+                new MOSpecExporter().toText(original), new SourceRef("test", null)));
+        assertEquals("", reread.get(0).getComment());
+        assertEquals("second", reread.get(1).getComment());
+        assertEquals("", reread.get(0).getExtraInformation().getComment());
+        assertEquals("info 3", reread.get(2).getExtraInformation().getComment());
+    }
+
+    private static List<ErrorReference> errorsOf(Specification spec) {
+        return spec.getAreas().get(0).getServices().get(0).getCapabilitySets().get(0)
+                .getOperations().get(0).getErrors();
     }
 
     /**

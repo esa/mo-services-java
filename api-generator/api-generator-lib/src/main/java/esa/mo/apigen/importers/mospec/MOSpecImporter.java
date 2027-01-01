@@ -482,8 +482,14 @@ public final class MOSpecImporter implements Importer {
         }
         operation.setComment(trimTrailingBlanks(own));
 
+        Map<String, Integer> occurrences = new HashMap<String, Integer>();
         for (String[] parts : tagged) {
-            applyTag(operation, parts[0], parts[1], parts[2]);
+            if ("error".equals(parts[0]) || "errorinfo".equals(parts[0])) {
+                int occurrence = occurrences.merge(parts[0] + " " + parts[1], 1, Integer::sum);
+                applyErrorTag(operation, parts[0], parts[1], parts[2], occurrence);
+            } else {
+                applyTag(operation, parts[0], parts[1], parts[2]);
+            }
         }
     }
 
@@ -542,24 +548,51 @@ public final class MOSpecImporter implements Importer {
     }
 
     /**
-     * Gives one tagged line to whatever it describes: a message, a field of one, an error,
-     * or an error's extra information.
+     * Gives one tagged line to the error it describes, or to its extra information.
+     * <p>
+     * An operation can list the same error several times, once for each reason to return it.
+     * Their tags are in the order of the errors: the second tag with a name belongs to the
+     * second error with this name. An error without extra information has no second tag, so
+     * it does not count there.
      */
-    private void applyTag(Operation operation, String tag, String subject, String text) {
-        if ("error".equals(tag) || "errorinfo".equals(tag)) {
-            for (ErrorReference reference : operation.getErrors()) {
-                if (!subject.endsWith(reference.getError().getName())) {
-                    continue;
-                }
-                if ("error".equals(tag)) {
-                    reference.setComment(text);
-                } else if (reference.getExtraInformation() != null) {
-                    reference.getExtraInformation().setComment(text);
-                }
+    private void applyErrorTag(Operation operation, String tag, String subject, String text,
+            int occurrence) {
+        int seen = 0;
+        for (ErrorReference reference : operation.getErrors()) {
+            Field extra = reference.getExtraInformation();
+            boolean describesError = "error".equals(tag);
+
+            if (!isNamed(reference.getError(), subject) || (!describesError && extra == null)) {
+                continue;
+            }
+            seen++;
+            if (seen < occurrence) {
+                continue;
+            }
+            if (describesError) {
+                reference.setComment(text);
+            } else {
+                extra.setComment(text);
             }
             return;
         }
+    }
 
+    /**
+     * @return true if the subject of a tag is the name of the error, with or without its area.
+     */
+    private boolean isNamed(TypeRef error, String subject) {
+        String name = (error.getService() == null || error.getService().isEmpty())
+                ? error.getName() : error.getService() + "." + error.getName();
+        boolean isOwnArea = area != null && area.getName().equals(error.getArea());
+        return subject.equals(error.getArea() + "::" + name)
+                || (isOwnArea && subject.equals(name));
+    }
+
+    /**
+     * Gives one tagged line to whatever it describes: a message, or a field of one.
+     */
+    private void applyTag(Operation operation, String tag, String subject, String text) {
         boolean namesAField = tag.endsWith("param");
         String stageName = namesAField
                 ? tag.substring(0, tag.length() - "param".length()) : tag;

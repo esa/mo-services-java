@@ -1052,6 +1052,10 @@ down rather than inherited from the DLR library's `OperationDoc`. The rules:
 | `@error <errorRef>` | an error of the operation |
 | `@errorinfo <errorRef>` | that error's extra-information element |
 
+An operation can list the same error several times, once for each reason to return it.
+The tags of these errors are in the order of the errors: the second `@error` tag with a name belongs
+to the second error with this name.
+
 `<stage>` is the interaction stage lowercased and reduced to its final word — `request`,
 `response`, `invoke`, `ack`, `progress`, `update`, `submit`, `send`, `publish` — matching
 `stageToTagMap` in the current writer.
@@ -1962,8 +1966,9 @@ alone and ship 15.0 without the deletion — nothing else in the release depends
   check, not the generator, so something still stands behind it.
 - `mo-navigator` generates Java and documents through the library. The library writes a document
   as a directory of parts (§10.4); the navigator zips each into a `.docx`, which is what the old
-  generator produced and what `golden.sh` and the document workflow consume. Its MOSDL editor is
-  unchanged and still uses `de.dlr.gsoc.mcds:mosdl`; moving it to MOSpec is separate work.
+  generator produced and what `golden.sh` and the document workflow consume. Its editor
+  moved to MOSpec in v16.0, which removed `de.dlr.gsoc.mcds:mosdl`, `MosdlSpecLoader`,
+  `GeneratorMOSDL` and the last use of JAXB.
 - A build of every `apis/*` module matches the committed baseline in all 950 Java files. The only
   document differences are the MC v001 diagrams recorded in `intended-differences.txt`.
 - The golden tree is **not yet** re-baselined. Doing so removes those diagram differences from the

@@ -50,6 +50,24 @@ import java.util.List;
  */
 public final class XmlExporter implements Exporter {
 
+    private final boolean strict;
+
+    /**
+     * An exporter that refuses a specification which does not satisfy its schema.
+     */
+    public XmlExporter() {
+        this(true);
+    }
+
+    /**
+     * @param strict True to refuse a specification that does not satisfy its schema. False
+     * to write everything it has: for an editor, whose text may be unfinished, and for the
+     * specifications that declare the v001 schema but use constructs of v003.
+     */
+    public XmlExporter(boolean strict) {
+        this.strict = strict;
+    }
+
     @Override
     public void write(Specification spec, Path outputDir) throws IOException, ExportException {
         Files.createDirectories(outputDir);
@@ -94,7 +112,7 @@ public final class XmlExporter implements Exporter {
         // Validated before it is written, so a failed export cannot leave an invalid
         // document behind (design section 6.1).
         String document = buffered.toString();
-        String problem = SchemaValidation.check(document, version);
+        String problem = strict ? SchemaValidation.check(document, version) : null;
         if (problem != null) {
             throw new ExportException("The exported document does not satisfy the "
                     + version + " schema - " + problem);
@@ -142,7 +160,7 @@ public final class XmlExporter implements Exporter {
 
     private void writeService(XmlWriter xml, SchemaVersion version, Service service)
             throws IOException, ExportException {
-        if (version == SchemaVersion.V003) {
+        if (strict && version == SchemaVersion.V003) {
             if (!service.getDataTypes().isEmpty()) {
                 throw new ExportException("Service '" + service.getName() + "' declares data "
                         + "types, which the v003 schema does not have");
@@ -189,11 +207,11 @@ public final class XmlExporter implements Exporter {
         if (op.getPattern() == null) {
             throw new ExportException("Operation '" + op.getName() + "' has no interaction pattern");
         }
-        if (version == SchemaVersion.V003 && op.isSupportInReplay()) {
+        if (strict && version == SchemaVersion.V003 && op.isSupportInReplay()) {
             throw new ExportException("Operation '" + op.getName() + "' sets supportInReplay, "
                     + "which the v003 schema does not have");
         }
-        if (version == SchemaVersion.V001 && !op.getDocumentation().isEmpty()) {
+        if (strict && version == SchemaVersion.V001 && !op.getDocumentation().isEmpty()) {
             throw new ExportException("Operation '" + op.getName() + "' carries documentation, "
                     + "which the v001 schema does not have");
         }
@@ -201,7 +219,7 @@ public final class XmlExporter implements Exporter {
         xml.start(element);
         xml.attr("name", op.getName());
         xml.attr("number", op.getNumber());
-        if (version == SchemaVersion.V001) {
+        if (version == SchemaVersion.V001 || op.isSupportInReplay()) {
             xml.attr("supportInReplay", op.isSupportInReplay());
         }
         xml.attr("comment", op.getComment());
@@ -213,7 +231,8 @@ public final class XmlExporter implements Exporter {
             if (body == null) {
                 continue;
             }
-            if (stage == InteractionStage.SUBSCRIPTION_KEYS && version == SchemaVersion.V001) {
+            if (strict && stage == InteractionStage.SUBSCRIPTION_KEYS
+                    && version == SchemaVersion.V001) {
                 throw new ExportException("Operation '" + op.getName() + "' declares subscription "
                         + "keys, which the v001 schema does not have");
             }

@@ -32,11 +32,43 @@ public class ImportException extends Exception {
 
     private static final long serialVersionUID = 1L;
 
+    /**
+     * The line with the error, or 0 if it is not known.
+     */
+    private final int line;
+
     public ImportException(String message) {
-        super(message);
+        this(message, 0);
     }
 
     public ImportException(String message, Throwable cause) {
+        this(message, 0, cause);
+    }
+
+    /**
+     * @param message What is wrong, and where.
+     * @param line The line with the error, counted from 1, or 0 if it is not known.
+     */
+    public ImportException(String message, int line) {
+        super(message);
+        this.line = line;
+    }
+
+    /**
+     * @param message What is wrong, and where.
+     * @param line The line with the error, counted from 1, or 0 if it is not known.
+     * @param cause The exception that revealed it.
+     */
+    public ImportException(String message, int line, Throwable cause) {
         super(message, cause);
+        this.line = line;
+    }
+
+    /**
+     * @return the line with the error, counted from 1, or 0 if it is not known. An editor
+     * uses it to show the place.
+     */
+    public int getLine() {
+        return line;
     }
 }

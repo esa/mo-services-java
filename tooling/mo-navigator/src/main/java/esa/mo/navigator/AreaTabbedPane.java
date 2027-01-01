@@ -20,12 +20,10 @@
  */
 package esa.mo.navigator;
 
-import esa.mo.navigator.mosdl.AutoCompleteForMOSDL;
-import esa.mo.navigator.mosdl.guis.SearchToolbar;
-import esa.mo.navigator.parsers.GeneratorMOSDL;
-import esa.mo.navigator.parsers.GeneratorXML;
-import esa.mo.navigator.parsers.ParserMOSDL;
-import esa.mo.navigator.parsers.ParserXML;
+import esa.mo.apigen.exporters.ExportException;
+import esa.mo.apigen.importers.ImportException;
+import esa.mo.navigator.mospec.MOSpecCompletions;
+import esa.mo.navigator.mospec.SpecificationConverter;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Desktop;
@@ -49,8 +47,6 @@ import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
 import javax.swing.text.BadLocationException;
-import javax.xml.bind.JAXBException;
-import org.ccsds.schema.serviceschema.SpecificationType;
 import org.fife.ui.autocomplete.AbstractCompletionProvider;
 import org.fife.ui.autocomplete.AutoCompletion;
 import org.fife.ui.autocomplete.CompletionProvider;
@@ -60,12 +56,10 @@ import org.fife.ui.rsyntaxtextarea.SyntaxScheme;
 import org.fife.ui.rsyntaxtextarea.Token;
 import org.fife.ui.rsyntaxtextarea.folding.Fold;
 import org.fife.ui.rtextarea.RTextScrollPane;
-import org.xml.sax.SAXException;
-import org.xml.sax.SAXParseException;
 
 /**
  * The AreaTabbedPane class contains three tabs for a certain file. These tabs
- * contain respectively the XML view, the MOSDL view, and the Book generator
+ * contain respectively the XML view, the MOSpec view, and the Book generator
  * tab.
  *
  * @author Cesar Coelho
@@ -79,53 +73,54 @@ public class AreaTabbedPane extends JTabbedPane {
     private final JButton openButton = new JButton("Open Folder");
 
     private final RTextScrollPane textEditorXML;
-    private final RTextScrollPane textEditorMOSDL;
+    private final RTextScrollPane textEditorMOSpec;
     private final String filepath;
 
     public AreaTabbedPane(String filepath) {
         this.filepath = filepath;
         JPanel panelXML = new JPanel();
-        JPanel panelMOSDL = new JPanel();
+        JPanel panelMOSpec = new JPanel();
         JPanel panelDocs = new JPanel();
         textEditorXML = createTextEditorXML(panelXML);
-        textEditorMOSDL = createTextEditorMOSDL(panelMOSDL);
+        textEditorMOSpec = createTextEditorMOSpec(panelMOSpec);
 
         try {
             String test = FileSupport.readFile(filepath); // Loads a file
             textEditorXML.getTextArea().setText(test);
+            textEditorXML.getTextArea().setCaretPosition(0);
         } catch (IOException ex) {
             Logger.getLogger(AreaTabbedPane.class.getName()).log(
                     Level.SEVERE, "The file could not be read!", ex);
         }
 
-        JButton buttonA = this.createButtonA(textEditorXML, textEditorMOSDL);
-        JButton buttonB = this.createButtonB(textEditorMOSDL, textEditorXML);
+        JButton buttonA = this.createButtonA(textEditorXML, textEditorMOSpec);
+        JButton buttonB = this.createButtonB(textEditorMOSpec, textEditorXML);
 
         panelXML.setLayout(new BorderLayout());
         panelXML.add(buttonA, BorderLayout.NORTH);
         panelXML.add(textEditorXML, BorderLayout.CENTER);
 
-        panelMOSDL.setLayout(new BorderLayout());
-        panelMOSDL.add(buttonB, BorderLayout.NORTH);
-        panelMOSDL.add(textEditorMOSDL, BorderLayout.CENTER);
+        panelMOSpec.setLayout(new BorderLayout());
+        panelMOSpec.add(buttonB, BorderLayout.NORTH);
+        panelMOSpec.add(textEditorMOSpec, BorderLayout.CENTER);
 
         JButton generateDocs = createButtonDocs(textEditorXML, panelDocs);
         panelDocs.add(generateDocs);
 
         this.add("XML View", panelXML);
-        this.add("MOSDL View", panelMOSDL);
+        this.add("MOSpec View", panelMOSpec);
         this.add("Generate Documents", panelDocs);
     }
 
     private JButton createButtonA(RTextScrollPane textEditorFrom, RTextScrollPane textEditorTo) {
-        JButton buttonA = new JButton("Convert to MOSDL");
-        buttonA.addActionListener(new ConvertXMLToMOSDL(textEditorFrom, textEditorTo));
+        JButton buttonA = new JButton("Convert to MOSpec");
+        buttonA.addActionListener(new ConvertXMLToMOSpec(textEditorFrom, textEditorTo));
         return buttonA;
     }
 
     private JButton createButtonB(RTextScrollPane textEditorFrom, RTextScrollPane textEditorTo) {
         JButton buttonB = new JButton("Convert to XML");
-        buttonB.addActionListener(new ConvertMOSDLToXML(textEditorFrom, textEditorTo));
+        buttonB.addActionListener(new ConvertMOSpecToXML(textEditorFrom, textEditorTo));
         return buttonB;
     }
 
@@ -211,7 +206,7 @@ public class AreaTabbedPane extends JTabbedPane {
         return pane;
     }
 
-    private RTextScrollPane createTextEditorMOSDL(JPanel panelMOSDL) {
+    private RTextScrollPane createTextEditorMOSpec(JPanel panelMOSpec) {
         RSyntaxTextArea textArea = new RSyntaxTextArea(20, 60);
         textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_JAVA);
         //textArea.setSyntaxEditingStyle(SyntaxConstants..SYNTAX_STYLE_CPLUSPLUS);
@@ -220,11 +215,11 @@ public class AreaTabbedPane extends JTabbedPane {
         //scheme.setStyle(Token.COMMENT_DOCUMENTATION, new Style(Color.blue));
         scheme.setStyle(Token.COMMENT_DOCUMENTATION, scheme.getStyle(Token.COMMENT_EOL));
         textArea.revalidate();
-        displayFindTextAreaOnPanel(textArea, panelMOSDL);
+        displayFindTextAreaOnPanel(textArea, panelMOSpec);
 
         RTextScrollPane textPane = new RTextScrollPane(textArea);
         addZoomingToScrollPane(textPane);
-        CompletionProvider provider = AutoCompleteForMOSDL.createCompletionProvider();
+        CompletionProvider provider = MOSpecCompletions.createProvider();
         AutoCompletion ac = new AutoCompletion(provider);
         ac.install(textArea);
         ac.setAutoCompleteEnabled(true);
@@ -308,108 +303,68 @@ public class AreaTabbedPane extends JTabbedPane {
         return textEditorXML.getTextArea().getText();
     }
 
-    private static class ConvertMOSDLToXML implements ActionListener {
+    private static class ConvertMOSpecToXML implements ActionListener {
 
         private final RTextScrollPane textEditorFrom;
         private final RTextScrollPane textEditorTo;
 
-        public ConvertMOSDLToXML(RTextScrollPane textEditorFrom, RTextScrollPane textEditorTo) {
+        public ConvertMOSpecToXML(RTextScrollPane textEditorFrom, RTextScrollPane textEditorTo) {
             this.textEditorFrom = textEditorFrom;
             this.textEditorTo = textEditorTo;
         }
 
         @Override
         public void actionPerformed(ActionEvent e) {
-            long timestamp = System.currentTimeMillis();
             String text = textEditorFrom.getTextArea().getText();
+            String currentXML = textEditorTo.getTextArea().getText();
 
             try {
-                SpecificationType spec = ParserMOSDL.parseMOSDL(text);
-                String newText = GeneratorXML.generateXML(spec);
-                int caretPosition = textEditorTo.getTextArea().getCaretPosition();
-                textEditorTo.getTextArea().setText(newText);
-                int newCaretPosition = textEditorTo.getTextArea().getCaretPosition();
-                caretPosition = (caretPosition > newCaretPosition) ? newCaretPosition : caretPosition;
-                textEditorTo.getTextArea().setCaretPosition(caretPosition);
+                textEditorTo.getTextArea().setText(SpecificationConverter.toXML(text, currentXML));
+                textEditorTo.getTextArea().setCaretPosition(0);
                 textEditorFrom.getTextArea().removeAllLineHighlights();
-
-                timestamp = System.currentTimeMillis() - timestamp;
-                Logger.getLogger(FileSupport.class.getName()).log(Level.INFO,
-                        "Success! From MOSDL to XML in {0} miliseconds!",
-                        new Object[]{timestamp}
-                );
-            } catch (IOException ex) {
-                Logger.getLogger(AreaTabbedPane.class.getName()).log(Level.SEVERE, null, ex);
-            } catch (NullPointerException ex) {
-                String msg = ex.getMessage();
-
-                if (msg != null) {
-                    Integer lineNumber = Integer.parseInt(msg);
-                    highlightLine(lineNumber, textEditorFrom);
-                }
-
-                Logger.getLogger(AreaTabbedPane.class.getName()).log(Level.SEVERE, null, ex);
+            } catch (ImportException ex) {
+                showError(ex, textEditorFrom);
+            } catch (ExportException ex) {
+                Logger.getLogger(AreaTabbedPane.class.getName()).log(
+                        Level.WARNING, "The MOSpec could not be converted to XML!", ex);
             }
         }
     }
 
-    private static class ConvertXMLToMOSDL implements ActionListener {
+    private static class ConvertXMLToMOSpec implements ActionListener {
 
         private final RTextScrollPane textEditorFrom;
         private final RTextScrollPane textEditorTo;
 
-        public ConvertXMLToMOSDL(RTextScrollPane textEditorFrom, RTextScrollPane textEditorTo) {
+        public ConvertXMLToMOSpec(RTextScrollPane textEditorFrom, RTextScrollPane textEditorTo) {
             this.textEditorFrom = textEditorFrom;
             this.textEditorTo = textEditorTo;
         }
 
         @Override
         public void actionPerformed(ActionEvent e) {
-            long timestamp = System.currentTimeMillis();
             String text = textEditorFrom.getTextArea().getText();
 
             try {
-                SpecificationType spec = ParserXML.parseXML(text);
-                GeneratorMOSDL generator = new GeneratorMOSDL(GeneratorMOSDL.DocType.BULK);
-                String newText = generator.generateMOSDL(spec);
-
-                int caretPosition = textEditorTo.getTextArea().getCaretPosition();
-                textEditorTo.getTextArea().setText(newText);
-                textEditorTo.getTextArea().setCaretPosition(caretPosition);
+                textEditorTo.getTextArea().setText(SpecificationConverter.toMOSpec(text));
+                textEditorTo.getTextArea().setCaretPosition(0);
                 textEditorFrom.getTextArea().removeAllLineHighlights();
-
-                timestamp = System.currentTimeMillis() - timestamp;
-                Logger.getLogger(AreaTabbedPane.class.getName()).log(Level.INFO,
-                        "Success! From XML to MOSDL in {0} miliseconds!",
-                        new Object[]{timestamp}
-                );
-            } catch (SAXException ex1) {
-                if (ex1 instanceof SAXParseException) {
-                    int lineNumber = ((SAXParseException) ex1).getLineNumber();
-                    highlightLine(lineNumber, textEditorFrom);
-                }
-            } catch (JAXBException ex2) {
-                if (ex2.getLinkedException() instanceof SAXParseException) {
-                    SAXParseException sax = (SAXParseException) ex2.getLinkedException();
-                    int lineNumber = sax.getLineNumber();
-
-                    Logger.getLogger(AreaTabbedPane.class.getName()).log(
-                            Level.WARNING, "The line with the error is: {0}", lineNumber);
-                    highlightLine(lineNumber, textEditorFrom);
-                } else {
-                    String message = ex2.getCause().getMessage();
-                    String localizedMessage = ex2.getCause().getLocalizedMessage();
-                    String errotCode = ex2.getErrorCode();
-                    Logger.getLogger(FileSupport.class.getName()).log(
-                            Level.WARNING,
-                            "Error"
-                            + "\n--------------\n" + message
-                            + "\n--------------\n" + localizedMessage
-                            + "\n--------------\n" + errotCode
-                            + "\n--------------",
-                            ex2);
-                }
+            } catch (ImportException ex) {
+                showError(ex, textEditorFrom);
             }
+        }
+    }
+
+    /**
+     * Logs the error, and highlights its line if the line is known.
+     */
+    private static void showError(ImportException ex, RTextScrollPane editor) {
+        Logger.getLogger(AreaTabbedPane.class.getName()).log(
+                Level.WARNING, "The text could not be converted!", ex);
+        editor.getTextArea().removeAllLineHighlights();
+
+        if (ex.getLine() > 0) {
+            highlightLine(ex.getLine(), editor);
         }
     }
 

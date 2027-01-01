@@ -129,6 +129,7 @@ public final class Cursor {
     public ImportException error(String message) {
         Token token = peek();
         return new ImportException(source.getName() + ":" + token.getLine() + ":"
-                + token.getColumn() + ": " + message + ", found '" + token.getText() + "'");
+                + token.getColumn() + ": " + message + ", found '" + token.getText() + "'",
+                token.getLine());
     }
 }

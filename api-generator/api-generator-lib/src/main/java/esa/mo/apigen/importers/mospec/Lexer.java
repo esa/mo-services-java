@@ -358,7 +358,7 @@ public final class Lexer {
     private void expect(char c) throws ImportException {
         if (position >= source.length() || source.charAt(position) != c) {
             throw new ImportException(where + ":" + line + ":" + column
-                    + ": expected '" + c + "'");
+                    + ": expected '" + c + "'", line);
         }
         advance();
     }

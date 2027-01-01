@@ -370,17 +370,31 @@ public final class MOSpecExporter implements Exporter {
                 }
             }
         }
-        for (ErrorReference error : operation.getErrors()) {
-            String name = errorName(area, error);
-            if (error.getComment() != null) {
-                tags.add("@error " + name + ": " + error.getComment());
+        List<ErrorReference> errors = operation.getErrors();
+        for (int i = 0; i < errors.size(); i++) {
+            String name = errorName(area, errors.get(i));
+            // The tags of a repeated error are told apart by their order, so an error without
+            // a comment gets an empty tag if another with the same name and a comment follows.
+            List<ErrorReference> same = new ArrayList<ErrorReference>();
+            for (ErrorReference later : errors.subList(i, errors.size())) {
+                if (errorName(area, later).equals(name)) {
+                    same.add(later);
+                }
             }
-            Field extra = error.getExtraInformation();
-            if (extra != null && extra.getComment() != null) {
-                tags.add("@errorinfo " + name + ": " + extra.getComment());
+            if (same.stream().anyMatch(error -> error.getComment() != null)) {
+                tags.add("@error " + name + ": " + orEmpty(errors.get(i).getComment()));
+            }
+            Field extra = errors.get(i).getExtraInformation();
+            if (extra != null && same.stream().map(ErrorReference::getExtraInformation)
+                    .anyMatch(info -> info != null && info.getComment() != null)) {
+                tags.add("@errorinfo " + name + ": " + orEmpty(extra.getComment()));
             }
         }
         return tags;
+    }
+
+    private static String orEmpty(String text) {
+        return text == null ? "" : text;
     }
 
     private void writeDataTypes(SourceFormatter out, Area area, Service service,
