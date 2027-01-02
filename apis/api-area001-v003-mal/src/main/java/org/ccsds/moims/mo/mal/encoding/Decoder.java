@@ -520,4 +520,16 @@ public abstract class Decoder implements MALDecoder {
      */
     public abstract byte[] getRemainingEncodedData() throws MALException;
 
+    /**
+     * Takes all the data that is not decoded yet: the data that this decoder
+     * has loaded already, and what is left in its input stream. Nothing can be
+     * decoded afterwards.
+     *
+     * @return The encoded data.
+     * @throws MALException If the input stream cannot be read.
+     */
+    public byte[] takeRemainingEncodedData() throws MALException {
+        return getRemainingEncodedData();
+    }
+
 }

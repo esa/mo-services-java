@@ -79,7 +79,15 @@
         </dependency>
         <dependency>
             <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>transport-tcpip</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
             <artifactId>transport-rmi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>int.esa.ccsds.mo</groupId>
+            <artifactId>encoding-binary</artifactId>
         </dependency>
         <dependency>
             <groupId>int.esa.ccsds.mo</groupId>

@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.encoder.binary.base;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -72,6 +73,11 @@ public abstract class BaseBinaryDecoder extends Decoder {
         BaseBinaryBufferHolder dSourceBuffer = (BaseBinaryBufferHolder) sourceBuffer;
         return Arrays.copyOfRange(dSourceBuffer.buf.buf, dSourceBuffer.buf.offset,
                 dSourceBuffer.buf.contentLength);
+    }
+
+    @Override
+    public byte[] takeRemainingEncodedData() throws MALException {
+        return ((BaseBinaryBufferHolder) sourceBuffer).buf.takeRemaining();
     }
 
     @Override
@@ -294,6 +300,29 @@ public abstract class BaseBinaryDecoder extends Decoder {
             }
 
             throw new IllegalArgumentException("Size must not be negative");
+        }
+
+        /**
+         * Takes the data that is not read yet: the loaded data, and the rest of
+         * the input stream.
+         *
+         * @return The data.
+         * @throws MALException If the input stream cannot be read.
+         */
+        byte[] takeRemaining() throws MALException {
+            final ByteArrayOutputStream remaining = new ByteArrayOutputStream();
+            if (buf != null) {
+                remaining.write(buf, offset, contentLength - offset);
+                offset = contentLength;
+            }
+            if (inputStream != null) {
+                try {
+                    inputStream.transferTo(remaining);
+                } catch (IOException ex) {
+                    throw new MALException("Unable to read the rest of the source stream", ex);
+                }
+            }
+            return remaining.toByteArray();
         }
 
         /**

@@ -73,7 +73,7 @@ public class ErrorReplyBuilder {
      * @param stage The interaction stage of the received message.
      * @return True if an error may be returned.
      */
-    private static boolean isErrorExpected(final InteractionType interactionType, final short stage) {
+    public static boolean isErrorExpected(final InteractionType interactionType, final short stage) {
         return ((interactionType.equals(InteractionType.SUBMIT)) && (stage == MALSubmitOperation._SUBMIT_STAGE))
                 || ((interactionType.equals(InteractionType.REQUEST)) && (stage == MALRequestOperation._REQUEST_STAGE))
                 || ((interactionType.equals(InteractionType.INVOKE)) && (stage == MALInvokeOperation._INVOKE_STAGE))

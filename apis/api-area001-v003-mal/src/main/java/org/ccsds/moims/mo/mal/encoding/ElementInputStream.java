@@ -75,6 +75,18 @@ public abstract class ElementInputStream implements MALElementInputStream {
         }
     }
 
+    /**
+     * Takes all the data that is not decoded yet, in its encoded form. Nothing
+     * can be read from this stream afterwards.
+     *
+     * @return The encoded data, or null if the decoder does not give access to
+     * it.
+     * @throws MALException If the data cannot be read.
+     */
+    public byte[] takeRemainingEncodedData() throws MALException {
+        return (dec instanceof Decoder) ? ((Decoder) dec).takeRemainingEncodedData() : null;
+    }
+
     @Override
     public void close() throws MALException {
         // Nothing to do for this decoder

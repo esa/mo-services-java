@@ -20,6 +20,7 @@
  */
 package esa.mo.mal.impl.transport.body;
 
+import esa.mo.mal.impl.transport.BodyEncoding;
 import esa.mo.mal.impl.transport.ChainTransport;
 import esa.mo.mal.impl.transport.UnreadableMessageLog;
 import java.io.ByteArrayInputStream;
@@ -35,11 +36,13 @@ import org.ccsds.moims.mo.mal.MALPubSubOperation;
 import org.ccsds.moims.mo.mal.NotFoundException;
 import org.ccsds.moims.mo.mal.OperationField;
 import org.ccsds.moims.mo.mal.TypeId;
+import org.ccsds.moims.mo.mal.encoding.ElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementInputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementOutputStream;
 import org.ccsds.moims.mo.mal.encoding.MALElementStreamFactory;
 import org.ccsds.moims.mo.mal.encoding.MALEncodingContext;
 import org.ccsds.moims.mo.mal.structures.Attribute;
+import org.ccsds.moims.mo.mal.structures.Blob;
 import org.ccsds.moims.mo.mal.structures.Element;
 import org.ccsds.moims.mo.mal.structures.ElementList;
 import org.ccsds.moims.mo.mal.structures.HeterogeneousList;
@@ -163,6 +166,38 @@ public class LazyMessageBody implements MALMessageBody, java.io.Serializable {
         }
 
         return bodyPart;
+    }
+
+    /**
+     * Takes the encoded bytes of a received body, to forward it without
+     * decoding it. The service of the message does not need to be known then.
+     * Afterwards, the encoded body is the only part of this body.
+     *
+     * @param target The stream factory of the transport that the body will be
+     * sent over.
+     * @return The encoded body. Null if it must be decoded and encoded again:
+     * the target has another encoding, the body is decoded already, or the
+     * encoded body depends on the data around it. The latter is the case of
+     * the split binary encoding, which collects the Booleans of a whole stream
+     * at its start.
+     * @throws MALException If the body cannot be read.
+     */
+    public synchronized MALEncodedBody takeEncodedBody(final MALElementStreamFactory target)
+            throws MALException {
+        if (decodedBody || !(encBodyElements instanceof ElementInputStream)
+                || encFactory.getClass() != target.getClass()
+                || BodyEncoding.of(encFactory) == BodyEncoding.SPLIT_BINARY) {
+            return null;
+        }
+        final byte[] encoded = ((ElementInputStream) encBodyElements).takeRemainingEncodedData();
+        if (encoded == null) {
+            return null;
+        }
+        final MALEncodedBody body = new MALEncodedBody(new Blob(encoded));
+        messageParts = new Object[]{body};
+        bodyPartCount = 1;
+        decodedBody = true;
+        return body;
     }
 
     /**

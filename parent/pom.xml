@@ -195,6 +195,11 @@
                 <artifactId>transport-file</artifactId>
                 <version>${esa.mo.version}</version>
             </dependency>
+            <dependency>
+                <groupId>int.esa.ccsds.mo</groupId>
+                <artifactId>transport-bridge</artifactId>
+                <version>${esa.mo.version}</version>
+            </dependency>
             <!-- External dependencies -->
             <dependency>
                 <groupId>org.apache.maven</groupId>
